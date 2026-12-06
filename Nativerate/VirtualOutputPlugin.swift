@@ -72,29 +72,46 @@ final class VirtualOutputPlugin: ObservableObject {
         if Thread.isMainThread { state = new } else { DispatchQueue.main.async { self.state = new } }
     }
 
-    /// Installs (or replaces) the bundled plug-in. Runs `done` on the main thread with success.
+    /// Installs (or replaces) the bundled plug-in atomically: stages to `.new` with root:wheel ownership
+    /// and world-readable permissions before swapping over the existing bundle so a failed copy never
+    /// leaves the system without a driver. Runs `done` on the main thread with success.
     func install(done: @escaping (Bool) -> Void) {
+        guard !busy else { done(false); return }
         guard let src = bundledURL else {
             lastError = "This build has no LSOutput.driver in its Resources."
             done(false)
             return
         }
         let dst = Self.installPath
+        let staged = dst + ".new"
+        let backup = dst + ".old"
         // coreaudiod loads plug-ins as _coreaudiod: everything must be world-readable (a build made
-        // under umask 027 shipped Info.plist 0640, and the device never appeared)
-        run(shell: "rm -rf \(q(dst)) && /usr/bin/ditto \(q(src.path)) \(q(dst)) && /usr/sbin/chown -R root:wheel \(q(dst)) && /bin/chmod -R a+rX \(q(dst)) && /usr/bin/killall coreaudiod",
+        // under umask 027 shipped Info.plist 0640, and the device never appeared).
+        let shell = """
+        /bin/rm -rf \(q(staged)) \(q(backup)) && \
+        /usr/bin/ditto \(q(src.path)) \(q(staged)) && \
+        /usr/sbin/chown -R root:wheel \(q(staged)) && \
+        /bin/chmod -R a+rX \(q(staged)) && \
+        ( [ ! -e \(q(dst)) ] || /bin/mv \(q(dst)) \(q(backup)) ) && \
+        /bin/mv \(q(staged)) \(q(dst)) && \
+        /bin/rm -rf \(q(backup)) && \
+        (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)
+        """
+        run(shell: shell,
             prompt: "Nativerate wants to install its virtual output device. Audio restarts for a moment.",
             done: done)
     }
 
     func remove(done: @escaping (Bool) -> Void) {
-        run(shell: "rm -rf \(q(Self.installPath)) && /usr/bin/killall coreaudiod",
+        guard !busy else { done(false); return }
+        run(shell: "/bin/rm -rf \(q(Self.installPath)) && (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)",
             prompt: "Nativerate wants to remove its virtual output device. Audio restarts for a moment.",
             done: done)
     }
 
     /// One administrator prompt; then waits for coreaudiod to be back (up to 10 s).
     private func run(shell: String, prompt: String, done: @escaping (Bool) -> Void) {
+        guard !busy else { done(false); return }
         busy = true
         lastError = nil
         DispatchQueue.global(qos: .userInitiated).async {
@@ -143,9 +160,12 @@ final class VirtualOutputPlugin: ObservableObject {
     /// Single-quoted for the shell.
     private func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    /// Escaped for an AppleScript string literal.
+    /// Escaped for an AppleScript string literal (including CR and LF).
     private static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\n", with: "\\n")
     }
 }
 

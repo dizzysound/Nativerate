@@ -33,15 +33,24 @@ final class OtherAppsOutput: ObservableObject {
     @Published private(set) var controlledName = ""
 
     private let lock = NSLock()
-    private var gain: Float = 1 // under lock: the engine's player reads it
+    private var gain: Float = 1 // under lock: persisted software gain for fixed-output devices
+    private var hasHardwareVolume = false // under lock: true when the active device has hardware volume
 
     private init() {
         choice = UserDefaults.standard.string(forKey: Self.choiceKey)
         gain = UserDefaults.standard.object(forKey: Self.gainKey) as? Float ?? 1
     }
 
-    /// Engine thread: the player's software gain (1 unless the device has no volume of its own).
-    var softwareGain: Float { lock.lock(); defer { lock.unlock() }; return gain }
+    /// Engine thread: the player's effective software gain (always 1.0 when the active device has
+    /// hardware volume, preventing stale fixed-output attenuation from leaking onto speakers).
+    var softwareGain: Float {
+        lock.lock(); defer { lock.unlock() }
+        return Self.effectiveSoftwareGain(storedGain: gain, hardwareVolume: hasHardwareVolume)
+    }
+
+    static func effectiveSoftwareGain(storedGain: Float, hardwareVolume: Bool) -> Float {
+        hardwareVolume ? 1.0 : storedGain
+    }
 
     /// Where other apps should play, given the DAC: a device, or nil (muted) with the reason.
     static func resolve(dac: AudioObjectID) -> (device: AudioObjectID?, note: String) {
@@ -74,11 +83,13 @@ final class OtherAppsOutput: ObservableObject {
         let d = controlled
         controlledName = d == 0 ? "" : CA.string(d, kAudioObjectPropertyName)
         let els = Self.elements(d, kAudioDevicePropertyVolumeScalar)
-        hardwareVolume = !els.isEmpty
-        if hardwareVolume, let v = Self.get(d, kAudioDevicePropertyVolumeScalar, els[0]) {
+        let hw = !els.isEmpty
+        lock.lock(); hasHardwareVolume = hw; let savedGain = gain; lock.unlock()
+        hardwareVolume = hw
+        if hw, let v = Self.get(d, kAudioDevicePropertyVolumeScalar, els[0]) {
             volume = v
         } else {
-            volume = softwareGain
+            volume = savedGain
         }
         let m = Self.elements(d, kAudioDevicePropertyMute)
         muted = m.first.flatMap { Self.get(d, kAudioDevicePropertyMute, $0) }.map { $0 != 0 } ?? false
@@ -89,11 +100,10 @@ final class OtherAppsOutput: ObservableObject {
         let d = controlled
         let els = Self.elements(d, kAudioDevicePropertyVolumeScalar)
         if els.isEmpty {
-            lock.lock(); gain = v; lock.unlock()
+            lock.lock(); hasHardwareVolume = false; gain = v; lock.unlock()
             UserDefaults.standard.set(v, forKey: Self.gainKey)
         } else {
-            lock.lock(); gain = 1; lock.unlock() // the device's own volume does it
-            UserDefaults.standard.removeObject(forKey: Self.gainKey)
+            lock.lock(); hasHardwareVolume = true; lock.unlock() // hardware volume drives level; keep gainKey for fixed-output devices
             for e in els { _ = Self.set(d, kAudioDevicePropertyVolumeScalar, e, v) }
             if v > 0, muted { setMuted(false) }
         }

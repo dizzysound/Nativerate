@@ -117,6 +117,9 @@ final class BackgroundStart<Output>: @unchecked Sendable {
     /// A start is running, or its result has not been taken yet.
     var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
+    /// True while a background `work` call (or its orphan cleanup) is still executing.
+    var isWorkerBusy: Bool { lock.lock(); defer { lock.unlock() }; return worker }
+
     /// False (and `work` not run) if a start is already busy, or an abandoned start's `work` is still hung:
     /// two `work` calls never overlap, so the player they share (ring, render state) has one live reader.
     /// `orphan` gets the result if nobody takes it (see `abandon`), so a late success is shut down instead

@@ -34,6 +34,49 @@ enum SourceInference {
     }
 }
 
+/// Consistent parser for Music's `optimizeSongVolume` (Sound Check) preference across all call sites.
+/// In macOS Music, Sound Check is ON by default when the key is absent, explicitly OFF when 0/false,
+/// and explicitly ON when non-zero/true.
+enum MusicSoundCheckPref: Equatable {
+    case off
+    case on
+    case absent
+
+    var isEnabled: Bool { self != .off }
+
+    static func parse(_ raw: Any?) -> MusicSoundCheckPref {
+        guard let num = raw as? NSNumber else { return .absent }
+        return num.intValue == 0 ? .off : .on
+    }
+}
+
+/// Parses Core Audio's `Input format:` log line using exact codec FourCCs (`'alac'`, `'qlac'`, `'flac'`,
+/// `'lpcm'`) instead of broad substring matching like `contains("lac")`.
+struct DecoderInputFormat: Equatable {
+    let rate: Double
+    let bits: Int?
+    let lossless: Bool
+
+    static func parse(_ line: String) -> DecoderInputFormat? {
+        guard let r = line.range(of: "Input format:") else { return nil }
+        let rest = line[r.upperBound...]
+        guard let hz = rest.range(of: #"[0-9]+(?:\.[0-9]+)? Hz"#, options: .regularExpression),
+              let rate = Double(rest[hz].dropLast(3)),
+              rate > 0, rate.isFinite else { return nil }
+        let lossless = rest.range(of: #"(?:'(?:alac|qlac|flac|lpcm)'|\b(?:alac|qlac|flac|lpcm)\b)"#, options: .regularExpression) != nil
+        var bits = rest.range(of: #"from [0-9]+-bit source"#, options: .regularExpression)
+            .flatMap { Int(rest[$0].dropFirst(5).prefix { $0.isNumber }) }
+        if bits == nil, rest.range(of: #"(?:'lpcm'|\blpcm\b)"#, options: .regularExpression) != nil,
+           rest.contains("integer"),
+           let b = rest.range(of: #"[0-9]+-bit"#, options: .regularExpression)
+            .flatMap({ Int(rest[$0].prefix { $0.isNumber }) }),
+           b > 0 {
+            bits = b
+        }
+        return DecoderInputFormat(rate: rate, bits: bits, lossless: lossless)
+    }
+}
+
 /// Music's "Sound Check on, flags 0x0, err 0, scalar 0.434" line (com.apple.coreaudio, MEMixerChannel): the gain
 /// Music applies to a track's samples. The log shows what Music actually applied, which can differ from
 /// `optimizeSongVolume` until Music restarts after the preference changes.

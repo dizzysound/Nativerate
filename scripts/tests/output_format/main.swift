@@ -447,5 +447,78 @@ do {
           44100)
 }
 
+// MARK: - #92 VStamp atomic seqlock & GapHistory wrap-validated ring
+
+do {
+    let stamp = VStamp()
+    checkTrue("#92 VStamp initially nil", stamp.get() == nil)
+    stamp.put(44100.0, 123456789.0, 1.0001)
+    if let got = stamp.get() {
+        check("#92 VStamp sample round-trip", got.0, 44100.0)
+        check("#92 VStamp host round-trip", got.1, 123456789.0)
+        check("#92 VStamp scalar round-trip", got.2, 1.0001)
+    } else {
+        checkTrue("#92 VStamp non-nil after put", false)
+    }
+
+    // Concurrent stress test: writer writes coherent (k, k*10, 1 + k*1e-6); reader must never see torn tuples.
+    let stress = VStamp()
+    let done = DispatchGroup()
+    var torn = false
+    done.enter()
+    DispatchQueue.global(qos: .userInitiated).async {
+        for k in 1...50_000 {
+            let dk = Double(k)
+            stress.put(dk, dk * 10.0, 1.0 + dk * 1e-6)
+        }
+        done.leave()
+    }
+    for _ in 0..<25_000 {
+        if let (s, h, r) = stress.get() {
+            if abs(h - s * 10.0) > 1e-6 || abs(r - (1.0 + s * 1e-6)) > 1e-9 {
+                torn = true
+                break
+            }
+        }
+    }
+    done.wait()
+    check("#92 VStamp concurrent seqlock never tears tuple", torn, false)
+}
+
+do {
+    let hist = GapHistory()
+    check("#92 GapHistory empty -> nil", hist.earliest(readPos: 0, written: 10_000, window: 5_000), nil)
+    // Record > 32 gaps so ring wraps cleanly
+    for i in 1...40 {
+        hist.record(i * 1000)
+    }
+    // Latest 32 entries are 9000..40000. Window [34000, 40000], readPos 35000 -> earliest > 35000 is 36000.
+    check("#92 GapHistory earliest after wrap", hist.earliest(readPos: 35_000, written: 40_000, window: 6_000), 36_000)
+    // Gaps <= readPos or > written are ignored
+    check("#92 GapHistory ignores gaps <= readPos", hist.earliest(readPos: 40_000, written: 40_000, window: 6_000), nil)
+}
+
+// MARK: - #93 DACFormatPolicy.mixableFormat fallback
+
+do {
+    // DAC where 96k non-mixable is Int24 packed, and the ONLY mixable format at 96k is Float32
+    let currentNM = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonMixable, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
+    let mixFloat96 = makeASBD(rate: 96000, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let mixFloat44 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let avail = [makeRanged(currentNM), makeRanged(mixFloat44), makeRanged(mixFloat96)]
+    let chosen = DACFormatPolicy.mixableFormat(for: currentNM, available: avail)
+    check("#93 mixableFormat picks Float32 at current 96kHz", chosen?.mSampleRate, 96000)
+    checkTrue("#93 mixableFormat clears non-mixable flag", ((chosen?.mFormatFlags ?? kAudioFormatFlagIsNonMixable) & kAudioFormatFlagIsNonMixable) == 0)
+    checkTrue("#93 mixableFormat picks float32", ((chosen?.mFormatFlags ?? 0) & kAudioFormatFlagIsFloat) != 0)
+
+    // Ranged mixable format substitutes current rate
+    let rangedMix = makeRanged(makeASBD(rate: 0, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32), min: 44100, max: 192000)
+    let chosenRanged = DACFormatPolicy.mixableFormat(for: currentNM, available: [makeRanged(currentNM), rangedMix])
+    check("#93 mixableFormat substitutes current rate for ranged mixable format", chosenRanged?.mSampleRate, 96000)
+
+    // Only non-mixable available -> nil
+    checkTrue("#93 mixableFormat returns nil if no mixable formats exist", DACFormatPolicy.mixableFormat(for: currentNM, available: [makeRanged(currentNM)]) == nil)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

@@ -56,13 +56,15 @@ final class BitPerfectCheck: ObservableObject {
         let thisRun = generation
         checking = true
         let device = outputDevice()
+        let dacID = RendererOutput.shared.dacID
+        let exclusiveStatus = RendererOutput.shared.exclusiveStatus
         let others = RendererOutput.shared.othersRoute
         let offGrid = RendererOutput.shared.offGrid
         let nearGrid = RendererOutput.shared.nearGrid
         let softwareVolume = RendererOutput.shared.softwareVolume
         let soundCheck = RendererOutput.shared.soundCheck
         queue.async { [weak self] in
-            var items = Self.check(outputDevice: device, soundCheck: soundCheck)
+            var items = Self.check(outputDevice: device, dacID: dacID, exclusiveStatus: exclusiveStatus, soundCheck: soundCheck)
             if let softwareVolume { items.append(Item(id: "softwareVolume", ok: false, text: softwareVolume)) }
             if let others { items.append(Item(id: "otherApps", ok: others.ok, text: others.text)) }
             if offGrid {
@@ -86,7 +88,7 @@ final class BitPerfectCheck: ObservableObject {
     }
 
     // Preference keys and values observed on macOS 26.6.2 by toggling each setting in Music.
-    private static func check(outputDevice: AudioObjectID?, soundCheck: SoundCheckLine?) -> [Item] {
+    private static func check(outputDevice: AudioObjectID?, dacID: AudioObjectID?, exclusiveStatus: (hogged: Bool, nonMixable: Bool)?, soundCheck: SoundCheckLine?) -> [Item] {
         var items = [Item]()
 
         if !isMusicRunning {
@@ -106,23 +108,24 @@ final class BitPerfectCheck: ObservableObject {
         // present and 1 when on, absent when off
         let enhancer = (musicPreference("soundEnhancerEnabled") as? Bool) ?? false
         items.append(Item(id: "enhancer", ok: !enhancer, text: enhancer ? "Sound Enhancer on" : "Sound Enhancer off"))
+        let scPref = MusicSoundCheckPref.parse(musicPreference("optimizeSongVolume"))
         if let soundCheck {
             // The log line says what the samples got, and the setting says whether the user can act on it
             // (a preference changed outside Music only takes effect after Music restarts).
             let scalar = String(format: "%.3f", soundCheck.scalar)
-            let settingOn = ((musicPreference("optimizeSongVolume") as? Int) ?? 0) != 0
             let text: String
             if soundCheck.changesSamples {
-                text = settingOn ? "Sound Check on: Music scales this track's samples by \(scalar) (changes levels)"
+                text = scPref.isEnabled ? "Sound Check on: Music scales this track's samples by \(scalar) (changes levels)"
                     : "Music scales this track's samples by \(scalar) (changes levels) although Sound Check is off in Music's settings; Nativerate can't switch this off"
             } else {
                 text = soundCheck.on ? "Sound Check on, but it leaves this track's level alone (scalar \(scalar))" : "Sound Check off"
             }
             items.append(Item(id: "soundCheck", ok: !soundCheck.changesSamples, text: text))
         } else {
-            // 0 when off; absent when on
-            let soundCheckOff = (musicPreference("optimizeSongVolume") as? Int) == 0
-            items.append(Item(id: "soundCheck", ok: soundCheckOff, text: soundCheckOff ? "Sound Check off" : "Sound Check may be on (changes levels)"))
+            let text: String = scPref == .off ? "Sound Check off"
+                : scPref == .on ? "Sound Check on (changes levels)"
+                : "Sound Check may be on (changes levels)"
+            items.append(Item(id: "soundCheck", ok: !scPref.isEnabled, text: text))
         }
         // Only an Apple Music subscription stream has an Atmos mix to play instead of the stereo track.
         if currentTrackIsSubscriptionStream() {
@@ -136,13 +139,21 @@ final class BitPerfectCheck: ObservableObject {
             items.append(Item(id: "overshoot", ok: false, text: "Inter-sample overshoot protection on (output -3.0 dB, not bit-perfect)"))
         }
 
-        if let dac = RendererOutput.shared.dacID ?? outputDevice, isFloatOnly(dac) {
+        if let ex = exclusiveStatus, !ex.hogged || !ex.nonMixable {
+            let text = !ex.hogged
+                ? "Exclusive Mode couldn't hog the DAC (running in shared mixable mode)"
+                : "Exclusive Mode is using a mixable format on the DAC"
+            items.append(Item(id: "exclusiveMode", ok: false, text: text))
+        }
+
+        let targetDAC = dacID ?? outputDevice
+        if let targetDAC, isFloatOnly(targetDAC) {
             // Music always sends 32-bit float, so float output needs no conversion.
             items.append(Item(id: "floatOnly", ok: true, text: "DAC takes 32-bit float only: 16- and 24-bit samples pass unchanged"))
         }
 
-        if let outputDevice, let alertDevice = systemOutputDevice() {
-            let separate = alertDevice != outputDevice
+        if let targetDAC, let alertDevice = systemOutputDevice() {
+            let separate = alertDevice != targetDAC
             items.append(Item(id: "alerts", ok: separate,
                               text: separate ? "Alert sounds play on another device" : "Alert sounds mix into this device"))
         }

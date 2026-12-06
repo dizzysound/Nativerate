@@ -22,6 +22,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     var statusItem: NSStatusItem?
     var cancellable: AnyCancellable?
+    private var appNapActivity: NSObjectProtocol?
     
     var currentScriptSelectionMenuItem: NSMenuItem?
 
@@ -37,27 +38,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func checkPermissions() {
-        do {
-            if try !User.current.isAdmin() {
-                let alert = NSAlert()
-                alert.messageText = "Requires Privileges"
-                alert.informativeText = "Nativerate requires Administrator privileges in order to detect each song's lossless sample rate in the Music app."
-                alert.alertStyle = .critical
-                alert.runModal()
-                NSApp.terminate(self)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<Bool, Error>
+            do {
+                result = .success(try User.current.isAdmin())
+            } catch {
+                result = .failure(error)
             }
-        }
-        catch {
-            let alert = NSAlert()
-            alert.messageText = "Requires Privileges"
-            alert.informativeText = "Nativerate could not check if your account has Administrator privileges. If your account lacks Administrator privileges, sample rate detection will not work."
-            alert.alertStyle = .warning
-            alert.runModal()
+            DispatchQueue.main.async {
+                switch result {
+                case .success(true):
+                    break
+                case .success(false):
+                    let alert = NSAlert()
+                    alert.messageText = "Requires Privileges"
+                    alert.informativeText = "Nativerate requires Administrator privileges in order to detect each song's lossless sample rate in the Music app."
+                    alert.alertStyle = .critical
+                    alert.runModal()
+                    NSApp.terminate(self)
+                case .failure:
+                    let alert = NSAlert()
+                    alert.messageText = "Requires Privileges"
+                    alert.informativeText = "Nativerate could not check if your account has Administrator privileges. If your account lacks Administrator privileges, sample rate detection will not work."
+                    alert.alertStyle = .warning
+                    alert.runModal()
+                }
+            }
         }
     }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
+        // Opt out of App Nap: this menu-bar app has no main window, so macOS otherwise coalesces
+        // audio monitoring, track-switch, and watchdog timers.
+        appNapActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Monitor Apple Music playback and switch audio sample rates without App Nap timer coalescing"
+        )
         // Create the controller now: SwiftUI can leave its @State (and with it the renderer engine)
         // uncreated until the menu is first drawn.
         _ = MenuBarController.shared
@@ -127,7 +144,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationWillTerminate(_ notification: Notification) {
-        MenuBarController.shared.stopRenderer()
+        MenuBarController.shared.stopRenderer(forTermination: true)
+        OsascriptRunner.terminateAllActive()
+        if let token = appNapActivity {
+            ProcessInfo.processInfo.endActivity(token)
+            appNapActivity = nil
+        }
     }
 
     func handleDevicesMenu() {

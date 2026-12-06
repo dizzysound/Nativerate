@@ -5,6 +5,7 @@
 //  Created by Vincent Neo on 23/6/25.
 //
 
+import Combine
 import SwiftUI
 import CoreAudio
 import SimplyCoreAudio
@@ -25,6 +26,7 @@ struct MenuView: View {
     @ObservedObject private var logExport = LogExport.shared
     @ObservedObject private var otherApps = OtherAppsOutput.shared
     @ObservedObject private var renderer = RendererOutput.shared
+    @ObservedObject private var dacInfo = DACInfoCache.shared
     
     /// Hover text for TPDF dither: what it does and what it means for the DAC in use (the title
     /// used to carry the DAC's depth, which read as the track's).
@@ -201,8 +203,7 @@ struct MenuView: View {
 
     private var dacInfoMenu: some View {
         Menu {
-            let info = DACInfo.lines(for: renderer.dacID ?? (outputDevices.selectedOutputDevice ?? outputDevices.defaultOutputDevice)?.id)
-            ForEach(info.indices, id: \.self) { Text(info[$0]) }
+            ForEach(dacInfo.lines.indices, id: \.self) { Text(dacInfo.lines[$0]) }
         } label: {
             Label("DAC info", systemImage: "waveform")
         }
@@ -278,8 +279,50 @@ struct MenuView: View {
     }
 }
 
+/// Background cache for Settings > Advanced > DAC info so MenuView.body never runs synchronous
+/// Core Audio HAL IPC on the main thread.
+final class DACInfoCache: ObservableObject {
+    static let shared = DACInfoCache()
+    @Published private(set) var lines: [String] = ["No device"]
+
+    private let queue = DispatchQueue(label: "Nativerate.dacInfo", qos: .utility)
+    private var cancellables = Set<AnyCancellable>()
+    private var generation = 0
+
+    func bind(to outputDevices: OutputDevices) {
+        cancellables.removeAll()
+        let trigger: AnyPublisher<AudioObjectID?, Never> = Publishers.CombineLatest4(
+            RendererOutput.shared.$dacID,
+            outputDevices.$selectedOutputDevice,
+            outputDevices.$defaultOutputDevice,
+            outputDevices.$currentSampleRate
+        )
+        .map { dacID, selected, defDev, _ in
+            dacID ?? (selected ?? defDev)?.id
+        }
+        .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+        .eraseToAnyPublisher()
+
+        trigger.sink { [weak self] deviceID in
+            self?.refresh(for: deviceID)
+        }.store(in: &cancellables)
+    }
+
+    func refresh(for device: AudioObjectID?) {
+        generation += 1
+        let gen = generation
+        queue.async { [weak self] in
+            let computed = DACInfo.lines(for: device)
+            DispatchQueue.main.async {
+                guard let self, self.generation == gen else { return }
+                if self.lines != computed { self.lines = computed }
+            }
+        }
+    }
+}
+
 /// Settings > Advanced > DAC info: what the selected device offers, read from its output streams' physical
-/// formats when the menu is built.
+/// formats on a background queue.
 enum DACInfo {
     static func lines(for device: AudioObjectID?) -> [String] {
         guard let d = device else { return ["No device"] }

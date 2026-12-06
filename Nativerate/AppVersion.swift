@@ -7,8 +7,8 @@
 
 import Foundation
 
-let currentBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as! String
-let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as! String
+let currentBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+let currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0"
 /// The git commit the build was made from (LS_GIT_COMMIT, set by scripts/typecheck/make_xcode_dev_app.sh);
 /// empty for other builds.
 let currentCommit = (Bundle.main.infoDictionary?["LSGitCommit"] as? String) ?? ""

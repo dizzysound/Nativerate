@@ -38,26 +38,26 @@ class CMPlayerParser {
             let date = entry.date
             let rawMessage = entry.message
             
-            if let lastDate = lastDate, date.timeIntervalSince(lastDate) > kTimeDifferenceAcceptance {
+            if let lastDate = lastDate, abs(date.timeIntervalSince(lastDate)) > kTimeDifferenceAcceptance {
                 sampleRate = nil
                 bitDepth = nil
             }
             
             if let subSampleRate = rawMessage.firstSubstring(between: "asbdSampleRate = ", and: " kHz") {
-                let strSampleRate = String(subSampleRate)
+                let strSampleRate = String(subSampleRate).trimmingCharacters(in: .whitespacesAndNewlines)
                 sampleRate = Double(strSampleRate)
             }
             
             if let subBitDepth = rawMessage.firstSubstring(between: "sdBitDepth = ", and: " bit") {
-                let strBitDepth = String(subBitDepth)
+                let strBitDepth = String(subBitDepth).trimmingCharacters(in: .whitespacesAndNewlines)
                 bitDepth = Int(strBitDepth)
             }
             else if rawMessage.contains("sdBitRate") { // lossy
-                bitDepth = 16
+                bitDepth = 24
             }
             
-            if let sr = sampleRate,
-               let bd = bitDepth {
+            if let sr = sampleRate, sr > 0, sr.isFinite,
+               let bd = bitDepth, bd > 0 {
                 let stat = CMPlayerStats(sampleRate: sr * 1000, bitDepth: bd, date: date, priority: 1)
                 stats.append(stat)
                 sampleRate = nil
@@ -84,7 +84,7 @@ class CMPlayerParser {
             let date = entry.date
             let rawMessage = entry.message
 
-            if let lastDate = lastDate, date.timeIntervalSince(lastDate) > kTimeDifferenceAcceptance {
+            if let lastDate = lastDate, abs(date.timeIntervalSince(lastDate)) > kTimeDifferenceAcceptance {
                 sampleRate = nil
                 bitDepth = nil
             }
@@ -101,8 +101,8 @@ class CMPlayerParser {
                 }
             }
             
-            if let sr = sampleRate,
-               let bd = bitDepth {
+            if let sr = sampleRate, sr > 0, sr.isFinite,
+               let bd = bitDepth, bd > 0 {
                 let stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
                 stats.append(stat)
                 sampleRate = nil
@@ -129,18 +129,18 @@ class CMPlayerParser {
             let date = entry.date
             let rawMessage = entry.message
             
-            if let lastDate = lastDate, date.timeIntervalSince(lastDate) > kTimeDifferenceAcceptance {
+            if let lastDate = lastDate, abs(date.timeIntervalSince(lastDate)) > kTimeDifferenceAcceptance {
                 sampleRate = nil
             }
             
             if rawMessage.contains("Creating AudioQueue") {
                 if let subSampleRate = rawMessage.firstSubstring(between: "sampleRate:", and: .end) {
-                    let strSampleRate = String(subSampleRate)
+                    let strSampleRate = String(subSampleRate).trimmingCharacters(in: .whitespacesAndNewlines)
                     sampleRate = Double(strSampleRate)
                 }
             }
             
-            if let sr = sampleRate {
+            if let sr = sampleRate, sr > 0, sr.isFinite, bitDepth > 0 {
                 let stat = CMPlayerStats(sampleRate: sr, bitDepth: bitDepth, date: date, priority: 2)
                 stats.append(stat)
                 sampleRate = nil

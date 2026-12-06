@@ -289,6 +289,41 @@ enum DACFormatPolicy {
             return bytesPerSample(a) < bytesPerSample(b)
         }
     }
+
+    /// Picks a valid mixable linear PCM physical format from `available` to restore a stream that was
+    /// left non-mixable (e.g. DACs whose mixable formats differ in bit depth or float/int from their
+    /// non-mixable formats and reject simply clearing `kAudioFormatFlagIsNonMixable`).
+    static func mixableFormat(
+        for current: AudioStreamBasicDescription,
+        available: [AudioStreamRangedDescription]
+    ) -> AudioStreamBasicDescription? {
+        let mixable = available.filter {
+            $0.mFormat.mFormatID == kAudioFormatLinearPCM
+                && ($0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) == 0
+        }
+        guard !mixable.isEmpty else { return nil }
+        let atCurrentRate: [AudioStreamBasicDescription] = mixable.compactMap { r in
+            guard current.mSampleRate > 0, matchesRate(r, rate: current.mSampleRate) else { return nil }
+            var f = r.mFormat
+            f.mSampleRate = current.mSampleRate
+            return f
+        }
+        let candidates: [AudioStreamBasicDescription] = !atCurrentRate.isEmpty ? atCurrentRate : mixable.map { r in
+            var f = r.mFormat
+            if f.mSampleRate <= 0 { f.mSampleRate = r.mSampleRateRange.mMinimum > 0 ? r.mSampleRateRange.mMinimum : 44100 }
+            return f
+        }
+        return candidates.max { a, b in
+            let cha = a.mChannelsPerFrame == current.mChannelsPerFrame
+            let chb = b.mChannelsPerFrame == current.mChannelsPerFrame
+            if cha != chb { return !cha }
+            let fa = a.mFormatFlags & kAudioFormatFlagIsFloat != 0
+            let fb = b.mFormatFlags & kAudioFormatFlagIsFloat != 0
+            if fa != fb { return !fa }
+            if a.mBitsPerChannel != b.mBitsPerChannel { return a.mBitsPerChannel < b.mBitsPerChannel }
+            return bytesPerSample(a) < bytesPerSample(b)
+        }
+    }
 }
 
 /// Pure selection logic mapping a multi-stream DAC's preferred stereo pair to its owning output stream.
@@ -592,5 +627,84 @@ enum OutputRecovery {
             defaultStatus: defStatus,
             shouldClearOwnsOutput: usable
         )
+    }
+}
+
+/// (sample time, host time, rate scalar) from an IO thread for the control thread; a data-race-free
+/// atomic seqlock so a reader never pairs one cycle's sample time with another's host time.
+final class VStamp: @unchecked Sendable {
+    private let seq = Atomic<UInt64>(0)
+    private let v0 = Atomic<UInt64>(0)
+    private let v1 = Atomic<UInt64>(0)
+    private let v2 = Atomic<UInt64>(0)
+
+    func put(_ sample: Double, _ host: Double, _ scalar: Double) {
+        let q = seq.load(ordering: .relaxed)
+        seq.store(q &+ 1, ordering: .relaxed)
+        atomicMemoryFence(ordering: .releasing)
+        v0.store(sample.bitPattern, ordering: .relaxed)
+        v1.store(host.bitPattern, ordering: .relaxed)
+        v2.store(scalar.bitPattern, ordering: .relaxed)
+        seq.store(q &+ 2, ordering: .releasing)
+    }
+
+    func get() -> (Double, Double, Double)? {
+        for _ in 0..<100 {
+            let q1 = seq.load(ordering: .acquiring)
+            if q1 & 1 != 0 { continue }
+            let a = Double(bitPattern: v0.load(ordering: .relaxed))
+            let b = Double(bitPattern: v1.load(ordering: .relaxed))
+            let c = Double(bitPattern: v2.load(ordering: .relaxed))
+            atomicMemoryFence(ordering: .acquiring)
+            if seq.load(ordering: .relaxed) == q1 { return q1 == 0 ? nil : (a, b, c) }
+        }
+        return nil
+    }
+}
+
+/// Atomic 32-slot ring buffer of inter-track silence gap positions written on the RT input thread
+/// and queried by the engine thread (`retroGap`), with post-read wrap validation.
+final class GapHistory: @unchecked Sendable {
+    static let capacity = 32
+    private let slots: UnsafeMutablePointer<Atomic<Int>>
+    private let count = Atomic<Int>(0)
+
+    init() {
+        slots = .allocate(capacity: Self.capacity)
+        for i in 0..<Self.capacity {
+            (slots + i).initialize(to: Atomic<Int>(-1))
+        }
+    }
+
+    deinit {
+        for i in 0..<Self.capacity {
+            (slots + i).deinitialize(count: 1)
+        }
+        slots.deallocate()
+    }
+
+    func record(_ position: Int) {
+        let c = count.load(ordering: .relaxed)
+        slots[c & (Self.capacity - 1)].store(position, ordering: .relaxed)
+        count.store(c &+ 1, ordering: .releasing)
+    }
+
+    /// Returns the earliest recorded gap position `p` satisfying `p > readPos && p >= written - window && p <= written`,
+    /// rejecting any slot overwritten by wrap-around during the read.
+    func earliest(readPos: Int, written: Int, window: Int) -> Int? {
+        let c1 = count.load(ordering: .acquiring)
+        let start = max(0, c1 - Self.capacity)
+        var best: Int?
+        for k in start..<c1 {
+            let p = slots[k & (Self.capacity - 1)].load(ordering: .relaxed)
+            atomicMemoryFence(ordering: .acquiring)
+            let c2 = count.load(ordering: .relaxed)
+            // If the writer advanced >= capacity past slot k, slot k & 31 may have been overwritten.
+            if c2 &- k > Self.capacity { continue }
+            if p > readPos, p >= written - window, p <= written {
+                best = min(best ?? p, p)
+            }
+        }
+        return best
     }
 }

@@ -33,13 +33,21 @@ class OutputDevices: ObservableObject {
     
     private var processQueue = DispatchQueue(label: "processQueue", qos: .userInitiated)
     
+    private let stateLock = NSLock()
     private var previousSampleRate: Float64?
     private var previousBitDepth: Int?
-    var trackAndSample = [MediaTrack : Float64]()
-    var trackAndBitDepth = [MediaTrack : Int]()
-    var previousTrack: MediaTrack?
-    var currentTrack: MediaTrack?
-    
+    private var previousTrack: MediaTrack?
+    private var currentTrack: MediaTrack?
+    private var switchedCurrentTrack = false
+    private var cachedSelectedDevice: AudioDevice?
+    private var cachedDefaultDevice: AudioDevice?
+
+    /// Thread-safe snapshot of the active output device (selected device, or default output).
+    var activeOutputDevice: AudioDevice? {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return cachedSelectedDevice ?? cachedDefaultDevice
+    }
+
     var timerActive = false
     var timerCalls = 0
     
@@ -57,28 +65,46 @@ class OutputDevices: ObservableObject {
             self.selectedOutputDevice = self.outputDevices.first { $0.uid == uid }
         }
         self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
+        stateLock.lock()
+        cachedSelectedDevice = self.selectedOutputDevice
+        cachedDefaultDevice = self.defaultOutputDevice
+        stateLock.unlock()
         self.getDeviceSampleRate()
         
         changesCancellable =
-            NotificationCenter.default.publisher(for: .deviceListChanged).sink(receiveValue: { _ in
-                self.outputDevices = Self.selectable(self.coreAudio.allOutputDevices)
-            })
+            NotificationCenter.default.publisher(for: .deviceListChanged)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.outputDevices = Self.selectable(self.coreAudio.allOutputDevices)
+                }
         
         defaultChangesCancellable =
-            NotificationCenter.default.publisher(for: .defaultOutputDeviceChanged).sink(receiveValue: { _ in
-                self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
-                self.getDeviceSampleRate()
-            })
+            NotificationCenter.default.publisher(for: .defaultOutputDeviceChanged)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let def = self.coreAudio.defaultOutputDevice
+                    self.defaultOutputDevice = def
+                    self.stateLock.lock(); self.cachedDefaultDevice = def; self.stateLock.unlock()
+                    self.getDeviceSampleRate()
+                }
         
         // @Published emits before the property changes, so read the new device from the value,
         // not self.selectedOutputDevice (still the old one here)
-        outputSelectionCancellable = $selectedOutputDevice.sink(receiveValue: { device in
-            self.getDeviceSampleRate(of: device ?? self.defaultOutputDevice)
-        })
+        outputSelectionCancellable = $selectedOutputDevice
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] device in
+                guard let self else { return }
+                self.stateLock.lock(); self.cachedSelectedDevice = device; self.stateLock.unlock()
+                self.getDeviceSampleRate(of: device ?? self.defaultOutputDevice)
+            }
         
-        enableBitDepthDetectionCancellable = Defaults.shared.$userPreferBitDepthDetection.sink(receiveValue: { newValue in
-            self.enableBitDepthDetection = newValue
-        })
+        enableBitDepthDetectionCancellable = Defaults.shared.$userPreferBitDepthDetection
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newValue in
+                self?.enableBitDepthDetection = newValue
+            }
 
         
     }
@@ -86,9 +112,9 @@ class OutputDevices: ObservableObject {
     deinit {
         changesCancellable?.cancel()
         defaultChangesCancellable?.cancel()
+        outputSelectionCancellable?.cancel()
         timerCancellable?.cancel()
         enableBitDepthDetectionCancellable?.cancel()
-        //timer.upstream.connect().cancel()
     }
     
     func renewTimer() {
@@ -125,10 +151,10 @@ class OutputDevices: ObservableObject {
         var allStats = [CMPlayerStats]()
 
         // RendererEngine owns rate switching; a rate set from here would land mid-track.
-        if Defaults.shared.userPreferRendererEngine {
+        if Defaults.preferRendererEngine {
             return []
         }
-        if Defaults.shared.userPreferPauseWhileSwitching {
+        if Defaults.preferPauseWhileSwitching {
             // TrackBoundarySwitcher owns local tracks (switching here would change the rate mid-track)
             // and has already asked Music; asking again from this timer competes with Music's controls.
             if TrackBoundarySwitcher.currentTrackKind != .notLocal {
@@ -136,7 +162,7 @@ class OutputDevices: ObservableObject {
             }
         }
         // A local file's own header is authoritative; recent log lines may still describe the previous track.
-        else if Defaults.shared.userPreferLocalFileDetection, let localStats = LocalTrack.currentStats() {
+        else if Defaults.preferLocalFileDetection, let localStats = LocalTrack.currentStats() {
             return [localStats]
         }
         
@@ -165,68 +191,48 @@ class OutputDevices: ObservableObject {
     
     func switchLatestSampleRate(recursion: Bool = false) {
         let allStats = self.getAllStats()
-        let defaultDevice = self.selectedOutputDevice ?? self.defaultOutputDevice
-        
-        if let first = allStats.first, defaultDevice?.nominalSampleRates != nil {
+        guard let defaultDevice = self.activeOutputDevice else { return }
+
+        if let first = allStats.first, defaultDevice.nominalSampleRates != nil {
             let sampleRate = Float64(first.sampleRate)
-            
-            // previousSampleRate is in Hz like sampleRate (currentSampleRate is the menu's kHz)
-            if self.currentTrack == self.previousTrack, let prevSampleRate = previousSampleRate, prevSampleRate > sampleRate {
-                print("same track, prev sample rate is higher")
+
+            // Only prevent a downward oscillation *after* we already switched this same track once
+            // (never block a legitimate downgrade on a new track, e.g. 96 kHz -> 44.1 kHz).
+            stateLock.lock()
+            let alreadySwitched = switchedCurrentTrack
+            let prevSampleRate = previousSampleRate
+            stateLock.unlock()
+            if alreadySwitched, let prevSampleRate, prevSampleRate > sampleRate {
+                print("same track already switched to higher rate; skipping downgrade")
                 return
             }
-            
+
             if sampleRate == 48000 && !recursion {
-                processQueue.asyncAfter(deadline: .now() + 1) {
-                    self.switchLatestSampleRate(recursion: true)
+                processQueue.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    self?.switchLatestSampleRate(recursion: true)
                 }
             }
-            
-            if let suitableFormat = self.suitableFormat(for: first, device: defaultDevice!) {
+
+            if let suitableFormat = self.suitableFormat(for: first, device: defaultDevice) {
                 // The track may have changed while the logs were read; if TrackBoundarySwitcher now
                 // owns it, a stale rate applied here would land in the middle of its wait.
-                if Defaults.shared.userPreferPauseWhileSwitching, TrackBoundarySwitcher.currentTrackKind != .notLocal {
+                if Defaults.preferPauseWhileSwitching, TrackBoundarySwitcher.currentTrackKind != .notLocal {
                     return
                 }
-                if Defaults.shared.userPreferRendererEngine {
+                if Defaults.preferRendererEngine {
                     return
                 }
                 self.apply(suitableFormat, device: defaultDevice)
+                stateLock.lock(); switchedCurrentTrack = true; stateLock.unlock()
             }
-
-//            if let nearest = nearest {
-//                let nearestSampleRate = nearest.element
-//                if nearestSampleRate != previousSampleRate {
-//                    defaultDevice?.setNominalSampleRate(nearestSampleRate)
-//                    self.updateSampleRate(nearestSampleRate)
-//                    if let currentTrack = currentTrack {
-//                        self.trackAndSample[currentTrack] = nearestSampleRate
-//                    }
-//                }
-//            }
         }
         else if !recursion {
-            processQueue.asyncAfter(deadline: .now() + 1) {
-                self.switchLatestSampleRate(recursion: true)
+            processQueue.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.switchLatestSampleRate(recursion: true)
             }
         }
-        else {
-//                print("cache \(self.trackAndSample)")
-            if self.currentTrack == self.previousTrack {
-                print("same track, ignore cache")
-                return
-            }
-//            if let currentTrack = currentTrack, let cachedSampleRate = trackAndSample[currentTrack] {
-//                print("using cached data")
-//                if cachedSampleRate != previousSampleRate {
-//                    defaultDevice?.setNominalSampleRate(cachedSampleRate)
-//                    self.updateSampleRate(cachedSampleRate)
-//                }
-//            }
-        }
-
     }
-    
+
     /// The device format closest to what the track needs, honoring the sample-rate-multiples preference.
     func suitableFormat(for stat: CMPlayerStats, device: AudioDevice) -> AudioStreamBasicDescription? {
         guard let available = self.getRangedFormats(device: device) else { return nil }
@@ -237,7 +243,7 @@ class OutputDevices: ObservableObject {
             available: available,
             nominalRates: nominal,
             allowNonMixable: false,
-            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples
         )
         print("NEAREST FORMAT \(chosen.map { [$0] } ?? [])")
         return chosen
@@ -252,17 +258,15 @@ class OutputDevices: ObservableObject {
 
     /// `force` sets the rate even when `previousSampleRate` already matches, for callers that checked the device itself.
     func apply(_ suitableFormat: AudioStreamBasicDescription, device: AudioDevice?, force: Bool = false) {
-        if enableBitDepthDetection {
+        let bitDepthEnabled = Defaults.preferBitDepthDetection
+        stateLock.lock(); let prev = previousSampleRate; stateLock.unlock()
+        if bitDepthEnabled {
             self.setFormats(device: device, format: suitableFormat)
         }
-        else if force || suitableFormat.mSampleRate != previousSampleRate { // bit depth disabled
+        else if force || suitableFormat.mSampleRate != prev { // bit depth disabled
             device?.setNominalSampleRate(suitableFormat.mSampleRate)
         }
         self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
-        if let currentTrack = currentTrack {
-            self.trackAndSample[currentTrack] = suitableFormat.mSampleRate
-            self.trackAndBitDepth[currentTrack] = Int(suitableFormat.mBitsPerChannel)
-        }
     }
     
     private func preferredOutputStream(for device: AudioDevice) -> AudioStream? {
@@ -294,16 +298,19 @@ class OutputDevices: ObservableObject {
     }
     
     func updateSampleRate(_ sampleRate: Float64, bitDepth: Int?) {
+        stateLock.lock()
         self.previousSampleRate = sampleRate
         self.previousBitDepth = bitDepth
-        DispatchQueue.main.async { [self] in
+        stateLock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             let readableSampleRate = sampleRate / 1000
             self.currentSampleRate = readableSampleRate
             self.currentBitDepth = bitDepth
             
             let delegate = AppDelegate.instance
             
-            if enableBitDepthDetection {
+            if self.enableBitDepthDetection {
                 if let bitDepth = bitDepth {
                     delegate?.statusItemTitle = String(format: "%.1f kHz / %d bit", readableSampleRate, bitDepth)
                 } else {
@@ -315,13 +322,13 @@ class OutputDevices: ObservableObject {
         }
         // With Exclusive Mode on the default output is its virtual device, and the engine runs
         // the script itself with the DAC's rate and bit depth (VirtualDeviceEngine.runUserScript).
-        if !Defaults.shared.userPreferRendererEngine {
+        if !Defaults.preferRendererEngine {
             self.runUserScript(sampleRate, bitDepth: bitDepth)
         }
     }
     
     func runUserScript(_ sampleRate: Float64, bitDepth: Int?) {
-        guard let scriptPath = Defaults.shared.shellScriptPath else { return }
+        guard let scriptPath = Defaults.shellScriptPathValue else { return }
         let argumentSampleRate = String(Int(sampleRate))
         var arguments = [argumentSampleRate]
         
@@ -343,15 +350,22 @@ class OutputDevices: ObservableObject {
     }
     
     func trackDidChange(_ newTrack: TrackInfo) {
+        let next = MediaTrack(trackInfo: newTrack)
+        guard next.isMusicApp else { return }
+        // Check next != currentTrack BEFORE updating previousTrack so duplicate mid-track metadata
+        // updates never collapse previousTrack == currentTrack and block sample-rate downgrades.
+        stateLock.lock()
+        guard next != self.currentTrack else {
+            stateLock.unlock()
+            return
+        }
         self.previousTrack = self.currentTrack
-        self.currentTrack = MediaTrack(trackInfo: newTrack)
-        // Music also posts now-playing updates mid-track, e.g. when a station queues its next item.
-        // By then the newest decoder log line can belong to that prefetched next track, so only a
-        // real track change (and the timer it starts) triggers detection.
-        guard self.previousTrack != self.currentTrack else { return }
+        self.currentTrack = next
+        self.switchedCurrentTrack = false
+        stateLock.unlock()
         self.renewTimer()
-        processQueue.async { [unowned self] in
-            self.switchLatestSampleRate()
+        processQueue.async { [weak self] in
+            self?.switchLatestSampleRate()
         }
     }
 }

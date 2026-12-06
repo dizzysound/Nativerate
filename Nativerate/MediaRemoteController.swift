@@ -26,6 +26,7 @@ class MediaRemoteController {
         self.controller = controller
 
         controller.onTrackInfoReceived = { [weak outputDevices] trackInfo in
+            guard trackInfo.payload.bundleIdentifier == kMusicAppBundle else { return }
             print("track \(trackInfo.payload.uniqueIdentifier) \(trackInfo.payload.title ?? "nil")")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 guard let outputDevices else { return }
@@ -75,8 +76,15 @@ class MediaRemoteController {
         let out = Pipe()
         ps.standardOutput = out
         ps.standardError = FileHandle.nullDevice
-        guard (try? ps.run()) != nil else { return }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+        ps.standardInput = FileHandle.nullDevice
+        guard (try? ps.run()) != nil else {
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
+            return
+        }
+        try? out.fileHandleForWriting.close()
+        let data = (try? out.fileHandleForReading.readToEnd()) ?? Data()
+        try? out.fileHandleForReading.close()
         ps.waitUntilExit()
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             let f = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)

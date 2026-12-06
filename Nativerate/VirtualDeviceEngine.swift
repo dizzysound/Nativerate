@@ -168,6 +168,9 @@ final class VirtualDeviceEngine {
 
     // main thread
     private var observer: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var serviceRestartListener: AudioObjectPropertyListenerBlock?
     private var slot = EngineSlot()        // taken from start() until the engine thread's end is seen
     private var finished: DispatchGroup?   // left when the engine thread ends; can be waited on more than once
     private var generation = 0             // which start() a thread belongs to
@@ -179,6 +182,10 @@ final class VirtualDeviceEngine {
     private var soundChecks = SoundCheckHistory()  // Music's Sound Check lines from the same stream
     private var stopRequested = false
     private var stopAbandoned = false     // stop() gave up waiting for the thread and restored the output itself
+    private var quickQuit = false         // app termination: skip long teardown holds and play retries
+    private var sleepRequested = false
+    private var wakeRequested = false
+    private var serviceRestarted = false
     private var pausedBySwitchAtStop = false  // engine thread only: a switch left Music paused when stop() came
     private var logProcess: Process?       // the `log stream` that feeds lineInbox
     private var logProcessStart = Date()
@@ -278,10 +285,15 @@ final class VirtualDeviceEngine {
     private var musicPID: pid_t = 0
     // idle step-aside: Music not playing for RendererIdleSeconds -> DAC and default output given back
     private var steppedAside = false
+    private var steppedAsideForSleep = false
     private var idleSince: Date?
     private var resumeInfo: (info: [AnyHashable: Any], at: Date)?
     private var resumeRetryAt: Date? // after a failed take-back: Music plays to the DAC; no retry before this
     private var musicListWrong = false
+    private var mutedRetryAt = Date.distantPast
+    private var missingDACUntil = Date.distantPast
+    private var dacMissingLogged = false
+    private var missingLSUntil = Date.distantPast
     // Music only (plug-in 1.1.4): what 'LSmx' holds (0 = off), the other apps' player
     private var musicOnlyPID: pid_t = 0
     private var alertsBefore = AudioObjectID(0) // the alert-sound device before this DAC was hogged
@@ -326,14 +338,14 @@ final class VirtualDeviceEngine {
     private let targetFillA = Atomic<Int>(2048)
     private var targetFill: Int { targetFillA.load(ordering: .relaxed) }
     // A's history of gaps (>= 10 ms of exact zeros): the ring position where each gap reached 10 ms
-    private let gapHist = UnsafeMutablePointer<Int>.allocate(capacity: 32)
-    private let gapCount = Atomic<Int>(0)
+    private let gapHist = GapHistory()
     private let gapLen = Atomic<Int>(441)
     private var gapRun = 0 // A only
     // clock lock (PLL on the phase between the two devices' time lines)
     private let tau = 5.0
     private var phase0: Double?
     private var dacScalarEst = 0.0, integ = 0.0, lsScalar = 1.0
+    private var prevStampB: (s: Double, h: Double)?
     private var lockAfterCycles = (0, 0)
     private var waitingForScalar = false
     private var scalarHistory: [(t: Double, r: Double)] = [] // the DAC's HAL scalar at each pll() since the last reset
@@ -379,19 +391,19 @@ final class VirtualDeviceEngine {
     private let scratchO = UnsafeMutablePointer<Float>.allocate(capacity: VirtualDeviceEngine.maxFrames * 2)  // A: the others (ch 3-4)
     private static let maxFrames = 16384
     private var recorder: VRecorder?
+    private let activeRecorder = Atomic<UInt>(0) // unretained pointer to `recorder` published only while IOProcs may run
 
     init(outputDevices: OutputDevices) {
         self.outputDevices = outputDevices
         let t = UserDefaults.standard.integer(forKey: "RendererTargetFrames")
         fixedTarget = t > 0 ? t : nil
         targetFillA.store(t > 0 ? t : 2048, ordering: .relaxed)
-        gapHist.initialize(repeating: -1, count: 32)
         scratch.initialize(repeating: 0, count: Self.maxFrames * 2)
         scratchA.initialize(repeating: 0, count: Self.maxFrames * 2)
         scratchO.initialize(repeating: 0, count: Self.maxFrames * 2)
     }
 
-    deinit { scratch.deallocate(); scratchA.deallocate(); scratchO.deallocate(); gapHist.deallocate() }
+    deinit { scratch.deallocate(); scratchA.deallocate(); scratchO.deallocate() }
 
     // MARK: - Lifecycle (main thread)
 
@@ -407,11 +419,31 @@ final class VirtualDeviceEngine {
         case .begin: break
         }
         print("[Exclusive Mode] virtual-device engine: start requested")
-        inboxLock.lock(); stopRequested = false; stopAbandoned = false; infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []; lastStreamLineAt = nil; feedQuickDeaths = 0; inboxLock.unlock()
+        inboxLock.lock()
+        stopRequested = false; stopAbandoned = false; quickQuit = false
+        sleepRequested = false; wakeRequested = false; serviceRestarted = false
+        infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []; lastStreamLineAt = nil; feedQuickDeaths = 0
+        inboxLock.unlock()
         RendererOutput.shared.set(soundCheck: nil)
         observer = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
             self.inboxLock.lock(); self.infoInbox.append((Date(), note.userInfo ?? [:])); self.inboxLock.unlock()
+        }
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.inboxLock.lock(); self.sleepRequested = true; self.inboxLock.unlock()
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.inboxLock.lock(); self.wakeRequested = true; self.inboxLock.unlock()
+        }
+        var restartAddr = CA.addr(kAudioHardwarePropertyServiceRestarted)
+        let restartBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.inboxLock.lock(); self.serviceRestarted = true; self.inboxLock.unlock()
+        }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &restartAddr, listenerQueue, restartBlock) == noErr {
+            serviceRestartListener = restartBlock
         }
         startDecoderLog()
         let done = DispatchGroup()
@@ -429,6 +461,23 @@ final class VirtualDeviceEngine {
         t.start()
     }
 
+    private func teardownLifecycleObservers() {
+        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+        observer = nil
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        if let block = serviceRestartListener {
+            var a = CA.addr(kAudioHardwarePropertyServiceRestarted)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, listenerQueue, block)
+            serviceRestartListener = nil
+        }
+        inboxLock.lock(); let old = logProcess; logProcess = nil; inboxLock.unlock()
+        old?.terminationHandler = nil
+        if old?.isRunning == true { old?.terminate() }
+    }
+
     /// Main thread: a thread that ended after its stop() gave up waiting frees the slot, and runs the start
     /// that was refused meanwhile. A stop() that did see the end, or a newer start(), has already moved on.
     private func threadEnded(_ gen: Int) {
@@ -437,27 +486,61 @@ final class VirtualDeviceEngine {
         if slot.ended() { start() }
     }
 
-    /// Stops the IO, gives the DAC back (mixable, hog released) and restores the default output.
-    /// Waits for a switch in progress (up to 20 s). If the thread is still alive then, the output is
-    /// recovered anyway but the slot stays taken, so a start() cannot run a second loop beside it.
-    func stop() {
+    /// Main thread: stops the engine asynchronously so UI toggles never freeze the main thread for 4-20 s.
+    func stopAsync(completion: (() -> Void)? = nil) {
+        guard slot.occupied else { completion?(); return }
+        let wait = slot.requestStop()
+        let gen = generation
+        let doneGroup = finished
+        inboxLock.lock(); stopRequested = true; quickQuit = false; inboxLock.unlock()
+        teardownLifecycleObservers()
+        guard wait, let doneGroup else {
+            if doneGroup?.wait(timeout: .now()) == .success {
+                _ = slot.ended()
+                finished = nil
+            }
+            completion?()
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let res = doneGroup.wait(timeout: .now() + 20)
+            DispatchQueue.main.async {
+                guard let self else { completion?(); return }
+                if self.generation == gen, self.slot.occupied {
+                    if res == .success {
+                        self.finished = nil
+                        let restart = self.slot.ended()
+                        completion?()
+                        if restart { self.start() }
+                        return
+                    } else {
+                        print("[Exclusive Mode] engine thread did not stop within 20 s; a new start waits for it")
+                        self.slot.stopTimedOut()
+                        self.inboxLock.lock(); self.stopAbandoned = true; self.inboxLock.unlock()
+                        Self.recoverOutput()
+                    }
+                }
+                completion?()
+            }
+        }
+    }
+
+    /// Synchronous stop (used on app termination with `forTermination: true` and a short bounded teardown).
+    func stop(forTermination: Bool = false) {
         guard slot.occupied else { return }
         let wait = slot.requestStop()
-        inboxLock.lock(); stopRequested = true; inboxLock.unlock()
-        if finished?.wait(timeout: wait ? .now() + 20 : .now()) == .success {
+        inboxLock.lock(); stopRequested = true; quickQuit = forTermination; inboxLock.unlock()
+        let limit: DispatchTime = wait ? .now() + (forTermination ? 3 : 20) : .now()
+        if finished?.wait(timeout: limit) == .success {
             _ = slot.ended()
             finished = nil
         } else if wait {
-            print("[Exclusive Mode] engine thread did not stop within 20 s; a new start waits for it")
+            print("[Exclusive Mode] engine thread did not stop within \(forTermination ? 3 : 20) s; recovering output")
             slot.stopTimedOut()
             inboxLock.lock(); stopAbandoned = true; inboxLock.unlock()
             Self.recoverOutput()
         }
-        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
-        observer = nil
-        inboxLock.lock(); let old = logProcess; logProcess = nil; inboxLock.unlock()
-        old?.terminationHandler = nil
-        if old?.isRunning == true { old?.terminate() }
+        teardownLifecycleObservers()
     }
 
     private func startDecoderLog() {
@@ -516,22 +599,32 @@ final class VirtualDeviceEngine {
                 if still { self.startDecoderLog() }
             }
         }
-        // run() under the lock (it returns at once): callers on different threads then see each other's
-        // process, and stop() can't slip between the swap and the run. The new stream is up before the old
-        // one goes, so no line falls in a gap.
-        inboxLock.lock()
-        if stopRequested { inboxLock.unlock(); return }
-        let old = logProcess
-        var swapped = false
+        // Spawn outside inboxLock so a slow fork/exec never blocks the main-thread notification observer.
+        inboxLock.lock(); let alreadyStopped = stopRequested; inboxLock.unlock()
+        if alreadyStopped { out.fileHandleForReading.readabilityHandler = nil; return }
         do {
             try p.run()
-            logProcess = p; logProcessStart = Date(); swapped = true
         } catch {
-            logProcess = old
+            out.fileHandleForReading.readabilityHandler = nil
+            inboxLock.lock()
             feedNotes.append("could not start the decoder log stream: \(error)")
+            inboxLock.unlock()
+            return
         }
+        inboxLock.lock()
+        if stopRequested {
+            inboxLock.unlock()
+            out.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            if p.isRunning { p.terminate() }
+            return
+        }
+        let old = logProcess
+        logProcess = p
+        logProcessStart = Date()
         inboxLock.unlock()
-        if swapped { old?.terminationHandler = nil; if old?.isRunning == true { old?.terminate() } }
+        old?.terminationHandler = nil
+        if old?.isRunning == true { old?.terminate() }
     }
 
     /// Replaces the `log stream` that feeds decoder lines (engine thread).
@@ -564,8 +657,12 @@ final class VirtualDeviceEngine {
         var tb = mach_timebase_info_data_t(); mach_timebase_info(&tb)
         ticksPerSec = 1e9 * Double(tb.denom) / Double(tb.numer)
         scripts = RendererScripts()
-        recorder = VRecorder.fromDefaults(log: { [unowned self] in self.log($0) })
+        let rec = VRecorder.fromDefaults(log: { [unowned self] in self.log($0) })
+        recorder = rec
+        activeRecorder.store(rec.map { UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque()) } ?? 0, ordering: .releasing)
         guard checkMicrophone() else {
+            activeRecorder.store(0, ordering: .releasing)
+            recorder = nil
             log("engine idle until it is turned off; the output is unchanged")
             while !shouldStop { Thread.sleep(forTimeInterval: 0.1) }
             log.close()
@@ -590,16 +687,103 @@ final class VirtualDeviceEngine {
         dropInput.store(0, ordering: .releasing); lastTrackID = nil; trackRate = nil
         guard setUp() else {
             othersBuild.abandon() // setUp can fail after it launched the player; nothing takes it while idle
+            activeRecorder.store(0, ordering: .releasing)
+            recorder?.finish(); recorder = nil
             log("setup failed; engine idle until it is turned off")
             while !shouldStop { Thread.sleep(forTimeInterval: 0.1) }
             log.close()
             return
         }
         var lastCheck = Date(), lastPLL = Date(), lastStatus = Date(), lastFormatCheck = Date(), lastMusicOnly = Date()
+        var lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
+        var lastWatchA = aCycles.load(ordering: .relaxed), lastWatchB = bCycles.load(ordering: .relaxed)
+        var stallCountA = 0, stallCountB = 0
         while !shouldStop {
             pump()
+            // Handle macOS sleep/wake and coreaudiod restart notifications cleanly
+            inboxLock.lock()
+            let doSleep = sleepRequested; sleepRequested = false
+            let doWake = wakeRequested; wakeRequested = false
+            let doRestart = serviceRestarted; serviceRestarted = false
+            inboxLock.unlock()
+            if doRestart, !inRoutine {
+                log("coreaudiod restarted; rebuilding virtual device and DAC")
+                removeFormatListener()
+                procA = nil; procB = nil; hogged = false; nonMixable = false
+                tearDownDAC()
+                steppedAside = false; steppedAsideForSleep = false
+                _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
+                if !shouldStop, !setUp() { missingLSUntil = Date().addingTimeInterval(5) }
+                lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
+                lastWatchA = aCycles.load(ordering: .relaxed); lastWatchB = bCycles.load(ordering: .relaxed)
+                stallCountA = 0; stallCountB = 0
+                continue
+            }
+            if doSleep, !inRoutine, !steppedAside {
+                log("system going to sleep; stepping aside to release DAC")
+                steppedAsideForSleep = true
+                stepAside(after: 0)
+                continue
+            }
+            if doWake, !inRoutine {
+                log("system woke from sleep; verifying audio devices")
+                resetLock()
+                lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
+                lastWatchA = aCycles.load(ordering: .relaxed); lastWatchB = bCycles.load(ordering: .relaxed)
+                stallCountA = 0; stallCountB = 0
+                if steppedAsideForSleep {
+                    steppedAsideForSleep = false
+                    if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
+                        procA = nil
+                        if !setUp() { missingLSUntil = Date().addingTimeInterval(5) }
+                    }
+                } else if procB != nil {
+                    checkFormat()
+                }
+            }
             recorder?.drain()
             let now = Date()
+            let uptime = ProcessInfo.processInfo.systemUptime
+            if uptime - lastWatchdogUptime >= 2 {
+                lastWatchdogUptime = uptime
+                let curA = aCycles.load(ordering: .relaxed), curB = bCycles.load(ordering: .relaxed)
+                if !steppedAside && !inRoutine && !dacMissingLogged {
+                    if let pB = procB {
+                        if curB == lastWatchB {
+                            stallCountB += 1
+                            if stallCountB >= 2 {
+                                stallCountB = 0
+                                log("IOProc B stalled (cycles stuck at \(curB)); restarting B")
+                                AudioDeviceStop(dac, pB)
+                                let bst = AudioDeviceStart(dac, pB)
+                                log("IOProc B restart: \(bst)")
+                                resetLock()
+                                if bst != noErr { follow(dac) }
+                            }
+                        } else {
+                            stallCountB = 0
+                        }
+                    } else { stallCountB = 0 }
+                    if let pA = procA, inputSeen {
+                        if curA == lastWatchA {
+                            stallCountA += 1
+                            if stallCountA >= 2 {
+                                stallCountA = 0
+                                log("IOProc A stalled (cycles stuck at \(curA)); restarting A")
+                                AudioDeviceStop(ls, pA)
+                                let ast = AudioDeviceStart(ls, pA)
+                                log("IOProc A restart: \(ast)")
+                                resetLock()
+                            }
+                        } else {
+                            stallCountA = 0
+                        }
+                    } else { stallCountA = 0 }
+                } else {
+                    stallCountA = 0; stallCountB = 0
+                }
+                lastWatchA = curA; lastWatchB = curB
+            }
             if now.timeIntervalSince(lastCheck) >= 1 { lastCheck = now; checkDevicesAndMusic(); followOthersChoice() }
             // Music relaunched (new pid): its first audio must not go to the speakers for long
             if now.timeIntervalSince(lastMusicOnly) >= 0.25 { lastMusicOnly = now; if !inRoutine { syncMusicOnly() } }
@@ -659,8 +843,11 @@ final class VirtualDeviceEngine {
             Thread.sleep(forTimeInterval: 0.01)
         }
         tearDown(restoreDefault: true, resumeMusic: true)
+        // Both IOProcs are stopped and destroyed by tearDown(); safe to detach and finalize recorder.
+        activeRecorder.store(0, ordering: .releasing)
         MusicSettingsCheck.shared.clear()
         recorder?.finish()
+        recorder = nil
         log("engine stopped")
         log.close()
     }
@@ -751,7 +938,7 @@ final class VirtualDeviceEngine {
     /// The device chosen in the menu's Selected Device, if one is chosen and present (never the
     /// virtual device). The engine plays to it instead of the default output.
     private func selectedDAC() -> AudioObjectID? {
-        guard let uid = Defaults.shared.selectedDeviceUID, uid != Self.deviceUID else { return nil }
+        guard let uid = Defaults.selectedDeviceUIDValue, uid != Self.deviceUID else { return nil }
         return CA.devices().first { CA.string($0, kAudioDevicePropertyDeviceUID) == uid && CA.hasOutput($0) }
     }
 
@@ -826,6 +1013,9 @@ final class VirtualDeviceEngine {
         hogged = CA.hogOwner(d) == getpid()
         log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
+        RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        mutedRetryAt = .distantPast
+        dacMissingLogged = false
         let dacNominal = CA.nominal(d)
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
@@ -838,7 +1028,7 @@ final class VirtualDeviceEngine {
             allowedRates: Set(lsRates),
             allowNonMixable: hogged,
             requireSupportedOutput: true,
-            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples
         ) {
             log("DAC started at \(Int(dacNominal)) Hz (unsupported by virtual device or stream); switching both to common rate \(Int(common)) Hz")
             rate = common
@@ -888,7 +1078,7 @@ final class VirtualDeviceEngine {
             allowedRates: Set(lsRates),
             allowNonMixable: hogged,
             requireSupportedOutput: true,
-            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples
         ) {
             log("requested \(Int(requestedRate)) Hz is unsupported by virtual device; using common rate \(Int(common)) Hz")
             rate = common
@@ -901,27 +1091,53 @@ final class VirtualDeviceEngine {
             let ok = waitPlain(2) { CA.nominal(self.ls) == rate }
             log("virtual device -> \(Int(rate)): \(st)\(ok ? "" : " (NOT confirmed)")")
         }
+        var effectiveRate = rate
         if let f = dacFormat(rate) {
             var pf = f
             var a = CA.addr(kAudioStreamPropertyPhysicalFormat)
             let st = AudioObjectSetPropertyData(dacOut, &a, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &pf)
-            nonMixable = f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             log("DAC format -> \(CA.fmt(f)): \(st)")
-            runUserScript(rate, bits: Int(f.mBitsPerChannel))
-            if st == noErr { appliedWant = wantBits }   // a refused format is not applied
+            if st == noErr {
+                nonMixable = f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
+                appliedWant = wantBits   // a refused format is not applied
+                runUserScript(rate, bits: Int(f.mBitsPerChannel))
+            } else {
+                let (actualPhys, _) = CA.physicalAndVirtual(dacOut)
+                nonMixable = actualPhys.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
+                let actualRate = CA.nominal(dac)
+                if actualRate > 0 {
+                    effectiveRate = actualRate
+                    if CA.nominal(ls) != actualRate, lsRates.contains(actualRate) {
+                        log("DAC refused \(Int(rate)) Hz; syncing virtual device back to \(Int(actualRate)) Hz: \(CA.setNominal(ls, actualRate))")
+                    }
+                }
+            }
         } else if CA.nominal(dac) != rate {
-            log("DAC has no listed format at \(rate) Hz; nominal rate -> \(CA.setNominal(dac, rate))")
-            runUserScript(rate, bits: nil)
+            let nst = CA.setNominal(dac, rate)
+            log("DAC has no listed format at \(rate) Hz; nominal rate -> \(nst)")
+            if nst == noErr {
+                runUserScript(rate, bits: nil)
+            } else {
+                let actualRate = CA.nominal(dac)
+                if actualRate > 0 {
+                    effectiveRate = actualRate
+                    if CA.nominal(ls) != actualRate, lsRates.contains(actualRate) {
+                        _ = CA.setNominal(ls, actualRate)
+                    }
+                }
+            }
         }
-        curRate = rate
+        RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        mutedRetryAt = .distantPast
+        curRate = effectiveRate
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
-        targetFillA.store(fixedTarget ?? Int(rate * margin), ordering: .releasing)
-        gapLen.store(max(Int(0.01 * rate), 1), ordering: .releasing)
+        targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
+        gapLen.store(max(Int(0.01 * effectiveRate), 1), ordering: .releasing)
         // the menu bar's rate: with Exclusive Mode on, OutputDevices' own detection is off and it only
         // re-reads a device when the default output changes, so a switch mid-session never reached it
         // (pastor Mac: "it's clearly switching but the taskbar is not")
-        outputDevices.updateSampleRate(rate, bitDepth: nil)
-        if others.isRunning, others.rate != rate { restartOthers("the virtual device's rate is now \(Int(rate)) Hz") }
+        outputDevices.updateSampleRate(effectiveRate, bitDepth: nil)
+        if others.isRunning, others.rate != effectiveRate { restartOthers("the virtual device's rate is now \(Int(effectiveRate)) Hz") }
         refreshReportedLatency()
     }
 
@@ -930,7 +1146,7 @@ final class VirtualDeviceEngine {
     private func runUserScript(_ rate: Float64, bits: Int?) {
         guard rate != scriptRate else { return }
         scriptRate = rate
-        guard let path = Defaults.shared.shellScriptPath else { return }
+        guard let path = Defaults.shellScriptPathValue else { return }
         log("script: \(path) \(Int(rate))\(bits.map { " \($0)" } ?? "")")
         let devices = outputDevices
         DispatchQueue.main.async { devices.runUserScript(rate, bitDepth: bits) }
@@ -1061,16 +1277,28 @@ final class VirtualDeviceEngine {
         formatListener = nil
     }
 
-    /// Engine thread: a format change seen by the listener (or the periodic check) is re-confirmed.
+    /// Engine thread: a format change seen by the listener (or the periodic check) is re-confirmed,
+    /// including recovering when B stayed muted after an earlier `updateOutFormat()` timeout.
     private func checkFormat() {
         guard procB != nil, !inRoutine else { return }
+        let curFmt = OutFormat(packed: outFormat.load(ordering: .acquiring))
         let (_, vf) = CA.physicalAndVirtual(dacOut)
         let changed = formatDirty.load(ordering: .acquiring) != 0 || !CA.same(vf, writtenFormat)
-        guard changed else { return }
-        log("DAC format changed (virt \(CA.fmt(vf))); B muted, re-confirming")
+        if !changed {
+            guard curFmt.isMuted, Date() >= mutedRetryAt else { return }
+            log("B is still muted; re-confirming DAC format (virt \(CA.fmt(vf)))")
+        } else {
+            log("DAC format changed (virt \(CA.fmt(vf))); B muted, re-confirming")
+        }
         muteOutFormat()
-        curRate = CA.nominal(dac)
+        let nom = CA.nominal(dac)
+        if nom > 0 { curRate = nom }
         updateOutFormat()
+        if OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
+            mutedRetryAt = Date().addingTimeInterval(2)
+        } else {
+            mutedRetryAt = .distantPast
+        }
     }
 
     private func tearDownDAC(keepOthers: Bool = false) {
@@ -1094,6 +1322,7 @@ final class VirtualDeviceEngine {
             hogged = false
         }
         RendererOutput.shared.set(dacName: nil, id: nil)
+        RendererOutput.shared.set(exclusive: nil, nonMixable: nil)
     }
 
     /// Every exit path: IO stopped, DAC mixable and released, scalar reset, default output restored.
@@ -1124,14 +1353,17 @@ final class VirtualDeviceEngine {
             Self.restoreTarget(before: defaultBefore, dac: dac, dacUID: dacUID, ls: ls, listed: CA.devices(), hasOutput: CA.hasOutput,
                                uid: { CA.string($0, kAudioDevicePropertyDeviceUID) }, fallback: { Self.fallbackOutput(excluding: self.ls) })
         }
+        let isQuickQuit: Bool = { inboxLock.lock(); defer { inboxLock.unlock() }; return quickQuit }()
         if restoreDefault, CA.defaultOutput() == ls, var back = target() {
             if defaultBefore != 0, back != defaultBefore { log("the output the user had isn't available; \(CA.string(back, kAudioObjectPropertyName)) instead") }
             log("default output restored to \(CA.string(back, kAudioObjectPropertyName)): \(CA.setDefaultOutput(back))")
             // coreaudiod re-evaluates its preferred default after the hog release and format change,
             // with the virtual device still first in its list (the update is asynchronous): in trial
-            // m3 it put the virtual device back 48 ms after the restore. Hold the restore for 3 s.
+            // m3 it put the virtual device back 48 ms after the restore. Hold the restore for 3 s
+            // (shortened to 0.2 s on app termination so quit stays responsive).
             var resets = 0
-            let end = Date().addingTimeInterval(3)
+            let holdDuration: TimeInterval = isQuickQuit ? 0.2 : 3.0
+            let end = Date().addingTimeInterval(holdDuration)
             while Date() < end {
                 Thread.sleep(forTimeInterval: 0.05)
                 if CA.defaultOutput() == ls {
@@ -1142,7 +1374,7 @@ final class VirtualDeviceEngine {
                     log("coreaudiod put the virtual device back as the default; restoring again: \(CA.setDefaultOutput(back))")
                 }
             }
-            log("default output after 3 s: \(CA.string(CA.defaultOutput(), kAudioObjectPropertyName))\(resets > 0 ? " (\(resets) re-restores)" : "")")
+            log("default output after \(String(format: "%.1f", holdDuration)) s: \(CA.string(CA.defaultOutput(), kAudioObjectPropertyName))\(resets > 0 ? " (\(resets) re-restores)" : "")")
         } else if restoreDefault, CA.defaultOutput() == ls {
             log("default output: left on the virtual device; no output device to give it to")
         }
@@ -1153,9 +1385,11 @@ final class VirtualDeviceEngine {
         }
         if wasPlaying {
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden
-            if resumeOnlyIfPaused, !(musicRunning() && scripts.playerState() == "paused") {
+            if isQuickQuit {
+                _ = scripts.play()
+            } else if resumeOnlyIfPaused, !(musicRunning() && scripts.playerState() == "paused") {
                 log("Music was stopped during the teardown; not playing it again")
-            } else { playChecked(onlyIfPaused: resumeOnlyIfPaused, pumpEvents: false) }
+            } else { playChecked(onlyIfPaused: resumeOnlyIfPaused, pumpEvents: false, allowDuringStop: true) }
         }
     }
 
@@ -1187,19 +1421,29 @@ final class VirtualDeviceEngine {
     /// Music may not start when told to play right after the default output changed: check, retry.
     /// Asks Music, not the notices: they can arrive seconds late and in a burst (Executor,
     /// 2026-10-03), so `playing` still read false after Music had started, the retries went on, and
-    /// the next one undid the listener's pause.
-    private func playChecked(onlyIfPaused: Bool = false, pumpEvents: Bool = true) {
+    /// the next one undid the listener's pause. Polls at ~5 Hz (200 ms) to avoid flooding Music.app.
+    private func playChecked(onlyIfPaused: Bool = false, pumpEvents: Bool = true, allowDuringStop: Bool = false) {
         for attempt in 1...4 {
+            if !allowDuringStop && shouldStop { return }
             // a retry must not override a listener Stop or quit that came during the wait
             if onlyIfPaused, attempt > 1, !(musicRunning() && scripts.playerState() == "paused") {
                 log("Music was stopped during the play retries; not playing it again")
                 return
             }
             _ = scripts.play()
-            let started = pumpEvents
-                ? wait(2, until: { self.scripts.playerState() == "playing" })
-                : waitPlain(2) { self.scripts.playerState() == "playing" }
-            if started { return }
+            var nextPoll = Date.distantPast
+            var isPlayingNow = false
+            let check: () -> Bool = {
+                if !allowDuringStop && self.shouldStop { return true }
+                let now = Date()
+                guard now >= nextPoll else { return false }
+                nextPoll = now.addingTimeInterval(0.2)
+                isPlayingNow = self.scripts.playerState() == "playing"
+                return isPlayingNow
+            }
+            _ = pumpEvents ? wait(2, until: check) : waitPlain(2, check)
+            if !allowDuringStop && shouldStop { return }
+            if isPlayingNow { return }
             log("play attempt \(attempt): Music isn't playing")
         }
     }
@@ -1308,7 +1552,9 @@ final class VirtualDeviceEngine {
     private func stopOthers() {
         othersDevice = 0
         othersDone = nil
-        if let finished = othersBuild.take(), let b = finished { others.discard(b) }
+        // Abandon any in-flight prepare() so its late result is stopped via discardLate instead of
+        // remaining active on the DAC or racing with others.stop()/ring.trim().
+        othersBuild.abandon()
         OtherAppsOutput.shared.setActive(0)
         othersFeed.store(0, ordering: .releasing)
         if others.isRunning { log("other apps: player stopped (\(others.status))") }
@@ -1717,16 +1963,16 @@ final class VirtualDeviceEngine {
     private func musicLeavesSamplesAlone() -> Bool {
         let app = "com.apple.Music" as CFString
         CFPreferencesAppSynchronize(app)
-        // 0 or false when off (macOS 27 on coffee stores a Bool), absent when on
-        let sc = CFPreferencesCopyAppValue("optimizeSongVolume" as CFString, app) as? NSNumber
+        let scPref = MusicSoundCheckPref.parse(CFPreferencesCopyAppValue("optimizeSongVolume" as CFString, app))
         let en = CFPreferencesCopyAppValue("soundEnhancerEnabled" as CFString, app) as? NSNumber
         let vol = scripts.volume()
         // Music's own log line, with the scalar, is what counts: the preference can read off while Music
         // still scales (until Music restarts after the preference changes)
         inboxLock.lock(); let scLog = soundChecks.changesSamples(); let scLatest = soundChecks.forTrack(); inboxLock.unlock()
-        let alone = sc?.intValue == 0 && (en?.intValue ?? 0) == 0 && vol == 100 && scLog != true
+        let alone = !scPref.isEnabled && (en?.intValue ?? 0) == 0 && vol == 100 && scLog != true
+        let scPrefText = scPref == .off ? "off" : scPref == .on ? "on" : "absent (on)"
         let scText = scLatest.map { "Music's log for the track: Sound Check \($0.on ? "on" : "off"), scalar \(String(format: "%.3f", $0.scalar))" } ?? "no Sound Check line in Music's log"
-        log("source depth: Music's settings: Sound Check \(sc.map { "\($0)" } ?? "absent (on)"), Sound Enhancer \(en.map { "\($0)" } ?? "absent (off)"), volume \(vol.map(String.init) ?? "?"), \(scText): \(alone ? "nothing readable changes the samples" : "may change them")")
+        log("source depth: Music's settings: Sound Check \(scPrefText), Sound Enhancer \(en.map { "\($0)" } ?? "absent (off)"), volume \(vol.map(String.init) ?? "?"), \(scText): \(alone ? "nothing readable changes the samples" : "may change them")")
         return alone
     }
 
@@ -1756,11 +2002,10 @@ final class VirtualDeviceEngine {
     }
 
     private func handleLine(_ line: String, at: Date) {
-        guard let r = line.range(of: "Input format:") else { return }
-        let rest = line[r.upperBound...]
-        guard let hz = rest.range(of: #"[0-9]+ Hz"#, options: .regularExpression), let rate = Float64(rest[hz].dropLast(3)) else { return }
-        let lossless = line.contains("lac")
-        let bits = rest.range(of: #"from [0-9]+-bit source"#, options: .regularExpression).flatMap { Int(rest[$0].dropFirst(5).prefix { $0.isNumber }) }
+        guard let parsed = DecoderInputFormat.parse(line) else { return }
+        let rate = parsed.rate
+        let lossless = parsed.lossless
+        let bits = parsed.bits
         if decoderRates.last?.rate != rate || at.timeIntervalSince(decoderRates.last!.date) > 0.5 {
             log("decoder: \(rate) Hz \(bits.map { "\($0)-bit " } ?? "")(\(lossless ? "lossless" : "lossy"))")
         }
@@ -1993,7 +2238,14 @@ final class VirtualDeviceEngine {
         reclaimDefault()
         // other apps were on the DAC while idle: off it before it's taken (setUpDAC refuses a DAC
         // another client still plays to); setUpDAC puts them back where Other apps and alerts says
-        if othersDevice == d || othersDevice == dac { stopOthers() }
+        if othersDevice == d || othersDevice == dac || othersLaunched?.device == d || othersLaunched?.device == dac {
+            stopOthers()
+            if othersBuild.isWorkerBusy {
+                let t = Date()
+                let done = waitPlain(2) { !self.othersBuild.isWorkerBusy || self.shouldStop }
+                log("other apps: waited \(ms(t)) for abandoned prepare on DAC (\(done ? "finished" : "still busy"))")
+            }
+        }
         // a gate or latch from before the step-aside can't be reached (A dropped everything since):
         // the switch would wait 1 s for it (pastor, 2026-09-30: "boundary NOT reached 1.009 s")
         gatePending = false; gateMarkedAt = nil
@@ -2200,7 +2452,7 @@ final class VirtualDeviceEngine {
             allowedRates: Set(lsRates),
             allowNonMixable: hogged,
             requireSupportedOutput: true,
-            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples
         ) else { return nil }
         guard chosen != curRate || formatDiffers(curRate, want: wantBits) else { return nil }
         return chosen
@@ -2234,14 +2486,7 @@ final class VirtualDeviceEngine {
     /// Where B should stop for a skip reported late: the earliest gap A saw in the last 0.6 s that B
     /// hasn't played yet (nil: none; B then stops where it is, as before).
     private func retroGap() -> Int? {
-        let c = gapCount.load(ordering: .acquiring)
-        let rd = ring.readPos, w = ring.written, window = Int(0.6 * curRate)
-        var best: Int?
-        for k in max(0, c - 32)..<c {
-            let p = gapHist[k & 31]
-            if p > rd, p >= w - window, p <= w { best = min(best ?? p, p) }
-        }
-        return best
+        gapHist.earliest(readPos: ring.readPos, written: ring.written, window: Int(0.6 * curRate))
     }
 
     /// Plug-in 1.1.6: the device reports B's trail as its output latency, so video stays in sync.
@@ -2325,7 +2570,12 @@ final class VirtualDeviceEngine {
         if m < 0 { atBoundary.store(0, ordering: .releasing); m = retro ?? ring.readPos; marker.store(m, ordering: .releasing) }
         latchZeros.store(0, ordering: .releasing); gate.store(0, ordering: .releasing)
         gatePending = false; gateMarkedAt = nil; armAt = nil; armedAt = nil; latchedAt = nil
-        let reached = wait(1) { self.atBoundary.load(ordering: .acquiring) != 0 }
+        let reached = wait(1) { self.atBoundary.load(ordering: .acquiring) != 0 || self.shouldStop }
+        if shouldStop {
+            holdMusicPaused(&watch, final: true)
+            pausedBySwitchAtStop = !watch.listenerPaused
+            return
+        }
         let change = r != curRate || CA.nominal(dac) != r || formatDiffers(r, want: wantBits)
         log("switch \(switches): \(name) \(change ? "needs \(Int(r)) Hz (DAC \(Int(curRate)))" : "restarts at \(Int(r)) Hz (no rate change)"); \(how); paused; boundary \(reached ? "reached" : "NOT reached") \(ms(t))")
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
@@ -2360,7 +2610,7 @@ final class VirtualDeviceEngine {
             updateOutFormat()
         }
         command.store(2, ordering: .releasing)
-        _ = wait(1) { self.command.load(ordering: .acquiring) == 0 }
+        _ = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
         recorder?.segmentOut(seg >= 0 ? seg : outFrames.load(ordering: .acquiring), r)
@@ -2435,10 +2685,12 @@ final class VirtualDeviceEngine {
     /// going: paused after playing 0.3 s or more is the listener's pause, and stays.
     private func confirmPlaying() {
         for attempt in 1...4 {
+            if shouldStop { return }
             var since: Date?
             let end = Date().addingTimeInterval(1)
             var state = "?"
             while Date() < end {
+                if shouldStop { return }
                 state = scripts.playerState() ?? "?"
                 if state == "playing" {
                     if since == nil { since = Date() }
@@ -2448,8 +2700,9 @@ final class VirtualDeviceEngine {
                 } else {
                     since = nil
                 }
-                _ = wait(0.1)
+                _ = wait(0.2) { self.shouldStop }
             }
+            if shouldStop { return }
             if state == "playing" { return }
             if attempt == 4 { log("  Music still isn't playing after 3 plays"); return }
             log("  Music is \(state) after the switch's play (check \(attempt)); play again")
@@ -2480,12 +2733,16 @@ final class VirtualDeviceEngine {
             gateWaitsForMusic = true
             trimIdle.store(1, ordering: .releasing)
         }
-        // the plug-in's device vanished (coreaudiod restarted?): start over
+        // the plug-in's device vanished (coreaudiod restarted?): start over with backoff
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
+            guard Date() >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
             procA = nil
             tearDown(restoreDefault: false, resumeMusic: false)
-            if !setUp() { log("setup failed") }
+            if !setUp() {
+                log("setup failed; retrying in 5 s")
+                missingLSUntil = Date().addingTimeInterval(5)
+            }
             return
         }
         // The plug-in drops the attachment if it thinks we went away (it can misjudge a
@@ -2496,15 +2753,28 @@ final class VirtualDeviceEngine {
             reclaimDefault()
             return
         }
-        let dacPresent = CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID
+        let dacPresent = dac != 0 && CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID
         let d = CA.defaultOutput()
         if !dacPresent {
-            log("DAC gone")
-            procB = nil; hogged = false; nonMixable = false
-            if let f = Self.fallbackOutput(excluding: ls) {
-                log("playing to \(CA.string(f, kAudioObjectPropertyName)) instead")
-                follow(f)
+            if procB != nil || formatListener != nil || othersDevice != 0 {
+                // Clean up listeners, volume forwarder, others player, and published state for the gone DAC.
+                procB = nil; hogged = false; nonMixable = false
+                tearDownDAC()
             }
+            if let f = Self.fallbackOutput(excluding: ls) {
+                dacMissingLogged = false
+                dropInput.store(0, ordering: .releasing)
+                log("DAC gone; playing to \(CA.string(f, kAudioObjectPropertyName)) instead")
+                follow(f)
+                return
+            }
+            guard Date() >= missingDACUntil else { return }
+            if !dacMissingLogged {
+                dacMissingLogged = true
+                dropInput.store(1, ordering: .releasing)
+                log("DAC gone; no fallback output available (waiting for an output device to return)")
+            }
+            missingDACUntil = Date().addingTimeInterval(5)
             return
         }
         if let s = selectedDAC() {
@@ -2553,6 +2823,7 @@ final class VirtualDeviceEngine {
 
     private func resetLock() {
         phase0 = nil; integ = 0; dacScalarEst = 0; refillAsked = false
+        prevStampB = nil
         scalarHistory.removeAll(); waitingSince = nil
         lockAfterCycles = (aCycles.load(ordering: .relaxed) + 8, bCycles.load(ordering: .relaxed) + 8)
     }
@@ -2560,8 +2831,24 @@ final class VirtualDeviceEngine {
     /// Every 0.5 s: phase = virtual sample time now - DAC sample time now, error vs the phase at lock;
     /// virtual scalar = DAC's HAL scalar (EMA) * (1 + P + I), within +-300 ppm.
     private func pll() {
-        guard procB != nil, !inRoutine, aCycles.load(ordering: .relaxed) >= lockAfterCycles.0, bCycles.load(ordering: .relaxed) >= lockAfterCycles.1,
-              let (sA, hA, _) = stampA.get(), let (sB, hB, rB) = stampB.get(), rB > 0.9, rB < 1.1 else { return }
+        guard procB != nil, !inRoutine, curRate > 0,
+              aCycles.load(ordering: .relaxed) >= lockAfterCycles.0,
+              bCycles.load(ordering: .relaxed) >= lockAfterCycles.1,
+              let (sA, hA, _) = stampA.get(), let (sB, hB, rawRB) = stampB.get() else { return }
+        let rB: Double
+        if rawRB > 0.9 && rawRB < 1.1 {
+            rB = rawRB
+            prevStampB = (sB, hB)
+        } else {
+            // Driver does not report a usable mRateScalar (e.g. 0.0): estimate it from successive B timestamps.
+            guard let prev = prevStampB else { prevStampB = (sB, hB); return }
+            let dt = (hB - prev.h) / ticksPerSec
+            guard dt >= 0.4 else { return }
+            prevStampB = (sB, hB)
+            let est = (sB - prev.s) / (dt * curRate)
+            guard est.isFinite, est > 0.9, est < 1.1 else { return }
+            rB = est
+        }
         let tpf = ticksPerSec / curRate
         let h = Double(mach_absolute_time())
         let phase = (sA + (h - hA) / (tpf * lsScalar)) - (sB + (h - hB) / (tpf * rB))
@@ -2661,6 +2948,16 @@ final class VirtualDeviceEngine {
             n = Int(b.mDataByteSize) / 8
             f = UnsafePointer(d.assumingMemoryBound(to: Float.self))
         }
+        // While dropInput != 0 (stepping aside or mid-switch), ch 3-4 still feed others.ring above,
+        // and timestamps/cycles keep advancing, but ring-position state must NOT advance past ring.written.
+        if dropInput.load(ordering: .acquiring) != 0 {
+            gapRun = 0
+            zeroRun = 0
+            let t = inTime.pointee
+            stampA.put(t.mSampleTime + Double(n), Double(t.mHostTime), t.mRateScalar)
+            aCycles.wrappingAdd(1, ordering: .relaxed)
+            return
+        }
         let w0 = ring.written
         var cnz = 0, c16 = 0, c24 = 0, f16 = 0, low = 0, f24 = 0
         for i in 0..<(n * 2) {
@@ -2691,9 +2988,7 @@ final class VirtualDeviceEngine {
             if f[i * 2] == 0 && f[i * 2 + 1] == 0 {
                 gapRun += 1
                 if gapRun == gl {
-                    let c = gapCount.load(ordering: .relaxed)
-                    gapHist[c & 31] = w0 + i + 1
-                    gapCount.store(c + 1, ordering: .releasing)
+                    gapHist.record(w0 + i + 1)
                 }
             } else { gapRun = 0 }
         }
@@ -2725,10 +3020,13 @@ final class VirtualDeviceEngine {
         var i = n - 1
         while i >= 0 && f[i * 2] == 0 && f[i * 2 + 1] == 0 { i -= 1 }
         if i >= 0 { lastNZ.store(w0 + i + 1, ordering: .releasing) }
-        if dropInput.load(ordering: .relaxed) == 0 { ring.write(f, n) }
+        ring.write(f, n)
         let t = inTime.pointee
         stampA.put(t.mSampleTime + Double(n), Double(t.mHostTime), t.mRateScalar) // end of this buffer
-        recorder?.input(f, n, sample: t.mSampleTime, host: t.mHostTime)
+        let recPtr = activeRecorder.load(ordering: .acquiring)
+        if recPtr != 0, let raw = UnsafeRawPointer(bitPattern: recPtr) {
+            Unmanaged<VRecorder>.fromOpaque(raw).takeUnretainedValue().input(f, n, sample: t.mSampleTime, host: t.mHostTime)
+        }
         inFrames.wrappingAdd(n, ordering: .releasing)
         aCycles.wrappingAdd(1, ordering: .relaxed)
     }
@@ -2789,7 +3087,10 @@ final class VirtualDeviceEngine {
             }
             fmt.write(outs, scratch, n, &ditherRNG, scaled: scaled)
         }
-        recorder?.output(scratch, n, sample: t.mSampleTime, host: t.mHostTime)
+        let recPtr = activeRecorder.load(ordering: .acquiring)
+        if recPtr != 0, let raw = UnsafeRawPointer(bitPattern: recPtr) {
+            Unmanaged<VRecorder>.fromOpaque(raw).takeUnretainedValue().output(scratch, n, sample: t.mSampleTime, host: t.mHostTime)
+        }
         outFrames.wrappingAdd(n, ordering: .releasing)
         bCycles.wrappingAdd(1, ordering: .relaxed)
     }
@@ -2856,10 +3157,14 @@ final class OthersPlayer {
     let configChanged = Atomic<Int>(0) // AVAudioEngine stopped itself (the speakers' configuration changed)
     private var engine: AVAudioEngine?
     private var varispeed: AVAudioUnitVarispeed?
+    private var activeReader: ReaderGate?
     private var observer: NSObjectProtocol?
     private var target = 2048
     private var fillAvg = -1.0
     private var lastRate: Float = 1
+    final class ReaderGate: @unchecked Sendable {
+        let active = Atomic<Int>(0)
+    }
     private final class RenderState: @unchecked Sendable {
         let started = Atomic<Int>(0)  // 1 once the ring reached the target
         let restarts = Atomic<Int>(0) // pre-rolls after running dry
@@ -2880,19 +3185,22 @@ final class OthersPlayer {
         return "other apps: fill \(ring.fill) (target \(target)), varispeed \(String(format: "%.6f", lastRate)), dry \(rs.restarts.load(ordering: .relaxed))x, over \(ring.overruns.load(ordering: .relaxed))"
     }
 
-    /// A started player, not yet adopted: `prepare` builds it on a background thread, `adopt` takes it over on the engine thread.
+    /// A started player, not yet adopted: `prepare` builds it on a background thread with its RT reader
+    /// gated off (`readerGate.active == 0`), and `adopt` enables the reader on the engine thread after stopping
+    /// any previous player so SPSC `VRing` access never races.
     final class Built: @unchecked Sendable {
         let engine: AVAudioEngine, varispeed: AVAudioUnitVarispeed
         let device: AudioObjectID, rate: Double, target: Int
-        init(engine: AVAudioEngine, varispeed: AVAudioUnitVarispeed, device: AudioObjectID, rate: Double, target: Int) {
-            self.engine = engine; self.varispeed = varispeed; self.device = device; self.rate = rate; self.target = target
+        let readerGate: ReaderGate
+        init(engine: AVAudioEngine, varispeed: AVAudioUnitVarispeed, device: AudioObjectID, rate: Double, target: Int, readerGate: ReaderGate) {
+            self.engine = engine; self.varispeed = varispeed; self.device = device; self.rate = rate; self.target = target; self.readerGate = readerGate
         }
     }
 
     /// Builds and starts a player of `ring` (stereo at `rate`) on `device`. Nil (and stopped) if it can't,
     /// or if the output isn't `device`: playing into the virtual device would feed the other apps back into
-    /// themselves. Blocking CoreAudio calls: never on the engine thread. Touches no state of `self` but the
-    /// render state; the caller has stopped the previous player.
+    /// themselves. Blocking CoreAudio calls: never on the engine thread. The RT callback stays silent until
+    /// `adopt` enables `readerGate`, so it never races with `stop()` or another consumer on `ring`.
     func prepare(device d: AudioObjectID, rate r: Double, log: (String) -> Void) -> Built? {
         guard r > 0, let fmt = AVAudioFormat(standardFormatWithSampleRate: r, channels: 2) else { log("other apps: no format at \(r) Hz"); return nil }
         let e = AVAudioEngine()
@@ -2901,12 +3209,16 @@ final class OthersPlayer {
         var st = AudioUnitSetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dev, 4)
         guard st == noErr else { log("other apps: output device -> \(CA.string(d, kAudioObjectPropertyName)): \(st)"); return nil }
         let target = max(2048, Int(r * 0.05))
-        rs.started.store(0, ordering: .releasing)
+        let readerGate = ReaderGate()
         let ring = self.ring, rs = self.rs, scratch = self.scratch
         let src = AVAudioSourceNode(format: fmt) { _, _, frameCount, abl -> OSStatus in
             let bufs = UnsafeMutableAudioBufferListPointer(abl)
             let n = min(Int(frameCount), 16384)
             guard bufs.count >= 2, let l = bufs[0].mData?.assumingMemoryBound(to: Float.self), let rt = bufs[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            guard readerGate.active.load(ordering: .acquiring) != 0 else {
+                l.update(repeating: 0, count: n); rt.update(repeating: 0, count: n)
+                return noErr
+            }
             if rs.started.load(ordering: .relaxed) == 0 {
                 // pre-roll (at start and after running dry): wait for the target, then drop any excess
                 if ring.fill < target { l.update(repeating: 0, count: n); rt.update(repeating: 0, count: n); return noErr }
@@ -2932,27 +3244,33 @@ final class OthersPlayer {
             log("other apps: player output is \(CA.string(cur, kAudioObjectPropertyName)), not \(CA.string(d, kAudioObjectPropertyName)); stopped")
             e.stop(); return nil
         }
-        return Built(engine: e, varispeed: vs, device: d, rate: r, target: target)
+        return Built(engine: e, varispeed: vs, device: d, rate: r, target: target, readerGate: readerGate)
     }
 
     /// Engine thread: the player `prepare` built becomes this one.
     func adopt(_ b: Built, log: (String) -> Void) {
         if engine != nil { stop() }
-        engine = b.engine; varispeed = b.varispeed; device = b.device; rate = b.rate; target = b.target; fillAvg = -1; lastRate = 1
+        rs.started.store(0, ordering: .releasing)
+        ring.trim(keep: 0) // safe: no active RT consumer while readerGate.active == 0 and prior engine stopped
+        engine = b.engine; varispeed = b.varispeed; activeReader = b.readerGate; device = b.device; rate = b.rate; target = b.target; fillAvg = -1; lastRate = 1
         configChanged.store(0, ordering: .releasing)
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: b.engine, queue: nil) { [weak self] _ in
             self?.configChanged.store(1, ordering: .releasing)
         }
+        b.readerGate.active.store(1, ordering: .releasing)
         log("other apps -> \(CA.string(b.device, kAudioObjectPropertyName)) at \(Int(b.rate)) Hz (AVAudioEngine + varispeed; target fill \(b.target) frames)")
     }
 
-    /// Any thread: a player that finished building after the engine loop ended.
-    func discardLate(_ b: Built) { b.engine.stop() }
+    /// Any thread: a player that finished building after the engine loop ended or was abandoned.
+    func discardLate(_ b: Built) {
+        b.readerGate.active.store(0, ordering: .releasing)
+        b.engine.stop()
+    }
 
     /// Engine thread: a built player nobody wants any more.
     func discard(_ b: Built) {
+        b.readerGate.active.store(0, ordering: .releasing)
         b.engine.stop()
-        ring.trim(keep: 0)
     }
 
     /// Why the player needs a rebuild, if it does: stopped, or its output isn't `device` any more. A
@@ -2963,6 +3281,7 @@ final class OthersPlayer {
         guard e.isRunning else { return notice ? "the speakers' configuration changed; the player stopped" : "the player stopped" }
         var cur = AudioObjectID(0); var z = UInt32(4)
         if let au = e.outputNode.audioUnit, AudioUnitGetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &cur, &z) == noErr, cur != device {
+            activeReader?.active.store(0, ordering: .releasing)
             e.stop() // never play into another device (the virtual one would feed back)
             return "its output moved to \(CA.string(cur, kAudioObjectPropertyName))"
         }
@@ -2972,10 +3291,11 @@ final class OthersPlayer {
     func stop() {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        activeReader?.active.store(0, ordering: .releasing)
         engine?.stop()
-        engine = nil; varispeed = nil; device = 0; rate = 0
+        activeReader = nil; engine = nil; varispeed = nil; device = 0; rate = 0
         rs.started.store(0, ordering: .releasing)
-        ring.trim(keep: 0) // the reader is gone: the consumer side is ours
+        ring.trim(keep: 0) // the reader is stopped: the consumer side is ours
     }
 
     /// Every 0.5 s: varispeed = 1 + k (fill - target), smoothed, within +-2000 ppm (a few cents; the
@@ -3044,34 +3364,7 @@ final class VRing: @unchecked Sendable {
     }
 }
 
-/// (sample time, host time, rate scalar) from an IO thread for the control thread; a seqlock so a
-/// reader never pairs one cycle's sample time with another's host time.
-final class VStamp: @unchecked Sendable {
-    private let seq = Atomic<UInt64>(0)
-    private let v = UnsafeMutablePointer<Double>.allocate(capacity: 3)
-
-    init() { v.initialize(repeating: 0, count: 3) }
-    deinit { v.deallocate() }
-
-    func put(_ sample: Double, _ host: Double, _ scalar: Double) {
-        let q = seq.load(ordering: .relaxed)
-        seq.store(q + 1, ordering: .relaxed)
-        atomicMemoryFence(ordering: .releasing)
-        v[0] = sample; v[1] = host; v[2] = scalar
-        seq.store(q + 2, ordering: .releasing)
-    }
-
-    func get() -> (Double, Double, Double)? {
-        for _ in 0..<100 {
-            let q1 = seq.load(ordering: .acquiring)
-            if q1 & 1 != 0 { continue }
-            let a = v[0], b = v[1], c = v[2]
-            atomicMemoryFence(ordering: .acquiring)
-            if seq.load(ordering: .relaxed) == q1 { return q1 == 0 ? nil : (a, b, c) }
-        }
-        return nil
-    }
-}
+// VStamp and GapHistory live in OutputFormat.swift so pure-logic tests compile them directly.
 
 // MARK: - Debug recording
 
@@ -3169,9 +3462,11 @@ enum CA {
         var a = a; var z: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(obj, &a, 0, nil, &z) == noErr, z > 0 else { return [] }
         let n = Int(z) / MemoryLayout<T>.stride
+        guard n > 0 else { return [] }
         let p = UnsafeMutablePointer<T>.allocate(capacity: n); defer { p.deallocate() }
         guard AudioObjectGetPropertyData(obj, &a, 0, nil, &z, p) == noErr else { return [] }
-        return Array(UnsafeBufferPointer(start: p, count: n))
+        let actualCount = min(n, Int(z) / MemoryLayout<T>.stride)
+        return Array(UnsafeBufferPointer(start: p, count: actualCount))
     }
 
     static func string(_ obj: AudioObjectID, _ s: AudioObjectPropertySelector) -> String {
@@ -3300,7 +3595,9 @@ enum CA {
         DACFormatPolicy.same(a, b)
     }
 
-    /// The mixable twin of each non-mixable output stream's current physical format (never a saved struct: it carries a rate).
+    /// Restores each non-mixable output stream to a valid mixable format: tries clearing
+    /// `kAudioFormatFlagIsNonMixable` first, then falls back to selecting a valid mixable format from
+    /// `availablePhysicalFormats` for DACs without an identical mixable twin.
     static func setMixable(_ d: AudioObjectID) -> OSStatus {
         let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
         guard !outStreams.isEmpty else { return -1 }
@@ -3314,8 +3611,12 @@ enum CA {
                 continue
             }
             guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { continue }
-            f.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
-            let sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &f)
+            var candidate = f
+            candidate.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
+            var sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &candidate)
+            if sst != noErr, var fallback = DACFormatPolicy.mixableFormat(for: f, available: availablePhysicalFormats(s)) {
+                sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &fallback)
+            }
             if sst != noErr, firstErr == noErr { firstErr = sst }
         }
         return firstErr
@@ -3695,8 +3996,9 @@ final class MusicSettingsCheck: ObservableObject {
             found.append(.init(id: "transitions", what: "AutoMix or Crossfade is on",
                                fix: "Music > Settings > Playback: turn off AutoMix and Crossfade. They blend one track into the next, so a sample-rate switch can't happen cleanly."))
         }
-        if (pref("optimizeSongVolume") ?? 0) != 0 {
-            found.append(.init(id: "soundcheck", what: "Sound Check is on",
+        let scPref = MusicSoundCheckPref.parse(CFPreferencesCopyAppValue("optimizeSongVolume" as CFString, app))
+        if scPref.isEnabled {
+            found.append(.init(id: "soundcheck", what: scPref == .on ? "Sound Check is on" : "Sound Check may be on",
                                fix: "Music > Settings > Playback: turn off Sound Check. It changes each track's level, so the output isn't bit-perfect."))
         }
         if let l = pref("losslessEnabled"), l == 0 {
@@ -3852,6 +4154,21 @@ final class RendererOutput: ObservableObject {
 
     /// Exclusive Mode's software volume while it scales the output (Bit-perfect check); nil at 0 dB.
     @Published private(set) var softwareVolume: String?
+    /// Exclusive Mode's DAC lock state (hogged + nonMixable); nil while no DAC is held.
+    @Published private(set) var exclusiveStatus: (hogged: Bool, nonMixable: Bool)?
+
+    /// Any thread.
+    func set(exclusive hogged: Bool?, nonMixable: Bool?) {
+        DispatchQueue.main.async {
+            if let hogged, let nonMixable {
+                if self.exclusiveStatus?.hogged != hogged || self.exclusiveStatus?.nonMixable != nonMixable {
+                    self.exclusiveStatus = (hogged, nonMixable)
+                }
+            } else if self.exclusiveStatus != nil {
+                self.exclusiveStatus = nil
+            }
+        }
+    }
 
     /// Any thread.
     func set(fixedOutput value: Bool) {

@@ -4,14 +4,16 @@
 # (default ~/Desktop/Nativerate-Dev-<commit>.zip). With RELEASE=1: the release build,
 # "Nativerate.app" (bundle id com.dizzysound.Nativerate), default ~/Desktop/Nativerate-<version>.zip.
 # Universal (arm64 + x86_64).
-# Unlike make_portable_dev_app.sh no setup script is needed: Xcode embeds MediaRemoteAdapter's
-# resource bundle in the app. Ad-hoc signed with the hardened runtime OFF: with it on, library
-# validation refuses the embedded ad-hoc MediaRemoteAdapter.framework ("different Team IDs",
-# dyld "Library missing" at launch). A Developer ID build (hardened runtime, notarized) needs a
-# paid Apple Developer account.
-set -e
+# Xcode embeds MediaRemoteAdapter's resource bundle inside the signed app (no /Users/Shared workaround).
+# For a signed release build with hardened runtime enabled, set CODE_SIGN_IDENTITY="Developer ID Application: ..."
+# and DEVELOPMENT_TEAM=<team-id> with RELEASE=1.
+set -euo pipefail
 cd "$(dirname "$0")/../.."
+RELEASE=${RELEASE:-}
 REV=$(git rev-parse --short HEAD)
+DIRTY=$(git diff --quiet HEAD -- Nativerate HALPlugin || echo "-dirty")
+COMMIT="${REV}${DIRTY}"
+VER=""
 if [ -n "$RELEASE" ]; then
   APP="Nativerate"; BID=com.dizzysound.Nativerate
   VER=$(grep -m1 "MARKETING_VERSION" Nativerate.xcodeproj/project.pbxproj | sed 's/.*= \(.*\);/\1/')
@@ -22,18 +24,41 @@ else
   DEST=${1:-"$HOME/Desktop/Nativerate-Dev-$REV.zip"}
   RUN="Quit the regular Nativerate if it runs, then open Nativerate Dev."
 fi
+
+SIGN_ID=${CODE_SIGN_IDENTITY:--}
+DEV_TEAM=${DEVELOPMENT_TEAM:-}
+if [ -n "$RELEASE" ] && [ "$SIGN_ID" != "-" ]; then
+  HARDENED=YES
+  SIGN_NOTE="Signed ($SIGN_ID, hardened runtime enabled)."
+else
+  HARDENED=NO
+  SIGN_NOTE="Ad-hoc signed: each copy asks again for Microphone and Automation (Music)."
+  if [ -n "$RELEASE" ]; then
+    echo "warning: RELEASE=1 without Developer ID CODE_SIGN_IDENTITY; building ad-hoc with hardened runtime off" >&2
+  fi
+fi
+
 DD=$(mktemp -d /tmp/ls-xcode.XXXX)
-xcodebuild -project Nativerate.xcodeproj -scheme Nativerate -configuration Release -derivedDataPath "$DD" \
-  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= ENABLE_HARDENED_RUNTIME=NO \
-  PRODUCT_BUNDLE_IDENTIFIER="$BID" LS_GIT_COMMIT="$REV$(git diff --quiet HEAD -- Nativerate HALPlugin || echo -dirty)" build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | sort -u
+cleanup() { rm -rf "$DD"; }
+trap cleanup EXIT
+
+# Never mask xcodebuild exit status behind grep/sort pipes.
+if ! xcodebuild -project Nativerate.xcodeproj -scheme Nativerate -configuration Release -derivedDataPath "$DD" \
+  CODE_SIGN_IDENTITY="$SIGN_ID" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$DEV_TEAM" ENABLE_HARDENED_RUNTIME="$HARDENED" \
+  PRODUCT_BUNDLE_IDENTIFIER="$BID" LS_GIT_COMMIT="$COMMIT" build >"$DD/build.log" 2>&1; then
+  grep -E "error:|BUILD FAILED" "$DD/build.log" || tail -n 50 "$DD/build.log"
+  exit 1
+fi
+grep -E "BUILD SUCCEEDED" "$DD/build.log" || true
+
 OUT="$DD/out"; mkdir -p "$OUT"
 ditto "$DD/Build/Products/Release/Nativerate.app" "$OUT/$APP.app"
 codesign --verify --deep --strict "$OUT/$APP.app"
 P="$OUT/$APP.app/Contents/Resources/LSOutput.driver/Contents/Info.plist"
-[ "$(stat -f %Lp "$P")" = 644 ] || { echo "LSOutput.driver Info.plist is not world-readable"; exit 1; }
+[ "$(stat -f %Lp "$P")" = 644 ] || { echo "error: LSOutput.driver Info.plist is not world-readable" >&2; exit 1; }
 cat > "$OUT/README.txt" <<TXT
-$APP ${VER:+$VER }(branch $(git rev-parse --abbrev-ref HEAD) of dizzysound/Nativerate, $REV, Xcode build $(date '+%Y-%m-%d %H:%M')).
-Universal (Apple Silicon and Intel). Ad-hoc signed: each copy asks again for Microphone and Automation (Music).
+$APP ${VER:+$VER }(branch $(git rev-parse --abbrev-ref HEAD) of dizzysound/Nativerate, $COMMIT, Xcode build $(date '+%Y-%m-%d %H:%M')).
+Universal (Apple Silicon and Intel). $SIGN_NOTE
 
 1. Unzip anywhere local (~/Applications is good; not an iCloud-synced Desktop or Documents).
 2. Right-click the app > Open the first time (or: xattr -dr com.apple.quarantine "$APP.app").
@@ -47,8 +72,11 @@ If something goes wrong: menu About Nativerate > Export logs..., and send the zi
 TXT
 # the tester's brief lives in the private research repo, if it is checked out beside this one
 BRIEF="${BENCH_BRIEF:-../Nativerate-research/renderer-engine/BENCH-BRIEF.md}"
-if [ -f "$BRIEF" ]; then cp "$BRIEF" "$OUT/BENCH-BRIEF.md"; echo "What to test, the rules and what's already known: BENCH-BRIEF.md." >> "$OUT/README.txt"; fi
-rm -f "$DEST"
-(cd "$OUT" && ditto -c -k --sequesterRsrc . "$DEST")
-rm -rf "$DD"
+if [ -f "$BRIEF" ]; then
+  cp "$BRIEF" "$OUT/BENCH-BRIEF.md"
+  echo "What to test, the rules and what's already known: BENCH-BRIEF.md." >> "$OUT/README.txt"
+fi
+TMPZIP="$DD/archive.zip"
+(cd "$OUT" && ditto -c -k --sequesterRsrc . "$TMPZIP")
+mv -f "$TMPZIP" "$DEST"
 echo "$DEST"
