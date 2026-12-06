@@ -59,16 +59,52 @@ fi
 if [ ! -x recorder ] || [ rec.swift -nt recorder ]; then swiftc -O rec.swift -o recorder || exit 1; fi
 mkdir -p rec
 
+ENGINE_LOG="${ENGINE_LOG:-$HOME/Library/Logs/Nativerate-ExclusiveMode.log}"
+
+# Coerce POSIX file outside `tell application "Music"` so macOS 27.2.1 does not error -1728 (#115).
+music_play_file() {
+  osascript - "$1" <<'APPLESCRIPT'
+on run argv
+  set f to POSIX file (item 1 of argv)
+  tell application "Music" to play f
+end run
+APPLESCRIPT
+}
+
+# Wait until any in-flight Nativerate rate switch triggered by priming finishes (avoiding stopping
+# Music mid-switch before rewind/play, #115). Falls back to waiting for Music `playing` state when
+# no switch was needed or no engine log exists.
+wait_prime_switch_done() { # baseline_log_lines
+  local base_lines=$1 i started=0
+  for i in $(seq 1 75); do
+    if [ -f "$ENGINE_LOG" ]; then
+      local tail_new
+      tail_new=$(tail -n "+$((base_lines + 1))" "$ENGINE_LOG" 2>/dev/null || true)
+      if printf '%s\n' "$tail_new" | grep -qE 'switch [0-9]+:'; then
+        started=1
+        if printf '%s\n' "$tail_new" | grep -qE 'switch [0-9]+ done'; then
+          sleep 0.3
+          return 0
+        fi
+      elif [ "$i" -ge 8 ]; then
+        # No switch started within ~1.6 s after DAC reached target rate (already at rate).
+        [ "$(osascript -e 'tell application "Music" to player state as string' 2>/dev/null || true)" = playing ] && return 0
+      fi
+    else
+      [ "$i" -ge 5 ] && [ "$(osascript -e 'tell application "Music" to player state as string' 2>/dev/null || true)" = playing ] && return 0
+    fi
+    sleep 0.2
+  done
+  [ "$started" -eq 0 ] && return 0
+  return 0
+}
+
 play() { # file duration_seconds
   case "$PLAYER" in
     afplay) afplay "$1" ;;
     manual) read -r -p "Play $(basename "$1") in Music to the Nativerate device, then press Return when it has ended: " _ ;;
     music)
-      osascript - "$1" <<'APPLESCRIPT' || return 1
-on run argv
-  tell application "Music" to play (POSIX file (item 1 of argv))
-end run
-APPLESCRIPT
+      music_play_file "$1" || return 1
       sleep 3
       local t0=$((SECONDS - 3)) t   # real elapsed seconds since play, not loop iterations
       while [ "$(osascript -e 'tell application "Music" to player state as string')" = playing ]; do
@@ -111,14 +147,14 @@ run_case() {
   # 5 s margin on top of the file: recorder start (2 s), Music start (3 s) and slack.
   secs=$(python3 -c 'import sys, wave; w = wave.open(sys.argv[1]); print(int(w.getnframes() / w.getframerate()) + 5)' "$ref")
   # Prime the DAC rate: Nativerate switches it when playback starts, and the recorder opens the
-  # input at the case rate. Start playback, wait for the rate, stop, then record.
+  # input at the case rate. Start playback, wait for the rate and for Nativerate's switch to finish,
+  # then stop cleanly before recording (#115).
   if [ "$PLAYER" = music ]; then
-    osascript - "$ref" >/dev/null <<'APPLESCRIPT'
-on run argv
-  tell application "Music" to play (POSIX file (item 1 of argv))
-end run
-APPLESCRIPT
-    ./recorder "$DEV" "$rate" --wait-rate 30; local prime_rc=$?
+    local log_lines=0
+    [ -f "$ENGINE_LOG" ] && log_lines=$(wc -l < "$ENGINE_LOG" | tr -d ' ')
+    music_play_file "$ref" >/dev/null || { echo "FAIL: Music could not start prime playback"; CASE_ERR="FAIL prime play"; return; }
+    ./recorder "$FMT_DEV" "$rate" --wait-rate 30; local prime_rc=$?
+    if [ "$prime_rc" -eq 0 ]; then wait_prime_switch_done "$log_lines"; fi
     stop_music; local stop_rc=$?
     if [ "$prime_rc" -ne 0 ]; then echo "FAIL: DAC did not switch to $rate Hz"; CASE_ERR="FAIL rate switch"; return; fi
     if [ "$stop_rc" -ne 0 ]; then echo "FAIL: Music did not stop after the prime play"; CASE_ERR="FAIL prime stop"; return; fi

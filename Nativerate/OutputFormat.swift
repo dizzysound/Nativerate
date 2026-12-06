@@ -709,3 +709,84 @@ final class GapHistory: @unchecked Sendable {
         return best
     }
 }
+
+/// Pre-lock DAC rate-scalar filtering and slew-limiting policy (#116).
+///
+/// After slow USB DAC mode switches (~2.1 s on Neumann MT 48), macOS Core Audio's `mRateScalar`
+/// can transiently read 0.3–0.8% (3,000–8,000 ppm) off nominal while its internal estimator settles.
+/// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
+/// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
+/// pacing and pollutes the 4 s steady-state window.
+enum ClockScalarPolicy {
+    /// Maximum plausible real crystal offset from 1.0 (±1500 ppm = ±0.15%, ~3.7x DragonFly Black).
+    static let maxRealOffset: Double = 1500e-6
+    /// Maximum `'LSrs'` adjustment allowed per 0.5 s pre-lock tick (±200 ppm).
+    static let maxFollowStep: Double = 200e-6
+    /// Maximum half-window mean delta for steady-state lock (20 ppm).
+    static let steadyTolerance: Double = 20e-6
+
+    enum Step: Equatable {
+        /// `rB` is a wild post-switch transient (> ±1500 ppm off nominal); keep `scalarHistory` clean
+        /// and slew `'LSrs'` gently back toward 1.0 rather than following the transient.
+        case transient(nextLS: Double)
+        /// `rB` is plausible but not yet steady over the 4 s window; slew-limit `'LSrs'` toward `rB`.
+        case following(nextLS: Double)
+        /// Scalar is steady (or 30 s fallback elapsed); lock `dacScalarEst` to `est`.
+        case locked(est: Double, timedOut: Bool, olderMean: Double, newerMean: Double)
+    }
+
+    static func isPlausible(_ rB: Double) -> Bool {
+        rB.isFinite && abs(rB - 1.0) <= maxRealOffset
+    }
+
+    static func clampPlausible(_ rB: Double) -> Double {
+        guard rB.isFinite else { return 1.0 }
+        return max(1.0 - maxRealOffset, min(1.0 + maxRealOffset, rB))
+    }
+
+    static func slew(from current: Double, toward target: Double, maxStep: Double = maxFollowStep) -> Double {
+        let cur = current.isFinite && current > 0 ? current : 1.0
+        let dst = clampPlausible(target)
+        let delta = dst - cur
+        if abs(delta) <= maxStep { return dst }
+        return cur + (delta > 0 ? maxStep : -maxStep)
+    }
+
+    static func evaluate(
+        rB: Double,
+        currentLS: Double,
+        now t: Double,
+        waitingSince: Double?,
+        history: inout [(t: Double, r: Double)]
+    ) -> Step {
+        if !isPlausible(rB) {
+            // Do not pollute the 4 s steady-state window with wild >1500 ppm transients.
+            history.removeAll { t - $0.t > 4 }
+            if let w = waitingSince, t - w >= 30 {
+                let fallback = history.isEmpty ? clampPlausible(rB) : history.map(\.r).reduce(0, +) / Double(history.count)
+                return .locked(est: clampPlausible(fallback), timedOut: true, olderMean: fallback, newerMean: rB)
+            }
+            return .transient(nextLS: slew(from: currentLS, toward: 1.0))
+        }
+        history.append((t, rB))
+        history.removeAll { t - $0.t > 4 }
+        if let first = history.first, t - first.t >= 3.25 {
+            let mid = first.t + (t - first.t) / 2
+            let older = history.filter { $0.t < mid }.map(\.r)
+            let newer = history.filter { $0.t >= mid }.map(\.r)
+            if !older.isEmpty, !newer.isEmpty {
+                let mo = older.reduce(0, +) / Double(older.count)
+                let mn = newer.reduce(0, +) / Double(newer.count)
+                if abs(mn - mo) < steadyTolerance {
+                    return .locked(est: mn, timedOut: false, olderMean: mo, newerMean: mn)
+                } else if let w = waitingSince, t - w >= 30 {
+                    return .locked(est: mn, timedOut: true, olderMean: mo, newerMean: mn)
+                }
+            }
+        } else if let w = waitingSince, t - w >= 30 {
+            let mean = history.isEmpty ? clampPlausible(rB) : history.map(\.r).reduce(0, +) / Double(history.count)
+            return .locked(est: clampPlausible(mean), timedOut: true, olderMean: mean, newerMean: rB)
+        }
+        return .following(nextLS: slew(from: currentLS, toward: rB))
+    }
+}
