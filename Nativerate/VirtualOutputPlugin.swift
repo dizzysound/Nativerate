@@ -195,11 +195,36 @@ final class DriverUpdatePrompt: ObservableObject {
 
     /// Main thread.
     func showIfOutdated() {
-        guard !shown, case .outdated = VirtualOutputPlugin.shared.state else { return }
+        guard !shown else { return }
+        if case .outdated = VirtualOutputPlugin.shared.state {
+            present()
+            return
+        }
+        // VirtualOutputPlugin.refresh() runs asynchronously on refreshQueue, so state may still be
+        // .notInstalled when Exclusive Mode starts at launch. Observe state transitions until shown.
+        if stateSink == nil {
+            stateSink = VirtualOutputPlugin.shared.$state.receive(on: DispatchQueue.main).sink { [weak self] s in
+                guard let self else { return }
+                if !self.shown {
+                    if case .outdated = s { self.present() }
+                } else if case .outdated = s {
+                    return
+                } else {
+                    self.window?.close()
+                }
+            }
+        }
+        VirtualOutputPlugin.shared.refresh()
+    }
+
+    private func present() {
+        guard !shown else { return }
         shown = true
-        stateSink = VirtualOutputPlugin.shared.$state.receive(on: DispatchQueue.main).sink { [weak self] s in
-            if case .outdated = s { return }
-            self?.window?.close()
+        if stateSink == nil {
+            stateSink = VirtualOutputPlugin.shared.$state.receive(on: DispatchQueue.main).sink { [weak self] s in
+                if case .outdated = s { return }
+                self?.window?.close()
+            }
         }
         if window == nil {
             // sized by the view (a fixed 460 x 260 clipped the wrapped text and the buttons on Executor)
@@ -209,21 +234,24 @@ final class DriverUpdatePrompt: ObservableObject {
             w.styleMask = [.titled, .closable]
             w.title = "Exclusive Mode driver is out of date"
             w.isReleasedWhenClosed = false
+            w.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
             w.setContentSize(host.view.fittingSize) // before center(): unshown, the window is 1 x 32
             w.center()
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
+        window?.orderFrontRegardless()
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9).
+    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9, 1.2.1 = 10, 1.3.0 = 11).
     static func missing(installedBuild b: Int) -> [String] {
         var m: [String] = []
         if b < 6 { m.append("Other apps' sound is mixed into Music on the DAC, so playback isn't bit-perfect. Newer drivers send other apps and alert sounds to the Mac's speakers.") }
         if b == 6 { m.append("Other apps can go silent on the speakers (fixed in 1.1.5).") }
         if b < 8 { m.append("Video can run ahead of its sound: the driver doesn't report Exclusive Mode's delay (1.1.6).") }
         if b < 9 { m.append("The device still appears as \"LosslessSwitcher\" in Sound settings; newer drivers name it Nativerate (1.2.0).") }
+        if b < 11 { m.append("Older drivers can deadlock or drop rate switches under load and use blocking locks on the audio thread (fixed in 1.3.0).") }
         return m
     }
 }
