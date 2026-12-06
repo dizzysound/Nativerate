@@ -1017,10 +1017,17 @@ final class RendererScripts {
                 set c to cloud status of t as string
             end try
             set f to "false"
+            set p to ""
             try
-                if class of t is file track and location of t is not missing value then set f to "true"
+                if class of t is file track then
+                    set loc to location of t
+                    if loc is not missing value then
+                        set f to "true"
+                        set p to POSIX path of loc
+                    end if
+                end if
             end try
-            return n & (character id 31) & k & (character id 31) & c & (character id 31) & f
+            return n & (character id 31) & k & (character id 31) & c & (character id 31) & f & (character id 31) & p
         end tell
         """
 
@@ -1072,12 +1079,14 @@ final class RendererScripts {
         return (String(parts[0]), r > 0 ? r : nil)
     }
     /// The current track's name, kind ("AAC audio file", "Apple Lossless audio file", ...), cloud status
-    /// ("uploaded", "matched", "subscription", ... or "" when there's none) and whether it's a file on disk.
-    func trackSource() -> (name: String, kind: String, cloud: String, localFile: Bool)? {
+    /// ("uploaded", "matched", "subscription", ... or "" when there's none), whether it's a file on disk,
+    /// and its POSIX file path when local.
+    func trackSource() -> (name: String, kind: String, cloud: String, localFile: Bool, filePath: String?)? {
         guard let out = run(Self.trackSourceSource) else { return nil }
-        let parts = out.split(separator: Character(Self.sep), maxSplits: 3, omittingEmptySubsequences: false)
-        guard parts.count == 4 else { return nil }
-        return (String(parts[0]), String(parts[1]), String(parts[2]), parts[3].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true")
+        let parts = out.split(separator: Character(Self.sep), maxSplits: 4, omittingEmptySubsequences: false)
+        guard parts.count >= 4 else { return nil }
+        let path = parts.count >= 5 ? String(parts[4]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        return (String(parts[0]), String(parts[1]), String(parts[2]), parts[3].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true", path.isEmpty ? nil : path)
     }
     func setVolume(_ v: Int) -> Bool {
         let clamped = max(0, min(100, v))

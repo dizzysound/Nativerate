@@ -520,5 +520,73 @@ do {
     checkTrue("#93 mixableFormat returns nil if no mixable formats exist", DACFormatPolicy.mixableFormat(for: currentNM, available: [makeRanged(currentNM)]) == nil)
 }
 
+// MARK: - #116 ClockScalarPolicy transient outlier rejection & slew limiting
+
+do {
+    var hist: [(t: Double, r: Double)] = []
+    var ls = 1.0
+    // 1. MT 48 2.1 s switch wild transient (0.991675 = -8325 ppm) must NOT slam LSrs or pollute history
+    let s0 = ClockScalarPolicy.evaluate(rB: 0.991675, currentLS: ls, now: 10.0, waitingSince: 10.0, history: &hist)
+    check("#116 wild transient 0.991675 rejected (holds LSrs at 1.0)", s0, .transient(nextLS: 1.0))
+    check("#116 wild transient does not pollute scalarHistory", hist.count, 0)
+
+    let s1 = ClockScalarPolicy.evaluate(rB: 0.995628, currentLS: ls, now: 10.5, waitingSince: 10.0, history: &hist)
+    check("#116 transient 0.995628 still rejected (>1500 ppm)", s1, .transient(nextLS: 1.0))
+    check("#116 scalarHistory remains clean during transient", hist.count, 0)
+
+    // 2. Once DAC scalar settles inside ±1500 ppm at 0.999995, locks cleanly in 3.5 s
+    var lockedEst: Double?
+    for i in 0..<10 {
+        let t = 11.0 + Double(i) * 0.5
+        let step = ClockScalarPolicy.evaluate(rB: 0.999995, currentLS: ls, now: t, waitingSince: 10.0, history: &hist)
+        switch step {
+        case .following(let next): ls = next
+        case .locked(let est, let timedOut, _, _):
+            checkTrue("#116 post-transient lock did not time out", !timedOut)
+            lockedEst = est
+        case .transient:
+            checkTrue("#116 plausible scalar 0.999995 not treated as transient", false)
+        }
+        if lockedEst != nil { break }
+    }
+    checkTrue("#116 locked cleanly near 0.999995", lockedEst.map { abs($0 - 0.999995) < 1e-6 } ?? false)
+
+    // 3. DragonFly Black (+400 ppm = 1.0004): slew-limited to <= 200 ppm/tick, then locks cleanly
+    var dfHist: [(t: Double, r: Double)] = []
+    var dfLS = 1.0
+    let dfStep1 = ClockScalarPolicy.evaluate(rB: 1.0004, currentLS: dfLS, now: 0.0, waitingSince: 0.0, history: &dfHist)
+    if case .following(let n1) = dfStep1 {
+        checkTrue("#116 DragonFly +400 ppm slewed by <=200 ppm on tick 1", abs(n1 - 1.0002) < 1e-9)
+        dfLS = n1
+    } else {
+        checkTrue("#116 DragonFly tick 1 returns .following", false)
+    }
+    let dfStep2 = ClockScalarPolicy.evaluate(rB: 1.0004, currentLS: dfLS, now: 0.5, waitingSince: 0.0, history: &dfHist)
+    if case .following(let n2) = dfStep2 {
+        checkTrue("#116 DragonFly reaches 1.0004 smoothly on tick 2", abs(n2 - 1.0004) < 1e-9)
+        dfLS = n2
+    } else {
+        checkTrue("#116 DragonFly tick 2 returns .following", false)
+    }
+    var dfLocked: Double?
+    for i in 2..<10 {
+        let step = ClockScalarPolicy.evaluate(rB: 1.0004, currentLS: dfLS, now: Double(i) * 0.5, waitingSince: 0.0, history: &dfHist)
+        if case .locked(let est, let timedOut, _, _) = step {
+            checkTrue("#116 DragonFly locks without timeout", !timedOut)
+            dfLocked = est; break
+        }
+    }
+    checkTrue("#116 DragonFly locks at 1.0004", dfLocked.map { abs($0 - 1.0004) < 1e-6 } ?? false)
+
+    // 4. 30 s timeout while scalar stays wildly out of range clamps fallback to ±1500 ppm
+    var toHist: [(t: Double, r: Double)] = []
+    let toStep = ClockScalarPolicy.evaluate(rB: 0.990, currentLS: 1.0, now: 30.5, waitingSince: 0.0, history: &toHist)
+    if case .locked(let est, let timedOut, _, _) = toStep {
+        checkTrue("#116 30 s fallback locks with timedOut=true and clamped est=0.9985", timedOut && abs(est - 0.9985) < 1e-9)
+    } else {
+        checkTrue("#116 30 s fallback returns .locked", false)
+    }
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
