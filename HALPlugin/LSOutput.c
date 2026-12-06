@@ -17,6 +17,7 @@ A minimal user-space driver.
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach_time.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <sys/syslog.h>
@@ -156,6 +157,7 @@ static Boolean								gBox_Acquired					= true;
 static pthread_mutex_t						gDevice_IOMutex					= PTHREAD_MUTEX_INITIALIZER;
 static Float64								gDevice_SampleRate				= 44100.0;
 static UInt64								gDevice_IOIsRunning				= 0;
+static _Atomic bool							gDevice_IORunningFlag			= false;
 static const UInt32							kDevice_RingBufferSize			= 16384;
 static Float64								gDevice_HostTicksPerFrame		= 0.0;
 static UInt64								gDevice_NumberTimeStamps		= 0;
@@ -185,24 +187,29 @@ static const AudioObjectPropertySelector	kLS_Hold						= 'LShd';
 //	or at the next boot, and nothing would play out. Cleared when that process stops being a client.
 //	Never the default input (the loopback) or the system (alert sounds) device.
 static const AudioObjectPropertySelector	kLS_Attached					= 'LSac';
-static pid_t								gAttached_PID					= 0;
+static _Atomic pid_t						gAttached_PID					= 0;
+static UInt64								gBlink_Gen						= 0;	//	guarded by gPlugIn_StateMutex
 //	Clients (per HAL client ID) and their processes. The HAL removes a process's clients during a
 //	device reconfiguration (a rate change) and adds them back, so "the renderer went away" means no
 //	client of its pid for kAttached_GraceSec after the last removal.
-#define										kLS_MaxClients					64
+#define										kLS_MaxClients					512
 #define										kAttached_GraceSec				3
 //	Lock-free client table: each slot packs (clientID << 32) | kLS_ClientOccupied | (pid & 0x7FFFFFFF).
 //	Writers serialize under gClient_Mutex without compacting slots so RT DoIOOperation can scan wait-free.
 #define										kLS_ClientOccupied				(1ULL << 31)
 static _Atomic uint64_t						gClient_Slots[kLS_MaxClients];
+static _Atomic uint32_t						gClient_HighWater				= 0;
 static UInt32								gClient_Count					= 0;
-static UInt64								gAttached_RemovalSerial			= 0;
+static UInt64								gAttached_RemovalSerial			= 0;	//	guarded by gClient_Mutex
 static pthread_mutex_t						gClient_Mutex					= PTHREAD_MUTEX_INITIALIZER;
 #define										kHold_Action					1
 #define										kHold_TimeoutSec				15
+//	Lock order (never invert): gPlugIn_StateMutex -> gHold_Mutex -> gDevice_IOMutex.
+//	All gHold_State mutations are serialized under gHold_Mutex.
 static _Atomic int							gHold_State						= 0;	//	0 none, 1 frozen, 2 blocked in a config change, 3 armed
 static Float64								gHold_FrozenSample				= 0.0;
 static UInt64								gHold_FreezeHost				= 0;
+static UInt64								gHold_FreezeDeadlineHost		= 0;
 static pthread_mutex_t						gHold_Mutex						= PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t						gHold_Cond						= PTHREAD_COND_INITIALIZER;
 static bool									gHold_Released					= false;
@@ -211,19 +218,19 @@ static Float64								gHold_LastSeconds				= 0.0;
 static Float64								gClock_RateScalar				= 1.0;
 static Float64								gClock_NominalTicksPerFrame		= 0.0;
 static Float64								gClock_AnchorSample				= 0.0;
-static Float64								gClock_AnchorHost				= 0.0;
+static UInt64								gClock_AnchorHost				= 0;
 static UInt64								gClock_Seed						= 1;
 static UInt64								gClock_ScalarSets				= 0;
 //	Wait-free RT clock snapshot ring for GetZeroTimeStamp (writers serialize under gDevice_IOMutex).
-//	gClock_TimeStampState packs (resetEpoch24 << 40) | numberTimeStamps40 so RT advances zero-stamps lock-free.
 typedef struct
 {
 	Float64									anchorSample;
-	Float64									anchorHost;
+	UInt64									anchorHost;
 	Float64									ticksPerFrame;
 	UInt64									seed;
 	UInt64									resetEpoch;
 	UInt64									resetNumberTimeStamps;
+	UInt64									freezeDeadlineHost;
 	int										frozen;
 } LSClockSnapshot;
 #define										kClock_SnapSlots				16
@@ -231,15 +238,27 @@ typedef struct
 static LSClockSnapshot						gClock_Snaps[kClock_SnapSlots];
 static _Atomic uint64_t						gClock_PubGen					= 0;
 static UInt64								gClock_ResetEpoch				= 0;
-static _Atomic uint64_t						gClock_TimeStampState			= 0;
+//	Immutable RT-published zero-timestamp cache: prevents retroactive outHostTime shifts on mid-period
+//	kLS_RateScalar updates and enables multi-period stall jumps with seed bumps without locks.
+typedef struct
+{
+	uint64_t								epoch;
+	uint64_t								nts;
+	uint64_t								hostTime;
+	uint64_t								seed;
+} LSZTSCache;
+static LSZTSCache							gRT_ZTSRing[kClock_SnapSlots];
+static _Atomic uint64_t						gRT_ZTSWriteCursor				= 1;
+static _Atomic uint64_t						gRT_ZTSPub						= 0;	//	(pubGen << 4) | slotIdx
+static _Atomic uint64_t						gClock_JumpSeedOffset			= 0;
 //	Loopback: what is mixed for the output stream at sample time S is read back on the input stream
 //	at sample time S. The ring is indexed by sample time; a read clears what it read.
 #define										kLoop_Frames					131072
 static Float32								gLoop_Buffer[kLoop_Frames * 2];
-static Float64								gLoop_LastWriteSample			= -1.0;
-static Float64								gLoop_LastReadSample			= -1.0;
-static UInt64								gLoop_FramesWritten				= 0;
-static UInt64								gLoop_FramesRead				= 0;
+static _Atomic int64_t						gLoop_LastWriteSample			= -1;
+static _Atomic int64_t						gLoop_LastReadSample			= -1;
+static _Atomic uint64_t						gLoop_FramesWritten				= 0;
+static _Atomic uint64_t						gLoop_FramesRead				= 0;
 //	Music only ('LSmx', CFNumber): Music's pid while the renderer plays only Music to the DAC (1.1.4).
 //	Every other client's output is moved, per client in ProcessOutput (before the HAL mixes), into
 //	gOthers and zeroed, so the mix (hence gLoop, input channels 1-2) is Music + zeros: exactly Music.
@@ -247,24 +266,25 @@ static UInt64								gLoop_FramesRead				= 0;
 static const AudioObjectPropertySelector	kLS_MusicPID					= 'LSmx';
 static _Atomic pid_t						gMusic_PID						= 0;
 static Float32								gOthers_Buffer[kLoop_Frames * 2];
-//	Lazy RT invalidation: non-RT writers bump gOthers_Gen instead of running a 1 MiB memset under a lock.
+//	Lazy RT invalidation + per-frame absolute sample stamp: sum iff (slotGen == gen && frameStamp == absSample),
+//	eliminating stale-lap summing on staggered clients and non-RT 1 MiB memset under locks.
 static _Atomic uint64_t						gOthers_Gen						= 1;
 static uint64_t								gOthers_RTGen					= 0;
 static uint64_t								gOthers_SlotGen[kLoop_Frames];
-static Float64								gOthers_WrittenThrough			= -1.0;	//	end (sample time) of everything written so far
-static Float32								gOthers_PeakIn					= 0.0f;	//	diagnostics: loudest non-Music sample handed to ProcessOutput
-static Float32								gOthers_PeakRead				= 0.0f;	//	... read back on input channels 3-4
-static Float64								gOthers_LastPOSample			= -1.0;	//	... the last ProcessOutput's sample time
-static Float64								gOthers_MaxPODelta				= 0.0;	//	... largest |ProcessOutput time - that cycle's WriteMix time|
-static UInt64								gOthers_PODeltaCount			= 0;	//	... WriteMix cycles whose ProcessOutput time differed
-static UInt64								gOthers_FramesMoved				= 0;	//	non-Music client frames moved (per client)
-static UInt64								gOthers_ProcessCalls			= 0;	//	ProcessOutput calls
-static UInt64								gOthers_MusicCalls				= 0;	//	... of those, for a Music client
+static uint64_t								gOthers_FrameStamp[kLoop_Frames];
+static _Atomic uint32_t						gOthers_PeakInBits				= 0;	//	bit-cast Float32
+static _Atomic uint32_t						gOthers_PeakReadBits			= 0;	//	bit-cast Float32
+static int64_t								gOthers_LastPOSample			= -1;	//	RT thread only
+static _Atomic uint64_t						gOthers_MaxPODeltaBits			= 0;	//	bit-cast Float64
+static _Atomic uint64_t						gOthers_PODeltaCount			= 0;
+static _Atomic uint64_t						gOthers_FramesMoved				= 0;
+static _Atomic uint64_t						gOthers_ProcessCalls			= 0;
+static _Atomic uint64_t						gOthers_MusicCalls				= 0;
 #define										kLS_InputChannels				4
 //	Latency ('LSlt', CFNumber, frames; 1.1.6): what the renderer adds after the loopback (its ring to
 //	the DAC). Reported as the output's latency so clients (video) keep in sync. 0 = none.
 static const AudioObjectPropertySelector	kLS_Latency						= 'LSlt';
-static volatile UInt32						gLatency_Frames					= 0;
+static _Atomic UInt32						gLatency_Frames					= 0;
 #define										kLS_OutputChannels				2
 static os_log_t								gLog							= NULL;
 
@@ -286,22 +306,60 @@ static Float64 LS_HostClockFrequency(void)
 	return ((Float64)theTimeBaseInfo.denom / (Float64)theTimeBaseInfo.numer) * 1000000000.0;
 }
 
+static inline uint32_t LS_FloatToBits(Float32 v) { uint32_t b; memcpy(&b, &v, sizeof(b)); return b; }
+static inline Float32 LS_BitsToFloat(uint32_t b) { Float32 v; memcpy(&v, &b, sizeof(v)); return v; }
+static inline uint64_t LS_DoubleToBits(Float64 v) { uint64_t b; memcpy(&b, &v, sizeof(b)); return b; }
+static inline Float64 LS_BitsToDouble(uint64_t b) { Float64 v; memcpy(&v, &b, sizeof(v)); return v; }
+
+static inline void LS_AtomicMaxFloat(_Atomic uint32_t* ioTarget, Float32 inVal)
+{
+	if(!isfinite(inVal)) return;
+	uint32_t theCur = atomic_load_explicit(ioTarget, memory_order_relaxed);
+	while(inVal > LS_BitsToFloat(theCur))
+	{
+		if(atomic_compare_exchange_weak_explicit(ioTarget, &theCur, LS_FloatToBits(inVal), memory_order_relaxed, memory_order_relaxed)) break;
+	}
+}
+
+static inline void LS_AtomicMaxDouble(_Atomic uint64_t* ioTarget, Float64 inVal)
+{
+	if(!isfinite(inVal)) return;
+	uint64_t theCur = atomic_load_explicit(ioTarget, memory_order_relaxed);
+	while(inVal > LS_BitsToDouble(theCur))
+	{
+		if(atomic_compare_exchange_weak_explicit(ioTarget, &theCur, LS_DoubleToBits(inVal), memory_order_relaxed, memory_order_relaxed)) break;
+	}
+}
+
+//	Signed-delta host time computation with llround (preserves full 64-bit host-tick precision).
+static inline UInt64 LS_HostForSample(UInt64 inAnchorHost, Float64 inAnchorSample, Float64 inTicksPerFrame, Float64 inSample)
+{
+	Float64 theOffset = (inSample - inAnchorSample) * inTicksPerFrame;
+	if(!isfinite(theOffset)) return inAnchorHost;
+	int64_t theDelta = llround(theOffset);
+	if(theDelta < 0 && (UInt64)(-theDelta) > inAnchorHost) return 0;
+	return (UInt64)((int64_t)inAnchorHost + theDelta);
+}
+
 //	Called with gDevice_IOMutex held: re-anchor at host time inNow under the current line, then
 //	apply the (possibly new) ticks per frame from there.
 static void LS_Reanchor(UInt64 inNow)
 {
-	if(gDevice_HostTicksPerFrame > 0.0)
+	if(gDevice_HostTicksPerFrame > 0.0 && gClock_AnchorHost != 0)
 	{
-		gClock_AnchorSample += (((Float64)inNow) - gClock_AnchorHost) / gDevice_HostTicksPerFrame;
+		int64_t theDeltaTicks = (int64_t)(inNow - gClock_AnchorHost);
+		gClock_AnchorSample += ((Float64)theDeltaTicks) / gDevice_HostTicksPerFrame;
 	}
-	gClock_AnchorHost = (Float64)inNow;
+	gClock_AnchorHost = inNow;
 	gDevice_HostTicksPerFrame = gClock_NominalTicksPerFrame * gClock_RateScalar;
 }
 
 //	With gDevice_IOMutex held: the time line's sample time at host time inNow.
 static Float64 LS_SampleAt(UInt64 inNow)
 {
-	return (gDevice_HostTicksPerFrame > 0.0) ? gClock_AnchorSample + (((Float64)inNow) - gClock_AnchorHost) / gDevice_HostTicksPerFrame : 0.0;
+	if(gDevice_HostTicksPerFrame <= 0.0 || gClock_AnchorHost == 0) return gClock_AnchorSample;
+	int64_t theDeltaTicks = (int64_t)(inNow - gClock_AnchorHost);
+	return gClock_AnchorSample + ((Float64)theDeltaTicks) / gDevice_HostTicksPerFrame;
 }
 
 //	With gDevice_IOMutex held: publish a consistent clock snapshot for wait-free RT reads.
@@ -318,6 +376,7 @@ static void LS_PublishClockSnapshot(bool inResetTimeStamps)
 	theSnap.seed = gClock_Seed;
 	theSnap.resetEpoch = gClock_ResetEpoch;
 	theSnap.resetNumberTimeStamps = gDevice_NumberTimeStamps;
+	theSnap.freezeDeadlineHost = gHold_FreezeDeadlineHost;
 	theSnap.frozen = (atomic_load_explicit(&gHold_State, memory_order_relaxed) == 1) ? 1 : 0;
 	uint64_t theNext = atomic_load_explicit(&gClock_PubGen, memory_order_relaxed) + 1;
 	gClock_Snaps[theNext & kClock_SnapMask] = theSnap;
@@ -341,14 +400,31 @@ static LSClockSnapshot LS_ReadClockSnapshot(void)
 	}
 }
 
+//	RT-safe lock-free read of the latest cached zero-timestamp.
+static LSZTSCache LS_ReadZTSCache(uint64_t* outPub)
+{
+	LSZTSCache theCache;
+	for(;;)
+	{
+		uint64_t thePub1 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
+		theCache = gRT_ZTSRing[thePub1 & kClock_SnapMask];
+		atomic_thread_fence(memory_order_acquire);
+		uint64_t thePub2 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
+		if(((thePub2 >> 4) - (thePub1 >> 4)) < (kClock_SnapSlots / 2))
+		{
+			if(outPub != NULL) *outPub = thePub1;
+			return theCache;
+		}
+	}
+}
+
 //	With gDevice_IOMutex held: current zero-stamp count (reflecting RT advances within the current epoch).
 static UInt64 LS_CurrentNumberTimeStamps(void)
 {
-	uint64_t theState = atomic_load_explicit(&gClock_TimeStampState, memory_order_acquire);
-	uint64_t theStateEpoch = theState >> 40;
-	if(theStateEpoch == (gClock_ResetEpoch & 0xFFFFFFULL))
+	LSZTSCache theCache = LS_ReadZTSCache(NULL);
+	if(theCache.epoch == gClock_ResetEpoch)
 	{
-		return (UInt64)(theState & 0xFFFFFFFFFFULL);
+		return (UInt64)theCache.nts;
 	}
 	return gDevice_NumberTimeStamps;
 }
@@ -357,28 +433,43 @@ static UInt64 LS_CurrentNumberTimeStamps(void)
 static void LS_ContinueFrom(Float64 inSample, UInt64 inNow)
 {
 	gClock_AnchorSample = inSample;
-	gClock_AnchorHost = (Float64)inNow;
-	gDevice_NumberTimeStamps = (UInt64)(inSample / (Float64)kDevice_RingBufferSize);
+	gClock_AnchorHost = inNow;
+	gDevice_NumberTimeStamps = (inSample >= 0.0) ? (UInt64)(inSample / (Float64)kDevice_RingBufferSize) : 0;
 	++gClock_Seed;
 }
 
-//	Blocks the calling (config change) thread until the hold is released or times out.
+//	Blocks the calling (config change) thread until the hold is released or times out using monotonic waits.
 static void LS_BlockUntilReleased(const char* inWhat)
 {
+	Float64 theHostFreq = LS_HostClockFrequency();
 	UInt64 theStart = mach_absolute_time();
+	UInt64 theDeadlineHost = theStart + (UInt64)llround((Float64)kHold_TimeoutSec * theHostFreq);
 	pthread_mutex_lock(&gHold_Mutex);
-	struct timespec theDeadline;
-	clock_gettime(CLOCK_REALTIME, &theDeadline);
-	theDeadline.tv_sec += kHold_TimeoutSec;
 	int theResult = 0;
-	while(!gHold_Released && theResult == 0)
+	while(!gHold_Released)
 	{
-		theResult = pthread_cond_timedwait(&gHold_Cond, &gHold_Mutex, &theDeadline);
+		UInt64 theNow = mach_absolute_time();
+		if(theNow >= theDeadlineHost)
+		{
+			theResult = ETIMEDOUT;
+			break;
+		}
+		Float64 theRemSec = ((Float64)(theDeadlineHost - theNow)) / theHostFreq;
+		struct timespec theRel;
+		theRel.tv_sec = (time_t)theRemSec;
+		theRel.tv_nsec = (long)((theRemSec - (Float64)theRel.tv_sec) * 1e9);
+		if(theRel.tv_nsec < 0) theRel.tv_nsec = 0;
+		if(theRel.tv_nsec >= 1000000000L) { ++theRel.tv_sec; theRel.tv_nsec -= 1000000000L; }
+		theResult = pthread_cond_timedwait_relative_np(&gHold_Cond, &gHold_Mutex, &theRel);
+		if(theResult == ETIMEDOUT) break;
 	}
 	gHold_Released = false;
 	pthread_mutex_unlock(&gHold_Mutex);
-	gHold_LastSeconds = ((Float64)(mach_absolute_time() - theStart)) / (gClock_NominalTicksPerFrame * gDevice_SampleRate);
-	os_log(gLog, "LSOutput: %s hold ended after %.3f s (%s)", inWhat, gHold_LastSeconds, theResult == 0 ? "released" : "timeout");
+	Float64 theElapsed = ((Float64)(mach_absolute_time() - theStart)) / theHostFreq;
+	pthread_mutex_lock(&gDevice_IOMutex);
+	gHold_LastSeconds = theElapsed;
+	pthread_mutex_unlock(&gDevice_IOMutex);
+	os_log(gLog, "LSOutput: %s hold ended after %.3f s (%s)", inWhat, theElapsed, theResult == 0 ? "released" : "timeout");
 }
 
 static bool									gStream_Input_IsActive			= true;
@@ -626,6 +717,7 @@ static OSStatus	NullAudio_Initialize(AudioServerPlugInDriverRef inDriver, AudioS
 	
 	//	check the arguments
 	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_Initialize: bad driver reference");
+	FailWithAction(inHost == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_Initialize: no host");
 	
 	//	store the AudioServerPlugInHostRef
 	gPlugIn_Host = inHost;
@@ -646,25 +738,32 @@ static OSStatus	NullAudio_Initialize(AudioServerPlugInDriverRef inDriver, AudioS
 			gBox_Acquired = theValue ? 1 : 0;
 		}
 		CFRelease(theSettingsData);
+		theSettingsData = NULL;
 	}
 	
 	//	initialize the box name from the settings
-	gPlugIn_Host->CopyFromStorage(gPlugIn_Host, CFSTR("box acquired"), &theSettingsData);
+	gPlugIn_Host->CopyFromStorage(gPlugIn_Host, CFSTR("box name"), &theSettingsData);
 	if(theSettingsData != NULL)
 	{
 		if(CFGetTypeID(theSettingsData) == CFStringGetTypeID())
 		{
+			pthread_mutex_lock(&gPlugIn_StateMutex);
+			if(gBox_Name != NULL) CFRelease(gBox_Name);
 			gBox_Name = (CFStringRef)theSettingsData;
 			CFRetain(gBox_Name);
+			pthread_mutex_unlock(&gPlugIn_StateMutex);
 		}
 		CFRelease(theSettingsData);
+		theSettingsData = NULL;
 	}
 	
 	//	set the box name directly as a last resort
+	pthread_mutex_lock(&gPlugIn_StateMutex);
 	if(gBox_Name == NULL)
 	{
 		gBox_Name = CFSTR("Nativerate");
 	}
+	pthread_mutex_unlock(&gPlugIn_StateMutex);
 	
 	//	calculate the host ticks per frame
 	struct mach_timebase_info theTimeBaseInfo;
@@ -728,7 +827,9 @@ static inline uint64_t LS_PackClient(UInt32 inClientID, pid_t inPID)
 
 static pid_t LS_PIDOfClient_RT(UInt32 inClientID)	//	wait-free RT lookup; 0 = unknown
 {
-	for(UInt32 i = 0; i < kLS_MaxClients; ++i)
+	UInt32 theLimit = atomic_load_explicit(&gClient_HighWater, memory_order_acquire);
+	if(theLimit > kLS_MaxClients) theLimit = kLS_MaxClients;
+	for(UInt32 i = 0; i < theLimit; ++i)
 	{
 		uint64_t theSlot = atomic_load_explicit(&gClient_Slots[i], memory_order_acquire);
 		if((theSlot & kLS_ClientOccupied) && ((UInt32)(theSlot >> 32)) == inClientID)
@@ -742,7 +843,9 @@ static pid_t LS_PIDOfClient_RT(UInt32 inClientID)	//	wait-free RT lookup; 0 = un
 static UInt32 LS_ClientsOf(pid_t inPID)	//	call with gClient_Mutex held
 {
 	UInt32 theCount = 0;
-	for(UInt32 i = 0; i < kLS_MaxClients; ++i)
+	UInt32 theLimit = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
+	if(theLimit > kLS_MaxClients) theLimit = kLS_MaxClients;
+	for(UInt32 i = 0; i < theLimit; ++i)
 	{
 		uint64_t theSlot = atomic_load_explicit(&gClient_Slots[i], memory_order_relaxed);
 		if((theSlot & kLS_ClientOccupied) && ((pid_t)(theSlot & 0x7FFFFFFFULL)) == inPID) ++theCount;
@@ -750,17 +853,49 @@ static UInt32 LS_ClientsOf(pid_t inPID)	//	call with gClient_Mutex held
 	return theCount;
 }
 
-static void LS_SetAttached(pid_t inPID);
+static void LS_ClearHoldsOnRelease(void)
+{
+	bool theUnfroze = false;
+	pthread_mutex_lock(&gHold_Mutex);
+	int theCurHold = atomic_load_explicit(&gHold_State, memory_order_relaxed);
+	if(theCurHold != 0)
+	{
+		pthread_mutex_lock(&gDevice_IOMutex);
+		if(theCurHold == 1)
+		{
+			UInt64 theNow = mach_absolute_time();
+			LS_ContinueFrom(gHold_FrozenSample, theNow);
+			gHold_FreezeDeadlineHost = 0;
+			theUnfroze = true;
+		}
+		atomic_store_explicit(&gHold_State, 0, memory_order_release);
+		LS_PublishClockSnapshot(theUnfroze);
+		pthread_mutex_unlock(&gDevice_IOMutex);
+	}
+	gHold_Released = true;
+	pthread_cond_broadcast(&gHold_Cond);
+	pthread_mutex_unlock(&gHold_Mutex);
+}
+
+static void LS_ApplyAttachChange(pid_t inNewPID);
 
 //	coreaudiod doesn't pick a new default output when CanBeDefaultDevice turns false; it does when
 //	the device goes away. So after the renderer died, withdraw the device for a moment (the box's
 //	"acquired" state, not persisted) and bring it back, no longer eligible.
+//	Always dispatches PropertiesChanged asynchronously to prevent re-entrant HAL deadlocks.
 static void LS_NotifyDeviceList(void)
 {
-	AudioObjectPropertyAddress theBox[2] = { { kAudioBoxPropertyAcquired, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }, { kAudioBoxPropertyDeviceList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain } };
-	AudioObjectPropertyAddress thePlugIn = { kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-	gPlugIn_Host->PropertiesChanged(gPlugIn_Host, kObjectID_Box, 2, theBox);
-	gPlugIn_Host->PropertiesChanged(gPlugIn_Host, kObjectID_PlugIn, 1, &thePlugIn);
+	AudioServerPlugInHostRef theHost = gPlugIn_Host;
+	if(theHost == NULL) return;
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		AudioObjectPropertyAddress theBox[2] = {
+			{ kAudioBoxPropertyAcquired, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+			{ kAudioBoxPropertyDeviceList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }
+		};
+		AudioObjectPropertyAddress thePlugIn = { kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+		theHost->PropertiesChanged(theHost, kObjectID_Box, 2, theBox);
+		theHost->PropertiesChanged(theHost, kObjectID_PlugIn, 1, &thePlugIn);
+	});
 }
 
 static void LS_BlinkDevice(void)
@@ -768,63 +903,91 @@ static void LS_BlinkDevice(void)
 	if(gPlugIn_Host == NULL) return;
 	pthread_mutex_lock(&gPlugIn_StateMutex);
 	gBox_Acquired = false;
+	UInt64 theBlinkGen = ++gBlink_Gen;
 	pthread_mutex_unlock(&gPlugIn_StateMutex);
 	LS_NotifyDeviceList();
 	os_log(gLog, "LSOutput: device withdrawn so coreaudiod picks another default output");
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		bool theRestored = false;
 		pthread_mutex_lock(&gPlugIn_StateMutex);
-		gBox_Acquired = true;
+		if(gBlink_Gen == theBlinkGen)
+		{
+			gBox_Acquired = true;
+			theRestored = true;
+		}
 		pthread_mutex_unlock(&gPlugIn_StateMutex);
-		LS_NotifyDeviceList();
-		os_log(gLog, "LSOutput: device back");
+		if(theRestored)
+		{
+			LS_NotifyDeviceList();
+			os_log(gLog, "LSOutput: device back");
+		}
 	});
 }
 
-//	The attached renderer's last client left: clear the attachment unless one comes back in time.
-static void LS_ScheduleDetachCheck(pid_t inPID)
+//	Call with gClient_Mutex held: schedule a detach check if the attached renderer has no clients.
+static void LS_ScheduleDetachCheckLocked(pid_t inPID)
 {
 	UInt64 theSerial = ++gAttached_RemovalSerial;
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kAttached_GraceSec * NSEC_PER_SEC), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		bool theGone = false;
 		pthread_mutex_lock(&gClient_Mutex);
-		bool theGone = gAttached_PID == inPID && gAttached_RemovalSerial == theSerial && LS_ClientsOf(inPID) == 0;
+		if(atomic_load_explicit(&gAttached_PID, memory_order_acquire) == inPID && gAttached_RemovalSerial == theSerial && LS_ClientsOf(inPID) == 0)
+		{
+			//	Atomically clear gAttached_PID under gClient_Mutex so a concurrent re-attach cannot be clobbered.
+			atomic_store_explicit(&gAttached_PID, 0, memory_order_release);
+			theGone = true;
+		}
 		pthread_mutex_unlock(&gClient_Mutex);
 		if(theGone)
 		{
 			os_log(gLog, "LSOutput: attached renderer (pid %d) has had no client for %d s; can't be the default output any more", inPID, kAttached_GraceSec);
-			LS_SetAttached(0);
+			LS_ApplyAttachChange(0);
 			LS_BlinkDevice();
 		}
 	});
 }
 
-static void LS_SetAttached(pid_t inPID)
+static void LS_ApplyAttachChange(pid_t inPID)
 {
-	if(gAttached_PID == inPID) return;
-	gAttached_PID = inPID;
 	if(inPID == 0)
 	{
+		//	the renderer left (or died): mix everything again, no added latency, release any wedged hold/freeze
 		atomic_store_explicit(&gMusic_PID, 0, memory_order_release);
 		atomic_fetch_add_explicit(&gOthers_Gen, 1, memory_order_acq_rel);
-		gLatency_Frames = 0;
-	}	//	the renderer left (or died): mix everything again, no added latency
-	static const AudioObjectPropertyAddress theAddresses[3] = {
-		{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
-		{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
-		{ kLS_Attached, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain } };
-	if(gPlugIn_Host != NULL)
+		atomic_store_explicit(&gLatency_Frames, 0, memory_order_release);
+		LS_ClearHoldsOnRelease();
+		static const AudioObjectPropertyAddress theDetachAddresses[6] = {
+			{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+			{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+			{ kLS_Attached, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+			{ kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+			{ kLS_Latency, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+			{ kLS_MusicPID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }
+		};
+		AudioServerPlugInHostRef theHost = gPlugIn_Host;
+		if(theHost != NULL)
+		{
+			dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ theHost->PropertiesChanged(theHost, kObjectID_Device, 6, theDetachAddresses); });
+		}
+	}
+	else
 	{
-		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->PropertiesChanged(gPlugIn_Host, kObjectID_Device, 3, theAddresses); });
+		static const AudioObjectPropertyAddress theAttachAddresses[3] = {
+			{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain },
+			{ kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+			{ kLS_Attached, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain }
+		};
+		AudioServerPlugInHostRef theHost = gPlugIn_Host;
+		if(theHost != NULL)
+		{
+			dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ theHost->PropertiesChanged(theHost, kObjectID_Device, 3, theAttachAddresses); });
+		}
 	}
 }
 
 static OSStatus	NullAudio_AddDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID, const AudioServerPlugInClientInfo* inClientInfo)
 {
 	//	This method is used to inform the driver about a new client that is using the given device.
-	//	This allows the device to act differently depending on who the client is. This driver does
-	//	not need to track the clients using the device, so we just check the arguments and return
-	//	successfully.
-	
-	#pragma unused(inClientInfo)
 	
 	//	declare the local variables
 	OSStatus theAnswer = 0;
@@ -834,6 +997,7 @@ static OSStatus	NullAudio_AddDeviceClient(AudioServerPlugInDriverRef inDriver, A
 	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AddDeviceClient: bad device ID");
 	if(inClientInfo != NULL)
 	{
+		bool theOverflow = false;
 		pthread_mutex_lock(&gClient_Mutex);
 		SInt32 theEmpty = -1;
 		bool theUpdated = false;
@@ -854,13 +1018,32 @@ static OSStatus	NullAudio_AddDeviceClient(AudioServerPlugInDriverRef inDriver, A
 				theEmpty = (SInt32)i;
 			}
 		}
-		if(!theUpdated && theEmpty >= 0)
+		if(!theUpdated)
 		{
-			atomic_store_explicit(&gClient_Slots[theEmpty], LS_PackClient(inClientInfo->mClientID, inClientInfo->mProcessID), memory_order_release);
-			++gClient_Count;
+			if(theEmpty >= 0)
+			{
+				atomic_store_explicit(&gClient_Slots[theEmpty], LS_PackClient(inClientInfo->mClientID, inClientInfo->mProcessID), memory_order_release);
+				UInt32 theHigh = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
+				if((UInt32)(theEmpty + 1) > theHigh)
+				{
+					atomic_store_explicit(&gClient_HighWater, (UInt32)(theEmpty + 1), memory_order_release);
+				}
+				++gClient_Count;
+			}
+			else
+			{
+				theOverflow = true;
+			}
 		}
 		pthread_mutex_unlock(&gClient_Mutex);
-		os_log(gLog, "LSOutput: client %u (pid %d) added", inClientInfo->mClientID, inClientInfo->mProcessID);
+		if(theOverflow)
+		{
+			os_log_error(gLog, "LSOutput: client table full (%u clients); dropping client %u (pid %d)", kLS_MaxClients, inClientInfo->mClientID, inClientInfo->mProcessID);
+		}
+		else
+		{
+			os_log(gLog, "LSOutput: client %u (pid %d) added", inClientInfo->mClientID, inClientInfo->mProcessID);
+		}
 	}
 
 Done:
@@ -870,10 +1053,7 @@ Done:
 static OSStatus	NullAudio_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID, const AudioServerPlugInClientInfo* inClientInfo)
 {
 	//	This method is used to inform the driver about a client that is no longer using the given
-	//	device. This driver does not track clients, so we just check the arguments and return
-	//	successfully.
-	
-	#pragma unused(inClientInfo)
+	//	device.
 	
 	//	declare the local variables
 	OSStatus theAnswer = 0;
@@ -884,7 +1064,9 @@ static OSStatus	NullAudio_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver
 	if(inClientInfo != NULL)
 	{
 		pthread_mutex_lock(&gClient_Mutex);
-		for(UInt32 i = 0; i < kLS_MaxClients; ++i)
+		UInt32 theLimit = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
+		if(theLimit > kLS_MaxClients) theLimit = kLS_MaxClients;
+		for(UInt32 i = 0; i < theLimit; ++i)
 		{
 			uint64_t theSlot = atomic_load_explicit(&gClient_Slots[i], memory_order_relaxed);
 			if((theSlot & kLS_ClientOccupied) && ((UInt32)(theSlot >> 32)) == inClientInfo->mClientID)
@@ -894,10 +1076,11 @@ static OSStatus	NullAudio_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver
 				break;
 			}
 		}
-		bool theLastOfAttached = gAttached_PID != 0 && inClientInfo->mProcessID == gAttached_PID && LS_ClientsOf(gAttached_PID) == 0;
+		pid_t theAttached = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
+		bool theLastOfAttached = theAttached != 0 && inClientInfo->mProcessID == theAttached && LS_ClientsOf(theAttached) == 0;
+		if(theLastOfAttached) LS_ScheduleDetachCheckLocked(inClientInfo->mProcessID);
 		pthread_mutex_unlock(&gClient_Mutex);
 		os_log(gLog, "LSOutput: client %u (pid %d) removed%s", inClientInfo->mClientID, inClientInfo->mProcessID, theLastOfAttached ? "; the attached renderer's last" : "");
-		if(theLastOfAttached) LS_ScheduleDetachCheck(inClientInfo->mProcessID);
 	}
 
 Done:
@@ -936,11 +1119,14 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 		pthread_mutex_unlock(&gDevice_IOMutex);
 		os_log(gLog, "LSOutput: config hold begins at sample %.0f", theSample);
 		LS_BlockUntilReleased("config");
+		pthread_mutex_lock(&gHold_Mutex);
 		pthread_mutex_lock(&gDevice_IOMutex);
 		LS_ContinueFrom(theSample, mach_absolute_time());
+		gHold_FreezeDeadlineHost = 0;
 		atomic_store_explicit(&gHold_State, 0, memory_order_release);
 		LS_PublishClockSnapshot(true);
 		pthread_mutex_unlock(&gDevice_IOMutex);
+		pthread_mutex_unlock(&gHold_Mutex);
 		goto Done;
 	}
 	FailWithAction(!LS_IsSupportedRate((Float64)inChangeAction), theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_PerformDeviceConfigurationChange: bad sample rate");
@@ -956,19 +1142,23 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 	mach_timebase_info(&theTimeBaseInfo);
 	Float64 theHostClockFrequency = (Float64)theTimeBaseInfo.denom / (Float64)theTimeBaseInfo.numer;
 	theHostClockFrequency *= 1000000000.0;
+	pthread_mutex_lock(&gHold_Mutex);
 	pthread_mutex_lock(&gDevice_IOMutex);
 	gClock_NominalTicksPerFrame = theHostClockFrequency / gDevice_SampleRate;
 	gDevice_HostTicksPerFrame = gClock_NominalTicksPerFrame * gClock_RateScalar;
 	//	new rate, new time line
 	gDevice_NumberTimeStamps = 0;
 	gClock_AnchorSample = 0.0;
-	gClock_AnchorHost = (Float64)mach_absolute_time();
+	gClock_AnchorHost = mach_absolute_time();
 	++gClock_Seed;
 	bool theArmed = (atomic_load_explicit(&gHold_State, memory_order_relaxed) == 3);
 	if(theArmed) atomic_store_explicit(&gHold_State, 2, memory_order_release);
 	LS_PublishClockSnapshot(true);
 	pthread_mutex_unlock(&gDevice_IOMutex);
+	pthread_mutex_unlock(&gHold_Mutex);
 	memset(gLoop_Buffer, 0, sizeof(gLoop_Buffer));
+	atomic_store_explicit(&gLoop_LastWriteSample, -1, memory_order_relaxed);
+	atomic_store_explicit(&gLoop_LastReadSample, -1, memory_order_relaxed);
 	atomic_fetch_add_explicit(&gOthers_Gen, 1, memory_order_acq_rel);
 	os_log(gLog, "LSOutput: rate %.0f Hz (scalar %.9f)", gDevice_SampleRate, gClock_RateScalar);
 
@@ -980,11 +1170,14 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 		//	armed: the rate is changed; keep IO stopped until the renderer's DAC is ready
 		//	(not holding the state mutex, so property reads keep working meanwhile)
 		LS_BlockUntilReleased("rate change");
+		pthread_mutex_lock(&gHold_Mutex);
 		pthread_mutex_lock(&gDevice_IOMutex);
 		LS_ContinueFrom(0.0, mach_absolute_time());
+		gHold_FreezeDeadlineHost = 0;
 		atomic_store_explicit(&gHold_State, 0, memory_order_release);
 		LS_PublishClockSnapshot(true);
 		pthread_mutex_unlock(&gDevice_IOMutex);
+		pthread_mutex_unlock(&gHold_Mutex);
 	}
 	
 Done:
@@ -993,19 +1186,26 @@ Done:
 
 static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID, UInt64 inChangeAction, void* inChangeInfo)
 {
-	//	This method is called to tell the driver that a request for a config change has been denied.
-	//	This provides the driver an opportunity to clean up any state associated with the request.
-	//	For this driver, an aborted config change requires no action. So we just check the arguments
-	//	and return
+	//	Clean up any pending hold state so an aborted config change never wedges kLS_Hold.
 
-	#pragma unused(inChangeAction, inChangeInfo)
+	#pragma unused(inChangeInfo)
 
 	//	declare the local variables
 	OSStatus theAnswer = 0;
 	
 	//	check the arguments
-	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_PerformDeviceConfigurationChange: bad driver reference");
-	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_PerformDeviceConfigurationChange: bad device ID");
+	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AbortDeviceConfigurationChange: bad driver reference");
+	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AbortDeviceConfigurationChange: bad device ID");
+
+	pthread_mutex_lock(&gHold_Mutex);
+	int theCurHold = atomic_load_explicit(&gHold_State, memory_order_relaxed);
+	if(inChangeAction == kHold_Action || theCurHold == 2 || theCurHold == 3)
+	{
+		atomic_store_explicit(&gHold_State, 0, memory_order_release);
+		gHold_Released = true;
+		pthread_cond_broadcast(&gHold_Cond);
+	}
+	pthread_mutex_unlock(&gHold_Mutex);
 
 Done:
 	return theAnswer;
@@ -1407,18 +1607,13 @@ static OSStatus	NullAudio_GetPlugInPropertyDataSize(AudioServerPlugInDriverRef i
 			break;
 			
 		case kAudioObjectPropertyOwnedObjects:
-			if(gBox_Acquired)
-			{
-				*outDataSize = 2 * sizeof(AudioClassID);
-			}
-			else
-			{
-				*outDataSize = sizeof(AudioClassID);
-			}
+			pthread_mutex_lock(&gPlugIn_StateMutex);
+			*outDataSize = gBox_Acquired ? (2 * sizeof(AudioObjectID)) : sizeof(AudioObjectID);
+			pthread_mutex_unlock(&gPlugIn_StateMutex);
 			break;
 			
 		case kAudioPlugInPropertyBoxList:
-			*outDataSize = sizeof(AudioClassID);
+			*outDataSize = sizeof(AudioObjectID);
 			break;
 			
 		case kAudioPlugInPropertyTranslateUIDToBox:
@@ -1426,14 +1621,9 @@ static OSStatus	NullAudio_GetPlugInPropertyDataSize(AudioServerPlugInDriverRef i
 			break;
 			
 		case kAudioPlugInPropertyDeviceList:
-			if(gBox_Acquired)
-			{
-				*outDataSize = sizeof(AudioClassID);
-			}
-			else
-			{
-				*outDataSize = 0;
-			}
+			pthread_mutex_lock(&gPlugIn_StateMutex);
+			*outDataSize = gBox_Acquired ? sizeof(AudioObjectID) : 0;
+			pthread_mutex_unlock(&gPlugIn_StateMutex);
 			break;
 			
 		case kAudioPlugInPropertyTranslateUIDToDevice:
@@ -1450,9 +1640,11 @@ static OSStatus	NullAudio_GetPlugInPropertyDataSize(AudioServerPlugInDriverRef i
 			
 		case kPlugIn_CustomPropertyID:
 			FailWithAction(inQualifierDataSize != sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyDataSize: the qualifier is the wrong size for kPlugIn_CustomPropertyID");
-			FailWithAction(inQualifierData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyDataSize: no qualifier for kPlugIn_CustomPropertyID");
+			FailWithAction(inQualifierData == NULL || *((CFPropertyListRef*)inQualifierData) == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyDataSize: no qualifier for kPlugIn_CustomPropertyID");
 			DebugMsg("NullAudio_GetPlugInPropertyDataSize: the qualifier passed to us was:");
+#if DEBUG
 			CFShow(*((CFPropertyListRef*)inQualifierData));
+#endif
 			*outDataSize = sizeof(CFPropertyListRef);
 			break;
 			
@@ -1516,30 +1708,30 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			break;
 			
 		case kAudioObjectPropertyOwnedObjects:
-			//	Calculate the number of items that have been requested. Note that this
-			//	number is allowed to be smaller than the actual size of the list. In such
-			//	case, only that number of items will be returned
-			theNumberItemsToFetch = inDataSize / sizeof(AudioObjectID);
-			
-			//	Clamp that to the number of boxes this driver implements (which is just 1)
-			if(theNumberItemsToFetch > (gBox_Acquired ? 2 : 1))
 			{
-				theNumberItemsToFetch = (gBox_Acquired ? 2 : 1);
+				//	Calculate the number of items that have been requested. Note that this
+				//	number is allowed to be smaller than the actual size of the list. In such
+				//	case, only that number of items will be returned
+				theNumberItemsToFetch = inDataSize / sizeof(AudioObjectID);
+				pthread_mutex_lock(&gPlugIn_StateMutex);
+				Boolean theAcquired = gBox_Acquired;
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				UInt32 theMaxItems = theAcquired ? 2 : 1;
+				if(theNumberItemsToFetch > theMaxItems)
+				{
+					theNumberItemsToFetch = theMaxItems;
+				}
+				if(theNumberItemsToFetch > 1)
+				{
+					((AudioObjectID*)outData)[0] = kObjectID_Box;
+					((AudioObjectID*)outData)[1] = kObjectID_Device;
+				}
+				else if(theNumberItemsToFetch > 0)
+				{
+					((AudioObjectID*)outData)[0] = kObjectID_Box;
+				}
+				*outDataSize = theNumberItemsToFetch * sizeof(AudioObjectID);
 			}
-			
-			//	Write the devices' object IDs into the return value
-			if(theNumberItemsToFetch > 1)
-			{
-				((AudioObjectID*)outData)[0] = kObjectID_Box;
-				((AudioObjectID*)outData)[0] = kObjectID_Device;
-			}
-			else if(theNumberItemsToFetch > 0)
-			{
-				((AudioObjectID*)outData)[0] = kObjectID_Box;
-			}
-			
-			//	Return how many bytes we wrote to
-			*outDataSize = theNumberItemsToFetch * sizeof(AudioClassID);
 			break;
 			
 		case kAudioPlugInPropertyBoxList:
@@ -1561,7 +1753,7 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			}
 			
 			//	Return how many bytes we wrote to
-			*outDataSize = theNumberItemsToFetch * sizeof(AudioClassID);
+			*outDataSize = theNumberItemsToFetch * sizeof(AudioObjectID);
 			break;
 			
 		case kAudioPlugInPropertyTranslateUIDToBox:
@@ -1572,7 +1764,7 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			//	the object ID to return.
 			FailWithAction(inDataSize < sizeof(AudioObjectID), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: not enough space for the return value of kAudioPlugInPropertyTranslateUIDToBox");
 			FailWithAction(inQualifierDataSize != sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: the qualifier is the wrong size for kAudioPlugInPropertyTranslateUIDToBox");
-			FailWithAction(inQualifierData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kAudioPlugInPropertyTranslateUIDToBox");
+			FailWithAction(inQualifierData == NULL || *((CFStringRef*)inQualifierData) == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kAudioPlugInPropertyTranslateUIDToBox");
 			if(CFStringCompare(*((CFStringRef*)inQualifierData), CFSTR(kBox_UID), 0) == kCFCompareEqualTo)
 			{
 				*((AudioObjectID*)outData) = kObjectID_Box;
@@ -1585,26 +1777,22 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			break;
 			
 		case kAudioPlugInPropertyDeviceList:
-			//	Calculate the number of items that have been requested. Note that this
-			//	number is allowed to be smaller than the actual size of the list. In such
-			//	case, only that number of items will be returned
-			theNumberItemsToFetch = inDataSize / sizeof(AudioObjectID);
-			
-			//	Clamp that to the number of devices this driver implements (which is just 1 if the
-			//	box has been acquired)
-			if(theNumberItemsToFetch > (gBox_Acquired ? 1 : 0))
 			{
-				theNumberItemsToFetch = (gBox_Acquired ? 1 : 0);
+				theNumberItemsToFetch = inDataSize / sizeof(AudioObjectID);
+				pthread_mutex_lock(&gPlugIn_StateMutex);
+				Boolean theAcquired = gBox_Acquired;
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				UInt32 theMaxItems = theAcquired ? 1 : 0;
+				if(theNumberItemsToFetch > theMaxItems)
+				{
+					theNumberItemsToFetch = theMaxItems;
+				}
+				if(theNumberItemsToFetch > 0)
+				{
+					((AudioObjectID*)outData)[0] = kObjectID_Device;
+				}
+				*outDataSize = theNumberItemsToFetch * sizeof(AudioObjectID);
 			}
-			
-			//	Write the devices' object IDs into the return value
-			if(theNumberItemsToFetch > 0)
-			{
-				((AudioObjectID*)outData)[0] = kObjectID_Device;
-			}
-			
-			//	Return how many bytes we wrote to
-			*outDataSize = theNumberItemsToFetch * sizeof(AudioClassID);
 			break;
 			
 		case kAudioPlugInPropertyTranslateUIDToDevice:
@@ -1615,7 +1803,7 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			//	the object ID to return.
 			FailWithAction(inDataSize < sizeof(AudioObjectID), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: not enough space for the return value of kAudioPlugInPropertyTranslateUIDToDevice");
 			FailWithAction(inQualifierDataSize != sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: the qualifier is the wrong size for kAudioPlugInPropertyTranslateUIDToDevice");
-			FailWithAction(inQualifierData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kAudioPlugInPropertyTranslateUIDToDevice");
+			FailWithAction(inQualifierData == NULL || *((CFStringRef*)inQualifierData) == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kAudioPlugInPropertyTranslateUIDToDevice");
 			if(CFStringCompare(*((CFStringRef*)inQualifierData), CFSTR(kDevice_UID), 0) == kCFCompareEqualTo)
 			{
 				*((AudioObjectID*)outData) = kObjectID_Device;
@@ -1631,7 +1819,7 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 			//	The resource bundle is a path relative to the path of the plug-in's bundle.
 			//	To specify that the plug-in bundle itself should be used, we just return the
 			//	empty string.
-			FailWithAction(inDataSize < sizeof(AudioObjectID), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: not enough space for the return value of kAudioPlugInPropertyResourceBundle");
+			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: not enough space for the return value of kAudioPlugInPropertyResourceBundle");
 			*((CFStringRef*)outData) = CFSTR("");
 			*outDataSize = sizeof(CFStringRef);
 			break;
@@ -1651,9 +1839,11 @@ static OSStatus	NullAudio_GetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 		case kPlugIn_CustomPropertyID:
 			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: not enough space for the return value of kPlugIn_CustomPropertyID");
 			FailWithAction(inQualifierDataSize != sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: the qualifier is the wrong size for kPlugIn_CustomPropertyID");
-			FailWithAction(inQualifierData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kPlugIn_CustomPropertyID");
+			FailWithAction(inQualifierData == NULL || *((CFPropertyListRef*)inQualifierData) == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetPlugInPropertyData: no qualifier for kPlugIn_CustomPropertyID");
 			DebugMsg("NullAudio_GetPlugInPropertyData: the qualifier passed to us was:");
+#if DEBUG
 			CFShow(*((CFPropertyListRef*)inQualifierData));
+#endif
 			*((CFStringRef*)outData) = CFSTR("");
 			*outDataSize = sizeof(CFStringRef);
 			break;
@@ -1680,6 +1870,7 @@ static OSStatus	NullAudio_SetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 	FailWithAction(outNumberPropertiesChanged == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetPlugInPropertyData: no place to return the number of properties that changed");
 	FailWithAction(outChangedAddresses == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetPlugInPropertyData: no place to return the properties that changed");
 	FailWithAction(inObjectID != kObjectID_PlugIn, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_SetPlugInPropertyData: not the plug-in object");
+	FailWithAction(inData == NULL && inDataSize > 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetPlugInPropertyData: no data");
 	
 	//	initialize the returned number of changed properties
 	*outNumberPropertiesChanged = 0;
@@ -1690,13 +1881,15 @@ static OSStatus	NullAudio_SetPlugInPropertyData(AudioServerPlugInDriverRef inDri
 	switch(inAddress->mSelector)
 	{
 		case kPlugIn_CustomPropertyID:
-			FailWithAction(inDataSize != sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetPlugInPropertyData: not enough space for the return value of kPlugIn_CustomPropertyID");
+			FailWithAction(inDataSize != sizeof(CFStringRef) || inData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetPlugInPropertyData: not enough space for the return value of kPlugIn_CustomPropertyID");
 			FailWithAction(inQualifierDataSize != sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetPlugInPropertyData: the qualifier is the wrong size for kPlugIn_CustomPropertyID");
-			FailWithAction(inQualifierData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetPlugInPropertyData: no qualifier for kPlugIn_CustomPropertyID");
+			FailWithAction(inQualifierData == NULL || *((CFPropertyListRef*)inQualifierData) == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetPlugInPropertyData: no qualifier for kPlugIn_CustomPropertyID");
 			DebugMsg("NullAudio_SetPlugInPropertyData: the qualifier passed to us was:");
+#if DEBUG
 			CFShow(*((CFPropertyListRef*)inQualifierData));
 			DebugMsg("NullAudio_SetPlugInPropertyData: the data passed to us was:");
-			CFShow(*((CFStringRef*)inData));
+			if(*((CFStringRef*)inData) != NULL) CFShow(*((CFStringRef*)inData));
+#endif
 			break;
 			
 		default:
@@ -1964,16 +2157,19 @@ static OSStatus	NullAudio_GetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 			break;
 			
 		case kAudioObjectPropertyName:
-			//	This is the human readable name of the maker of the box.
-			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyManufacturer for the box");
-			pthread_mutex_lock(&gPlugIn_StateMutex);
-			*((CFStringRef*)outData) = gBox_Name;
-			pthread_mutex_unlock(&gPlugIn_StateMutex);
-			if(*((CFStringRef*)outData) != NULL)
+			//	This is the human readable name of the box. Retain while holding gPlugIn_StateMutex to prevent UAF.
+			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyName for the box");
 			{
-				CFRetain(*((CFStringRef*)outData));
+				pthread_mutex_lock(&gPlugIn_StateMutex);
+				CFStringRef theBoxName = gBox_Name;
+				if(theBoxName != NULL)
+				{
+					CFRetain(theBoxName);
+				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				*((CFStringRef*)outData) = theBoxName;
+				*outDataSize = sizeof(CFStringRef);
 			}
-			*outDataSize = sizeof(CFStringRef);
 			break;
 			
 		case kAudioObjectPropertyModelName:
@@ -2018,8 +2214,9 @@ static OSStatus	NullAudio_GetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 			
 		case kAudioBoxPropertyBoxUID:
 			//	Boxes have UIDs the same as devices
-			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyManufacturer for the box");
+			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioBoxPropertyBoxUID for the box");
 			*((CFStringRef*)outData) = CFSTR(kBox_UID);
+			*outDataSize = sizeof(CFStringRef);
 			break;
 			
 		case kAudioBoxPropertyTransportType:
@@ -2119,6 +2316,7 @@ static OSStatus	NullAudio_SetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 	FailWithAction(outNumberPropertiesChanged == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetBoxPropertyData: no place to return the number of properties that changed");
 	FailWithAction(outChangedAddresses == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetBoxPropertyData: no place to return the properties that changed");
 	FailWithAction(inObjectID != kObjectID_Box, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_SetBoxPropertyData: not the box object");
+	FailWithAction(inData == NULL && inDataSize > 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetBoxPropertyData: no data");
 	
 	//	initialize the returned number of changed properties
 	*outNumberPropertiesChanged = 0;
@@ -2171,7 +2369,7 @@ static OSStatus	NullAudio_SetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 		case kAudioBoxPropertyAcquired:
 			//	When the box is acquired, it means the contents, namely the device, are available to the system
 			{
-				FailWithAction(inDataSize != sizeof(UInt32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetBoxPropertyData: wrong size for the data for kAudioBoxPropertyAcquired");
+				FailWithAction(inDataSize != sizeof(UInt32) || inData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetBoxPropertyData: wrong size for the data for kAudioBoxPropertyAcquired");
 				pthread_mutex_lock(&gPlugIn_StateMutex);
 				if(gBox_Acquired != (*((UInt32*)inData) != 0))
 				{
@@ -2407,6 +2605,10 @@ static OSStatus	NullAudio_GetDevicePropertyDataSize(AudioServerPlugInDriverRef i
 				case kAudioObjectPropertyScopeOutput:
 					*outDataSize = kLS_NumOutputObjects * sizeof(AudioObjectID);
 					break;
+
+				default:
+					*outDataSize = 0;
+					break;
 			};
 			break;
 
@@ -2463,6 +2665,10 @@ static OSStatus	NullAudio_GetDevicePropertyDataSize(AudioServerPlugInDriverRef i
 					
 				case kAudioObjectPropertyScopeOutput:
 					*outDataSize = 1 * sizeof(AudioObjectID);
+					break;
+
+				default:
+					*outDataSize = 0;
 					break;
 			};
 			break;
@@ -2731,7 +2937,7 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			//	Nearly all devices should allow for this.
 			FailWithAction(inDataSize < sizeof(UInt32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetDevicePropertyData: not enough space for the return value of kAudioDevicePropertyDeviceCanBeDefaultDevice for the device");
 			//	LSOutput: only the output, and only while a renderer is attached ('LSac')
-			*((UInt32*)outData) = (inAddress->mScope != kAudioObjectPropertyScopeInput && gAttached_PID != 0) ? 1 : 0;
+			*((UInt32*)outData) = (inAddress->mScope != kAudioObjectPropertyScopeInput && atomic_load_explicit(&gAttached_PID, memory_order_acquire) != 0) ? 1 : 0;
 			*outDataSize = sizeof(UInt32);
 			break;
 
@@ -2747,10 +2953,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			break;
 
 		case kAudioDevicePropertyLatency:
-			//	This property returns the presentation latency of the device. For this,
-			//	device, the value is 0 due to the fact that it always vends silence.
+			//	This property returns the presentation latency of the device.
 			FailWithAction(inDataSize < sizeof(UInt32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetDevicePropertyData: not enough space for the return value of kAudioDevicePropertyLatency for the device");
-			*((UInt32*)outData) = inAddress->mScope == kAudioObjectPropertyScopeInput ? 0 : gLatency_Frames;
+			*((UInt32*)outData) = inAddress->mScope == kAudioObjectPropertyScopeInput ? 0 : atomic_load_explicit(&gLatency_Frames, memory_order_acquire);
 			*outDataSize = sizeof(UInt32);
 			break;
 
@@ -2807,6 +3012,10 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 					{
 						((AudioObjectID*)outData)[0] = kObjectID_Stream_Output;
 					}
+					break;
+
+				default:
+					theNumberItemsToFetch = 0;
 					break;
 			};
 			
@@ -2989,7 +3198,7 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 		case kLS_Attached:
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the attached pid");
-				SInt32 thePID = gAttached_PID;
+				SInt32 thePID = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
 				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
@@ -2998,7 +3207,7 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 		case kLS_Latency:
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the latency");
-				SInt32 theFrames = (SInt32)gLatency_Frames;
+				SInt32 theFrames = (SInt32)atomic_load_explicit(&gLatency_Frames, memory_order_acquire);
 				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &theFrames);
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
@@ -3031,27 +3240,27 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				pthread_mutex_lock(&gDevice_IOMutex);
 				UInt64 theNow = mach_absolute_time();
 				theValues[0] = (Float64)theNow;
-				theValues[1] = (gDevice_HostTicksPerFrame > 0.0) ? gClock_AnchorSample + (((Float64)theNow) - gClock_AnchorHost) / gDevice_HostTicksPerFrame : 0.0;
+				theValues[1] = LS_SampleAt(theNow);
 				theValues[2] = gClock_RateScalar;
 				theValues[3] = gDevice_HostTicksPerFrame;
 				theValues[4] = (Float64)LS_CurrentNumberTimeStamps();
-				theValues[5] = (Float64)gClock_Seed;
-				theValues[6] = gLoop_LastWriteSample;
-				theValues[7] = gLoop_LastReadSample;
-				theValues[8] = (Float64)gLoop_FramesWritten;
-				theValues[9] = (Float64)gLoop_FramesRead;
+				theValues[5] = (Float64)(gClock_Seed + atomic_load_explicit(&gClock_JumpSeedOffset, memory_order_relaxed));
+				theValues[6] = (Float64)atomic_load_explicit(&gLoop_LastWriteSample, memory_order_relaxed);
+				theValues[7] = (Float64)atomic_load_explicit(&gLoop_LastReadSample, memory_order_relaxed);
+				theValues[8] = (Float64)atomic_load_explicit(&gLoop_FramesWritten, memory_order_relaxed);
+				theValues[9] = (Float64)atomic_load_explicit(&gLoop_FramesRead, memory_order_relaxed);
 				theValues[10] = (Float64)gClock_ScalarSets;
 				theValues[11] = (Float64)atomic_load_explicit(&gHold_State, memory_order_acquire);
 				theValues[12] = (Float64)gHold_Count;
 				theValues[13] = gHold_LastSeconds;
 				theValues[14] = (Float64)atomic_load_explicit(&gMusic_PID, memory_order_acquire);
-				theValues[15] = (Float64)gOthers_ProcessCalls;
-				theValues[16] = (Float64)gOthers_MusicCalls;
-				theValues[17] = (Float64)gOthers_FramesMoved;
-				theValues[18] = gOthers_PeakIn; gOthers_PeakIn = 0.0f;	//	peaks since the last status read
-				theValues[19] = gOthers_PeakRead; gOthers_PeakRead = 0.0f;
-				theValues[20] = gOthers_MaxPODelta;
-				theValues[21] = (Float64)gOthers_PODeltaCount;
+				theValues[15] = (Float64)atomic_load_explicit(&gOthers_ProcessCalls, memory_order_relaxed);
+				theValues[16] = (Float64)atomic_load_explicit(&gOthers_MusicCalls, memory_order_relaxed);
+				theValues[17] = (Float64)atomic_load_explicit(&gOthers_FramesMoved, memory_order_relaxed);
+				theValues[18] = LS_BitsToFloat(atomic_exchange_explicit(&gOthers_PeakInBits, 0, memory_order_acq_rel));
+				theValues[19] = LS_BitsToFloat(atomic_exchange_explicit(&gOthers_PeakReadBits, 0, memory_order_acq_rel));
+				theValues[20] = LS_BitsToDouble(atomic_load_explicit(&gOthers_MaxPODeltaBits, memory_order_relaxed));
+				theValues[21] = (Float64)atomic_load_explicit(&gOthers_PODeltaCount, memory_order_relaxed);
 				pthread_mutex_unlock(&gDevice_IOMutex);
 				CFStringRef theKeys[22] = { CFSTR("hostNow"), CFSTR("sampleNow"), CFSTR("rateScalar"), CFSTR("ticksPerFrame"), CFSTR("zeroStamps"), CFSTR("seed"), CFSTR("lastWrite"), CFSTR("lastRead"), CFSTR("framesWritten"), CFSTR("framesRead"), CFSTR("scalarSets"), CFSTR("holdState"), CFSTR("holds"), CFSTR("lastHoldSeconds"), CFSTR("musicPID"), CFSTR("processOutputCalls"), CFSTR("musicClientCalls"), CFSTR("othersFramesMoved"), CFSTR("othersPeakIn"), CFSTR("othersPeakRead"), CFSTR("othersMaxTimeDelta"), CFSTR("othersTimeDeltaCycles") };
 				CFNumberRef theNumbers[22];
@@ -3087,6 +3296,7 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 	FailWithAction(outNumberPropertiesChanged == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetDevicePropertyData: no place to return the number of properties that changed");
 	FailWithAction(outChangedAddresses == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetDevicePropertyData: no place to return the properties that changed");
 	FailWithAction(inObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_SetDevicePropertyData: not the device object");
+	FailWithAction(inData == NULL && inDataSize > 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetDevicePropertyData: no data");
 	
 	//	initialize the returned number of changed properties
 	*outNumberPropertiesChanged = 0;
@@ -3132,7 +3342,16 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				FailWithAction(!(theScalar > 0.99 && theScalar < 1.01), theAnswer = kAudioHardwareIllegalOperationError, Done, "LSOutput: rate scalar out of range");
 				pthread_mutex_lock(&gDevice_IOMutex);
 				gClock_RateScalar = theScalar;
-				LS_Reanchor(mach_absolute_time());
+				bool theRunning = atomic_load_explicit(&gDevice_IORunningFlag, memory_order_acquire);
+				bool theFrozen = (atomic_load_explicit(&gHold_State, memory_order_acquire) == 1);
+				if(theRunning && !theFrozen && gClock_AnchorHost != 0)
+				{
+					LS_Reanchor(mach_absolute_time());
+				}
+				else
+				{
+					gDevice_HostTicksPerFrame = gClock_NominalTicksPerFrame * gClock_RateScalar;
+				}
 				++gClock_ScalarSets;
 				LS_PublishClockSnapshot(false);
 				pthread_mutex_unlock(&gDevice_IOMutex);
@@ -3151,27 +3370,29 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				SInt32 thePID = -1;
 				CFNumberGetValue((CFNumberRef)theValue, kCFNumberSInt32Type, &thePID);
 				FailWithAction(thePID < 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "LSOutput: bad pid");
-				os_log(gLog, "LSOutput: attached renderer pid %d (was %d)", thePID, gAttached_PID);
-				pid_t theWas = gAttached_PID;
-				LS_SetAttached(thePID);
-				//	A clean detach (the renderer stops): apps still on this device (a browser that started
-				//	while it was the default) don't follow the new default by themselves; they stay here,
-				//	silent, as nobody plays it out (coffee, 2026-10-01: YouTube after quitting). Withdraw it
-				//	for a moment, as after a crash, so coreaudiod moves them to the default output (1.2.1).
+				bool theChanged = false;
+				bool theNeedBlink = false;
+				pid_t theWas = 0;
+				pthread_mutex_lock(&gClient_Mutex);
+				theWas = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
+				if(theWas != thePID)
+				{
+					atomic_store_explicit(&gAttached_PID, thePID, memory_order_release);
+					theChanged = true;
+				}
 				if(thePID == 0 && theWas != 0)
 				{
-					pthread_mutex_lock(&gClient_Mutex);
 					UInt32 theOthers = gClient_Count - LS_ClientsOf(theWas);
-					pthread_mutex_unlock(&gClient_Mutex);
-					if(theOthers > 0) LS_BlinkDevice();
+					if(theOthers > 0) theNeedBlink = true;
 				}
-				if(thePID != 0)
+				if(thePID != 0 && LS_ClientsOf(thePID) == 0)
 				{
-					pthread_mutex_lock(&gClient_Mutex);
-					UInt32 theClients = LS_ClientsOf(thePID);
-					pthread_mutex_unlock(&gClient_Mutex);
-					if(theClients == 0) LS_ScheduleDetachCheck(thePID);	//	it has 3 s to become a client
+					LS_ScheduleDetachCheckLocked(thePID);	//	it has 3 s to become a client
 				}
+				pthread_mutex_unlock(&gClient_Mutex);
+				os_log(gLog, "LSOutput: attached renderer pid %d (was %d)", thePID, theWas);
+				if(theChanged) LS_ApplyAttachChange(thePID);
+				if(theNeedBlink) LS_BlinkDevice();
 			}
 			break;
 
@@ -3183,9 +3404,9 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				SInt32 theFrames = -1;
 				CFNumberGetValue((CFNumberRef)theValue, kCFNumberSInt32Type, &theFrames);
 				FailWithAction(theFrames < 0 || theFrames > 192000, theAnswer = kAudioHardwareIllegalOperationError, Done, "LSOutput: latency out of range");
-				if((UInt32)theFrames != gLatency_Frames)
+				UInt32 theOldFrames = atomic_exchange_explicit(&gLatency_Frames, (UInt32)theFrames, memory_order_acq_rel);
+				if((UInt32)theFrames != theOldFrames)
 				{
-					gLatency_Frames = (UInt32)theFrames;
 					os_log(gLog, "LSOutput: latency %d frames", theFrames);
 					*outNumberPropertiesChanged = 2;
 					outChangedAddresses[0].mSelector = kLS_Latency;
@@ -3232,12 +3453,15 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				{
 					bool theDidUnfreeze = false;
 					Float64 theUnfrozenSample = 0.0;
+					Float64 theHostFreq = LS_HostClockFrequency();
+					pthread_mutex_lock(&gHold_Mutex);
 					pthread_mutex_lock(&gDevice_IOMutex);
 					int theCurHold = atomic_load_explicit(&gHold_State, memory_order_relaxed);
 					if(theCurHold == 1)
 					{
-						gHold_LastSeconds = ((Float64)(theNow - gHold_FreezeHost)) / (gClock_NominalTicksPerFrame * gDevice_SampleRate);
+						gHold_LastSeconds = ((Float64)(theNow - gHold_FreezeHost)) / theHostFreq;
 						LS_ContinueFrom(gHold_FrozenSample, theNow);
+						gHold_FreezeDeadlineHost = 0;
 						atomic_store_explicit(&gHold_State, 0, memory_order_release);
 						LS_PublishClockSnapshot(true);
 						theUnfrozenSample = gHold_FrozenSample;
@@ -3248,35 +3472,35 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 						atomic_store_explicit(&gHold_State, 0, memory_order_release);
 					}
 					pthread_mutex_unlock(&gDevice_IOMutex);
+					gHold_Released = true;
+					pthread_cond_broadcast(&gHold_Cond);
+					pthread_mutex_unlock(&gHold_Mutex);
 					if(theDidUnfreeze)
 					{
 						os_log(gLog, "LSOutput: freeze released at sample %.0f", theUnfrozenSample);
 					}
-					pthread_mutex_lock(&gHold_Mutex);
-					gHold_Released = true;
-					pthread_cond_broadcast(&gHold_Cond);
-					pthread_mutex_unlock(&gHold_Mutex);
 				}
 				else
 				{
 					bool theNeedFreezeLog = false;
 					bool theNeedConfigDispatch = false;
 					Float64 theFrozenSample = 0.0;
-					pthread_mutex_lock(&gDevice_IOMutex);
+					Float64 theHostFreq = LS_HostClockFrequency();
+					pthread_mutex_lock(&gHold_Mutex);
 					if(atomic_load_explicit(&gHold_State, memory_order_relaxed) != 0)
 					{
-						pthread_mutex_unlock(&gDevice_IOMutex);
+						pthread_mutex_unlock(&gHold_Mutex);
 						theAnswer = kAudioHardwareIllegalOperationError;
 						goto Done;
 					}
-					pthread_mutex_lock(&gHold_Mutex);
 					gHold_Released = false;
-					pthread_mutex_unlock(&gHold_Mutex);
+					pthread_mutex_lock(&gDevice_IOMutex);
 					++gHold_Count;
 					if(theMode == 1)
 					{
 						gHold_FrozenSample = LS_SampleAt(theNow);
 						gHold_FreezeHost = theNow;
+						gHold_FreezeDeadlineHost = theNow + (UInt64)llround((Float64)kHold_TimeoutSec * theHostFreq);
 						atomic_store_explicit(&gHold_State, 1, memory_order_release);
 						LS_PublishClockSnapshot(false);
 						theFrozenSample = gHold_FrozenSample;
@@ -3292,6 +3516,7 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 						atomic_store_explicit(&gHold_State, 3, memory_order_release);
 					}
 					pthread_mutex_unlock(&gDevice_IOMutex);
+					pthread_mutex_unlock(&gHold_Mutex);
 					if(theNeedFreezeLog)
 					{
 						os_log(gLog, "LSOutput: freeze at sample %.0f", theFrozenSample);
@@ -3602,6 +3827,7 @@ static OSStatus	NullAudio_GetStreamPropertyData(AudioServerPlugInDriverRef inDri
 			((AudioStreamBasicDescription*)outData)->mBytesPerFrame = 4 * LS_StreamChannels(inObjectID);
 			((AudioStreamBasicDescription*)outData)->mChannelsPerFrame = LS_StreamChannels(inObjectID);
 			((AudioStreamBasicDescription*)outData)->mBitsPerChannel = 32;
+			((AudioStreamBasicDescription*)outData)->mReserved = 0;
 			pthread_mutex_unlock(&gPlugIn_StateMutex);
 			*outDataSize = sizeof(AudioStreamBasicDescription);
 			break;
@@ -3667,6 +3893,7 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 	FailWithAction(outNumberPropertiesChanged == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetStreamPropertyData: no place to return the number of properties that changed");
 	FailWithAction(outChangedAddresses == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetStreamPropertyData: no place to return the properties that changed");
 	FailWithAction((inObjectID != kObjectID_Stream_Input) && (inObjectID != kObjectID_Stream_Output), theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_SetStreamPropertyData: not a stream object");
+	FailWithAction(inData == NULL && inDataSize > 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetStreamPropertyData: no data");
 	
 	//	initialize the returned number of changed properties
 	*outNumberPropertiesChanged = 0;
@@ -4461,6 +4688,7 @@ static OSStatus	NullAudio_SetControlPropertyData(AudioServerPlugInDriverRef inDr
 	FailWithAction(inAddress == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: no address");
 	FailWithAction(outNumberPropertiesChanged == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: no place to return the number of properties that changed");
 	FailWithAction(outChangedAddresses == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: no place to return the properties that changed");
+	FailWithAction(inData == NULL && inDataSize > 0, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: no data");
 	
 	//	initialize the returned number of changed properties
 	*outNumberPropertiesChanged = 0;
@@ -4714,17 +4942,27 @@ static OSStatus	NullAudio_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
 	{
 		//	We need to start the hardware, which in this case is just anchoring the time line.
 		gDevice_IOIsRunning = 1;
+		atomic_store_explicit(&gDevice_IORunningFlag, true, memory_order_release);
+		pthread_mutex_lock(&gHold_Mutex);
+		if(atomic_load_explicit(&gHold_State, memory_order_relaxed) == 1)
+		{
+			atomic_store_explicit(&gHold_State, 0, memory_order_release);
+			gHold_FreezeDeadlineHost = 0;
+			gHold_Released = true;
+			pthread_cond_broadcast(&gHold_Cond);
+		}
 		pthread_mutex_lock(&gDevice_IOMutex);
 		gDevice_NumberTimeStamps = 0;
 		gDevice_AnchorSampleTime = 0;
 		gDevice_AnchorHostTime = mach_absolute_time();
 		gClock_AnchorSample = 0.0;
-		gClock_AnchorHost = (Float64)gDevice_AnchorHostTime;
+		gClock_AnchorHost = gDevice_AnchorHostTime;
 		gDevice_HostTicksPerFrame = gClock_NominalTicksPerFrame * gClock_RateScalar;
 		LS_PublishClockSnapshot(true);
 		pthread_mutex_unlock(&gDevice_IOMutex);
-		gLoop_LastWriteSample = -1.0;
-		gLoop_LastReadSample = -1.0;
+		pthread_mutex_unlock(&gHold_Mutex);
+		atomic_store_explicit(&gLoop_LastWriteSample, -1, memory_order_relaxed);
+		atomic_store_explicit(&gLoop_LastReadSample, -1, memory_order_relaxed);
 		memset(gLoop_Buffer, 0, sizeof(gLoop_Buffer));
 		atomic_fetch_add_explicit(&gOthers_Gen, 1, memory_order_acq_rel);
 		os_log(gLog, "LSOutput: IO start, %.0f Hz, scalar %.9f", gDevice_SampleRate, gClock_RateScalar);
@@ -4769,7 +5007,10 @@ static OSStatus	NullAudio_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjec
 	{
 		//	We need to stop the hardware, which in this case means that there's nothing to do.
 		gDevice_IOIsRunning = 0;
-		os_log(gLog, "LSOutput: IO stop, written %llu read %llu frames", gLoop_FramesWritten, gLoop_FramesRead);
+		atomic_store_explicit(&gDevice_IORunningFlag, false, memory_order_release);
+		os_log(gLog, "LSOutput: IO stop, written %llu read %llu frames",
+			(unsigned long long)atomic_load_explicit(&gLoop_FramesWritten, memory_order_relaxed),
+			(unsigned long long)atomic_load_explicit(&gLoop_FramesRead, memory_order_relaxed));
 	}
 	else
 	{
@@ -4800,58 +5041,97 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 	//	declare the local variables
 	OSStatus theAnswer = 0;
 	UInt64 theCurrentHostTime;
-	Float64 theHostTickOffset;
 	UInt64 theNextHostTime;
 	
 	//	check the arguments
 	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_GetZeroTimeStamp: bad driver reference");
 	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_GetZeroTimeStamp: bad device ID");
+	FailWithAction(outSampleTime == NULL || outHostTime == NULL || outSeed == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_GetZeroTimeStamp: null output pointer");
 
-	//	Lock-free RT clock read + zero-stamp advance (never acquires gDevice_IOMutex).
+	//	Lock-free RT clock read + immutable cached zero-stamp + multi-period stall jump (#82, #88, #91).
 	LSClockSnapshot theSnap = LS_ReadClockSnapshot();
 	theCurrentHostTime = mach_absolute_time();
-	uint64_t theEpoch24 = theSnap.resetEpoch & 0xFFFFFFULL;
-	uint64_t theCurState = atomic_load_explicit(&gClock_TimeStampState, memory_order_acquire);
-	UInt64 theNTS = 0;
+	bool theFrozen = (theSnap.frozen && (theSnap.freezeDeadlineHost == 0 || theCurrentHostTime < theSnap.freezeDeadlineHost));
+
 	for(;;)
 	{
-		uint64_t theStateEpoch = theCurState >> 40;
-		uint64_t theStateNTS = theCurState & 0xFFFFFFFFFFULL;
-		int32_t theEpochDiff = ((int32_t)((theEpoch24 - theStateEpoch) << 8)) >> 8;
-		if(theEpochDiff < 0)
+		uint64_t thePub = 0;
+		LSZTSCache theCache = LS_ReadZTSCache(&thePub);
+		bool theSameEpoch = (thePub != 0 && theCache.epoch == theSnap.resetEpoch);
+		if(theSameEpoch)
 		{
-			theSnap = LS_ReadClockSnapshot();
-			theEpoch24 = theSnap.resetEpoch & 0xFFFFFFULL;
-			continue;
-		}
-		UInt64 theBaseNTS = (theEpochDiff > 0) ? (UInt64)(theSnap.resetNumberTimeStamps & 0xFFFFFFFFFFULL) : (UInt64)theStateNTS;
-		UInt64 theNewNTS = theBaseNTS;
-		if(!theSnap.frozen && theSnap.ticksPerFrame > 0.0)
-		{
-			theHostTickOffset = (((Float64)((theBaseNTS + 1) * kDevice_RingBufferSize)) - theSnap.anchorSample) * theSnap.ticksPerFrame;
-			theNextHostTime = (UInt64)(theSnap.anchorHost + theHostTickOffset);
-			if(theNextHostTime <= theCurrentHostTime)
+			if(theFrozen || theSnap.ticksPerFrame <= 0.0)
 			{
-				theNewNTS = (theBaseNTS + 1) & 0xFFFFFFFFFFULL;
+				*outSampleTime = (Float64)(theCache.nts * kDevice_RingBufferSize);
+				*outHostTime = theCache.hostTime;
+				*outSeed = theCache.seed;
+				goto Done;
+			}
+			theNextHostTime = LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)((theCache.nts + 1) * kDevice_RingBufferSize));
+			if(theCurrentHostTime < theNextHostTime)
+			{
+				//	Return the immutable cached (S, H, seed) for this period even if kLS_RateScalar changed mid-period.
+				*outSampleTime = (Float64)(theCache.nts * kDevice_RingBufferSize);
+				*outHostTime = theCache.hostTime;
+				*outSeed = theCache.seed;
+				goto Done;
 			}
 		}
-		uint64_t theNewState = (theEpoch24 << 40) | (uint64_t)theNewNTS;
-		if(theNewState == theCurState)
-		{
-			theNTS = theNewNTS;
-			break;
-		}
-		if(atomic_compare_exchange_weak_explicit(&gClock_TimeStampState, &theCurState, theNewState, memory_order_acq_rel, memory_order_acquire))
-		{
-			theNTS = theNewNTS;
-			break;
-		}
-	}
 
-	//	set the return values
-	*outSampleTime = (Float64)(theNTS * kDevice_RingBufferSize);
-	*outHostTime = (UInt64)(theSnap.anchorHost + ((((Float64)(theNTS * kDevice_RingBufferSize)) - theSnap.anchorSample) * theSnap.ticksPerFrame));
-	*outSeed = theSnap.seed;
+		LSZTSCache theNext;
+		theNext.epoch = theSnap.resetEpoch;
+		if(!theSameEpoch)
+		{
+			UInt64 theBaseNTS = theSnap.resetNumberTimeStamps;
+			if(!theFrozen && theSnap.ticksPerFrame > 0.0 && theSnap.anchorHost != 0)
+			{
+				theNextHostTime = LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)((theBaseNTS + 1) * kDevice_RingBufferSize));
+				if(theCurrentHostTime >= theNextHostTime)
+				{
+					Float64 theSampleNow = theSnap.anchorSample + ((Float64)(int64_t)(theCurrentHostTime - theSnap.anchorHost)) / theSnap.ticksPerFrame;
+					if(theSampleNow >= 0.0)
+					{
+						UInt64 theTarget = (UInt64)(theSampleNow / (Float64)kDevice_RingBufferSize);
+						if(theTarget > theBaseNTS) theBaseNTS = theTarget;
+					}
+				}
+			}
+			theNext.nts = theBaseNTS;
+			theNext.hostTime = (theSnap.ticksPerFrame > 0.0 && theSnap.anchorHost != 0)
+				? LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)(theNext.nts * kDevice_RingBufferSize))
+				: theCurrentHostTime;
+			theNext.seed = theSnap.seed + atomic_load_explicit(&gClock_JumpSeedOffset, memory_order_relaxed);
+		}
+		else
+		{
+			Float64 theSampleNow = theSnap.anchorSample + ((Float64)(int64_t)(theCurrentHostTime - theSnap.anchorHost)) / theSnap.ticksPerFrame;
+			UInt64 theTarget = (theSampleNow >= 0.0) ? (UInt64)(theSampleNow / (Float64)kDevice_RingBufferSize) : (theCache.nts + 1);
+			if(theTarget <= theCache.nts + 1)
+			{
+				theNext.nts = theCache.nts + 1;
+				theNext.seed = theCache.seed;
+			}
+			else
+			{
+				//	Multi-period stall jump: advance directly to current period and bump seed.
+				theNext.nts = theTarget;
+				theNext.seed = theSnap.seed + atomic_fetch_add_explicit(&gClock_JumpSeedOffset, 1, memory_order_acq_rel) + 1;
+			}
+			theNext.hostTime = LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)(theNext.nts * kDevice_RingBufferSize));
+		}
+
+		uint64_t theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
+		gRT_ZTSRing[theSlot] = theNext;
+		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
+		if(atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire))
+		{
+			*outSampleTime = (Float64)(theNext.nts * kDevice_RingBufferSize);
+			*outHostTime = theNext.hostTime;
+			*outSeed = theNext.seed;
+			goto Done;
+		}
+		//	Lost CAS to a concurrent caller: loop and read the winner's published timestamp.
+	}
 	
 Done:
 	return theAnswer;
@@ -4941,102 +5221,137 @@ static OSStatus	NullAudio_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
 	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: bad driver reference");
 	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: bad device ID");
 	FailWithAction((inStreamObjectID != kObjectID_Stream_Input) && (inStreamObjectID != kObjectID_Stream_Output), theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: bad stream ID");
+	FailWithAction(inIOCycleInfo == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_DoIOOperation: null cycle info");
+	if(inIOBufferFrameSize == 0) goto Done;
+	FailWithAction(ioMainBuffer == NULL, theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_DoIOOperation: null ioMainBuffer");
 
 	//	Loopback, indexed by sample time. All operations run on this device's IO thread.
 	//	The output is 2 channel 32 bit float; the loopback input is 4 channel (1-2 gLoop, 3-4 gOthers).
 	if(inOperationID == kAudioServerPlugInIOOperationProcessOutput)
 	{
+		FailWithAction(inStreamObjectID != kObjectID_Stream_Output, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: ProcessOutput on input stream");
 		//	One client's own output, before the HAL mixes it. With Music only on, anything that isn't
 		//	Music's is summed into gOthers and zeroed here, so the mix is Music + zeros (exact).
 		pid_t theMusic = atomic_load_explicit(&gMusic_PID, memory_order_acquire);
-		if(theMusic == 0 || inIOCycleInfo->mOutputTime.mSampleTime < 0.0) goto Done;
+		Float64 theSampleTime = inIOCycleInfo->mOutputTime.mSampleTime;
+		if(theMusic == 0 || !isfinite(theSampleTime) || theSampleTime < 0.0 || theSampleTime >= 9.0e15) goto Done;
 		pid_t thePID = LS_PIDOfClient_RT(inClientID);
-		++gOthers_ProcessCalls;
-		if(thePID == theMusic) { ++gOthers_MusicCalls; goto Done; }
+		atomic_fetch_add_explicit(&gOthers_ProcessCalls, 1, memory_order_relaxed);
+		if(thePID == theMusic)
+		{
+			atomic_fetch_add_explicit(&gOthers_MusicCalls, 1, memory_order_relaxed);
+			goto Done;
+		}
 		uint64_t theGen = atomic_load_explicit(&gOthers_Gen, memory_order_acquire);
 		if(theGen != gOthers_RTGen)
 		{
 			gOthers_RTGen = theGen;
-			gOthers_WrittenThrough = -1.0;
-			gOthers_LastPOSample = -1.0;
+			gOthers_LastPOSample = -1;
 		}
-		Float64 theSampleTime = inIOCycleInfo->mOutputTime.mSampleTime;
-		Float32* theSrc = (Float32*)ioMainBuffer;
-		UInt64 theStart = (UInt64)theSampleTime % kLoop_Frames;
-		//	Frames past everything written so far (or from an invalidated generation) hold an earlier lap:
-		//	replace them; the rest was written this lap by another client: add. Doesn't assume the clients
-		//	of a cycle share one sample time (1.1.4 replaced on the "first client of a cycle" and lost other
-		//	apps' audio on the pastor Mac).
-		if(gOthers_WrittenThrough - theSampleTime > kLoop_Frames / 2) gOthers_WrittenThrough = -1.0;	//	the time line went back
-		for(UInt32 i = 0; i < inIOBufferFrameSize; ++i)
+		uint64_t theBaseSample = (uint64_t)llround(theSampleTime);
+		UInt32 theCount = inIOBufferFrameSize;
+		UInt32 theSkip = 0;
+		if(theCount > kLoop_Frames)
 		{
-			UInt64 theSlot = (theStart + i) % kLoop_Frames;
+			theSkip = theCount - kLoop_Frames;
+			theBaseSample += theSkip;
+			theCount = kLoop_Frames;
+		}
+		Float32* theSrc = ((Float32*)ioMainBuffer) + (size_t)theSkip * 2;
+		Float32 theLocalPeak = 0.0f;
+		//	Per-frame exact sample stamp: sum iff another client wrote this exact absolute sample in
+		//	this generation; otherwise replace stale/earlier-lap audio (#89).
+		for(UInt32 i = 0; i < theCount; ++i)
+		{
+			uint64_t theAbsSample = theBaseSample + i;
+			UInt64 theSlot = theAbsSample % kLoop_Frames;
 			UInt64 k = theSlot * 2;
 			Float32 l = theSrc[i * 2], r = theSrc[i * 2 + 1];
-			Float32 al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
-			if(al > gOthers_PeakIn) gOthers_PeakIn = al;
-			if(ar > gOthers_PeakIn) gOthers_PeakIn = ar;
-			if(gOthers_SlotGen[theSlot] != theGen || theSampleTime + i >= gOthers_WrittenThrough)
-			{
-				gOthers_Buffer[k] = l;
-				gOthers_Buffer[k + 1] = r;
-				gOthers_SlotGen[theSlot] = theGen;
-			}
-			else
+			Float32 al = fabsf(l), ar = fabsf(r);
+			if(al > theLocalPeak) theLocalPeak = al;
+			if(ar > theLocalPeak) theLocalPeak = ar;
+			if(gOthers_SlotGen[theSlot] == theGen && gOthers_FrameStamp[theSlot] == theAbsSample)
 			{
 				gOthers_Buffer[k] += l;
 				gOthers_Buffer[k + 1] += r;
 			}
+			else
+			{
+				gOthers_Buffer[k] = l;
+				gOthers_Buffer[k + 1] = r;
+				gOthers_SlotGen[theSlot] = theGen;
+				gOthers_FrameStamp[theSlot] = theAbsSample;
+			}
 		}
-		if(theSampleTime + inIOBufferFrameSize > gOthers_WrittenThrough) gOthers_WrittenThrough = theSampleTime + inIOBufferFrameSize;
-		gOthers_LastPOSample = theSampleTime;
-		memset(ioMainBuffer, 0, inIOBufferFrameSize * kLS_OutputChannels * sizeof(Float32));
-		gOthers_FramesMoved += inIOBufferFrameSize;
+		if(theLocalPeak > 0.0f) LS_AtomicMaxFloat(&gOthers_PeakInBits, theLocalPeak);
+		gOthers_LastPOSample = (int64_t)llround(theSampleTime);
+		memset(ioMainBuffer, 0, (size_t)inIOBufferFrameSize * kLS_OutputChannels * sizeof(Float32));
+		atomic_fetch_add_explicit(&gOthers_FramesMoved, inIOBufferFrameSize, memory_order_relaxed);
 	}
-	else if(inOperationID == kAudioServerPlugInIOOperationWriteMix && inIOCycleInfo->mOutputTime.mSampleTime >= 0.0)
+	else if(inOperationID == kAudioServerPlugInIOOperationWriteMix)
 	{
+		FailWithAction(inStreamObjectID != kObjectID_Stream_Output, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: WriteMix on input stream");
 		Float64 theSampleTime = inIOCycleInfo->mOutputTime.mSampleTime;
-		UInt64 theStart = (UInt64)theSampleTime % kLoop_Frames;
+		if(!isfinite(theSampleTime) || theSampleTime < 0.0 || theSampleTime >= 9.0e15) goto Done;
+		uint64_t theBaseSample = (uint64_t)llround(theSampleTime);
+		UInt32 theCount = inIOBufferFrameSize;
+		UInt32 theSkip = 0;
+		if(theCount > kLoop_Frames)
+		{
+			theSkip = theCount - kLoop_Frames;
+			theBaseSample += theSkip;
+			theCount = kLoop_Frames;
+		}
+		const Float32* theSrc = ((const Float32*)ioMainBuffer) + (size_t)theSkip * 2;
+		UInt64 theStart = theBaseSample % kLoop_Frames;
 		UInt32 theFirst = (UInt32)(kLoop_Frames - theStart);
-		if(theFirst > inIOBufferFrameSize) theFirst = inIOBufferFrameSize;
-		memcpy(&gLoop_Buffer[theStart * 2], ioMainBuffer, theFirst * 8);
-		if(theFirst < inIOBufferFrameSize)
+		if(theFirst > theCount) theFirst = theCount;
+		memcpy(&gLoop_Buffer[theStart * 2], theSrc, (size_t)theFirst * 8);
+		if(theFirst < theCount)
 		{
-			memcpy(gLoop_Buffer, ((Float32*)ioMainBuffer) + theFirst * 2, (inIOBufferFrameSize - theFirst) * 8);
+			memcpy(gLoop_Buffer, theSrc + (size_t)theFirst * 2, (size_t)(theCount - theFirst) * 8);
 		}
-		gLoop_LastWriteSample = theSampleTime;
-		gLoop_FramesWritten += inIOBufferFrameSize;
-		if(atomic_load_explicit(&gMusic_PID, memory_order_acquire) != 0 && gOthers_LastPOSample >= 0.0)
+		int64_t theRounded = (int64_t)llround(theSampleTime);
+		atomic_store_explicit(&gLoop_LastWriteSample, theRounded, memory_order_relaxed);
+		atomic_fetch_add_explicit(&gLoop_FramesWritten, inIOBufferFrameSize, memory_order_relaxed);
+		if(atomic_load_explicit(&gMusic_PID, memory_order_acquire) != 0 && gOthers_LastPOSample >= 0)
 		{
-			Float64 theDelta = gOthers_LastPOSample - theSampleTime; if(theDelta < 0) theDelta = -theDelta;
-			if(theDelta > 0) { ++gOthers_PODeltaCount; if(theDelta > gOthers_MaxPODelta) gOthers_MaxPODelta = theDelta; }
-			gOthers_LastPOSample = -1.0;
+			Float64 theDelta = fabs((Float64)(gOthers_LastPOSample - theRounded));
+			if(theDelta > 0.0)
+			{
+				atomic_fetch_add_explicit(&gOthers_PODeltaCount, 1, memory_order_relaxed);
+				LS_AtomicMaxDouble(&gOthers_MaxPODeltaBits, theDelta);
+			}
+			gOthers_LastPOSample = -1;
 		}
-	}
-	else if(inOperationID == kAudioServerPlugInIOOperationReadInput && inIOCycleInfo->mInputTime.mSampleTime < 0.0)
-	{
-		memset(ioMainBuffer, 0, inIOBufferFrameSize * kLS_InputChannels * sizeof(Float32));
 	}
 	else if(inOperationID == kAudioServerPlugInIOOperationReadInput)
 	{
+		FailWithAction(inStreamObjectID != kObjectID_Stream_Input, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_DoIOOperation: ReadInput on output stream");
+		Float64 theSampleTime = inIOCycleInfo->mInputTime.mSampleTime;
+		if(!isfinite(theSampleTime) || theSampleTime < 0.0 || theSampleTime >= 9.0e15)
+		{
+			memset(ioMainBuffer, 0, (size_t)inIOBufferFrameSize * kLS_InputChannels * sizeof(Float32));
+			goto Done;
+		}
 		//	interleave: frame i = gLoop L, R, gOthers L, R; both rings are cleared as they are read
 		uint64_t theGen = atomic_load_explicit(&gOthers_Gen, memory_order_acquire);
 		if(theGen != gOthers_RTGen)
 		{
 			gOthers_RTGen = theGen;
-			gOthers_WrittenThrough = -1.0;
-			gOthers_LastPOSample = -1.0;
+			gOthers_LastPOSample = -1;
 		}
-		Float64 theSampleTime = inIOCycleInfo->mInputTime.mSampleTime;
-		UInt64 theStart = (UInt64)theSampleTime % kLoop_Frames;
+		uint64_t theBaseSample = (uint64_t)llround(theSampleTime);
 		Float32* theDst = (Float32*)ioMainBuffer;
+		Float32 theLocalPeak = 0.0f;
 		for(UInt32 i = 0; i < inIOBufferFrameSize; ++i)
 		{
-			UInt64 theSlot = (theStart + i) % kLoop_Frames;
+			uint64_t theAbsSample = theBaseSample + i;
+			UInt64 theSlot = theAbsSample % kLoop_Frames;
 			UInt64 k = theSlot * 2;
 			theDst[i * 4] = gLoop_Buffer[k]; theDst[i * 4 + 1] = gLoop_Buffer[k + 1];
 			Float32 ol = 0.0f, or_ = 0.0f;
-			if(gOthers_SlotGen[theSlot] == theGen)
+			if(gOthers_SlotGen[theSlot] == theGen && gOthers_FrameStamp[theSlot] == theAbsSample)
 			{
 				ol = gOthers_Buffer[k];
 				or_ = gOthers_Buffer[k + 1];
@@ -5045,12 +5360,13 @@ static OSStatus	NullAudio_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
 				gOthers_SlotGen[theSlot] = 0;
 			}
 			theDst[i * 4 + 2] = ol; theDst[i * 4 + 3] = or_;
-			Float32 al = ol < 0 ? -ol : ol;
-			if(al > gOthers_PeakRead) gOthers_PeakRead = al;
+			Float32 al = fabsf(ol);
+			if(al > theLocalPeak) theLocalPeak = al;
 			gLoop_Buffer[k] = 0; gLoop_Buffer[k + 1] = 0;
 		}
-		gLoop_LastReadSample = theSampleTime;
-		gLoop_FramesRead += inIOBufferFrameSize;
+		if(theLocalPeak > 0.0f) LS_AtomicMaxFloat(&gOthers_PeakReadBits, theLocalPeak);
+		atomic_store_explicit(&gLoop_LastReadSample, (int64_t)theBaseSample, memory_order_relaxed);
+		atomic_fetch_add_explicit(&gLoop_FramesRead, inIOBufferFrameSize, memory_order_relaxed);
 	}
 
 Done:

@@ -99,8 +99,24 @@ final class VirtualOutputPlugin: ObservableObject {
         lastError = nil
         DispatchQueue.global(qos: .userInitiated).async {
             let source = "do shell script \"\(Self.escape(shell))\" with administrator privileges with prompt \"\(Self.escape(prompt))\""
-            var err: NSDictionary?
-            let ok = NSAppleScript(source: source)?.executeAndReturnError(&err) != nil
+            let ok: Bool
+            let message: String?
+            let cancelled: Bool
+            switch OsascriptRunner.run(source, timeout: 120) {
+            case .output:
+                ok = true
+                message = nil
+                cancelled = false
+            case .failed(let err):
+                ok = false
+                message = err
+                // -128: the user cancelled the password prompt
+                cancelled = err.contains("(-128)")
+            case .timedOut:
+                ok = false
+                message = "Administrator prompt timed out."
+                cancelled = false
+            }
             if ok {
                 // coreaudiod restarts under launchd; wait until it lists devices again
                 let end = Date().addingTimeInterval(10)
@@ -108,11 +124,9 @@ final class VirtualOutputPlugin: ObservableObject {
                 while Date() < end, !Self.halResponds() { Thread.sleep(forTimeInterval: 0.2) }
                 Thread.sleep(forTimeInterval: 0.5)
             }
-            let message = err.map { ($0[NSAppleScript.errorMessage] as? String) ?? "\($0)" }
             DispatchQueue.main.async {
                 self.busy = false
-                // -128: the user cancelled the password prompt
-                if !ok, (err?[NSAppleScript.errorNumber] as? Int) != -128 { self.lastError = message }
+                if !ok, !cancelled { self.lastError = message }
                 self.refresh()
                 print("[VirtualOutputPlugin] \(ok ? "done" : "failed: \(message ?? "?")")")
                 done(ok)

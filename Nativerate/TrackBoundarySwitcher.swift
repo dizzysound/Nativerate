@@ -238,15 +238,21 @@ enum DeviceFormat {
     }
 
     static func physicalFormat(_ device: AudioObjectID) -> AudioStreamBasicDescription? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
-        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let stream = streams.first else { return nil }
+        let stream: AudioStreamID
+        if let preferred = CA.selectPreferredOutputStream(device)?.stream {
+            stream = preferred
+        } else {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
+            var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
+            guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let first = streams.first else { return nil }
+            stream = first
+        }
 
-        address = AudioObjectPropertyAddress(mSelector: kAudioStreamPropertyPhysicalFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioStreamPropertyPhysicalFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var format = AudioStreamBasicDescription()
-        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(stream, &address, 0, nil, &size, &format) == noErr else { return nil }
         return format
     }
@@ -256,7 +262,11 @@ enum DeviceFormat {
         guard nominalSampleRate(device) == format.mSampleRate,
               let physical = physicalFormat(device),
               physical.mSampleRate == format.mSampleRate else { return false }
-        return !checkBitDepth || physical.mBitsPerChannel == format.mBitsPerChannel
+        if !checkBitDepth { return true }
+        if format.mFormatID != 0 && format.mBytesPerFrame != 0 {
+            return DACFormatPolicy.same(physical, format)
+        }
+        return physical.mBitsPerChannel == format.mBitsPerChannel
     }
 
     static func isRunning(_ device: AudioObjectID) -> Bool {
@@ -437,10 +447,10 @@ enum MusicPlayer {
         UInt64(hex, radix: 16).map { Int64(bitPattern: $0) }
     }
 
-    /// Not thread-safe: use each instance from one queue.
+    /// Runs bounded out-of-process `osascript` commands safely from any background queue.
     final class CompiledScripts {
-        private let pauseScript = compile("tell application \"Music\" to pause")
-        private let localSampleRateScript = compile("""
+        private static let pauseSource = "tell application \"Music\" to pause"
+        private static let localSampleRateSource = """
         tell application "Music"
             if player state is stopped then return ""
             set t to current track
@@ -451,36 +461,33 @@ enum MusicPlayer {
             if location of t is missing value then return ""
             return (sample rate of t) as string
         end tell
-        """)
+        """
 
-        private static func compile(_ source: String) -> NSAppleScript? {
-            let script = NSAppleScript(source: source)
-            var error: NSDictionary?
-            script?.compileAndReturnError(&error)
-            if let error { print("[APPLESCRIPT] compile - \(error)") }
-            return script
-        }
-
-        private func run(_ script: NSAppleScript?) -> String? {
-            var error: NSDictionary?
-            let output = script?.executeAndReturnError(&error).stringValue
-            if let error {
-                print("[APPLESCRIPT] - \(error)")
+        private func run(_ source: String, timeout: TimeInterval = 5) -> String? {
+            guard LocalTrack.isMusicRunning else { return nil }
+            switch OsascriptRunner.run(source, timeout: timeout) {
+            case .output(let text):
+                return text
+            case .failed(let message):
+                print("[APPLESCRIPT] - \(message)")
+                return nil
+            case .timedOut:
+                print("[APPLESCRIPT] - timed out")
                 return nil
             }
-            return output ?? ""
         }
 
         func pause() -> Bool {
-            run(pauseScript) != nil
+            run(Self.pauseSource) != nil
         }
 
         func lookupLocalTrack(attempts: Int) -> LocalTrack.Lookup {
             guard LocalTrack.isMusicRunning else { return .notLocal }
-            var output = run(localSampleRateScript)
+            var output = run(Self.localSampleRateSource)
             for _ in 1..<max(attempts, 1) where output == nil {
+                guard LocalTrack.isMusicRunning else { return .notLocal }
                 Thread.sleep(forTimeInterval: 0.1)
-                output = run(localSampleRateScript)
+                output = run(Self.localSampleRateSource)
             }
             guard let output else { return .unknown }
             guard let sampleRate = Double(output), sampleRate > 0 else { return .notLocal }
@@ -489,6 +496,7 @@ enum MusicPlayer {
     }
 
     static func isPaused(on persistentID: String) -> Bool {
+        guard LocalTrack.isMusicRunning else { return false }
         let script = """
         tell application "Music"
             return (player state as string) & " " & persistent ID of current track
@@ -503,6 +511,7 @@ enum MusicPlayer {
     }
 
     static func restart() {
+        guard LocalTrack.isMusicRunning else { return }
         _ = LocalTrack.runScript("""
         tell application "Music"
             set player position to 0

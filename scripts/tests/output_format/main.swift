@@ -369,5 +369,83 @@ do {
     check("#85 misrouted channels leave stream 1 zeroed", s1.allSatisfy { $0 == 0 }, true)
 }
 
+// MARK: - #86 DACFormatPolicy rate selection, asymmetric/ranged/non-mixable DACs, and full ASBD comparison
+
+do {
+    // 1. Asymmetric DAC: 16-bit at 44.1/48k, 24/32-bit ONLY at 96/192k -> 96k/16-bit track must pick 96k/24-bit, NOT nil
+    let f44_16 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 4, channels: 2, bitsPerChannel: 16)
+    let f48_16 = makeASBD(rate: 48000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 4, channels: 2, bitsPerChannel: 16)
+    let f96_24 = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
+    let f96_32 = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let asym = [f44_16, f48_16, f96_24, f96_32].map { makeRanged($0) }
+    let picked = DACFormatPolicy.suitableFormat(targetRate: 96000, sourceBitDepth: 16, available: asym, nominalRates: [44100, 48000, 96000], allowNonMixable: false, preferMultiples: true)
+    check("#86 asymmetric DAC: picks 96kHz (not nil)", picked?.mSampleRate, 96000)
+    check("#86 asymmetric DAC: picks smallest bits >= 16 at 96kHz (24-bit)", picked?.mBitsPerChannel, 24)
+
+    // 2. Continuous/ranged format (mSampleRate == 0, range 44.1k..192k)
+    let rangedFmt = makeASBD(rate: 0, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let ranged = [makeRanged(rangedFmt, min: 44100, max: 192000)]
+    let pickedRanged = DACFormatPolicy.suitableFormat(targetRate: 88200, sourceBitDepth: 24, available: ranged, nominalRates: [], allowNonMixable: false, preferMultiples: true)
+    check("#86 ranged DAC (mSampleRate==0): substitutes target rate 88200", pickedRanged?.mSampleRate, 88200)
+
+    // 3. Non-mixable-only high rate (192 kHz only non-mixable): Exclusive Mode includes it, standard mode skips it
+    let f44Mix = makeASBD(rate: 44100, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let f192NM = makeASBD(rate: 192000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonMixable, bytesPerFrame: 8, channels: 2, bitsPerChannel: 24)
+    let nmAvail = [makeRanged(f44Mix), makeRanged(f192NM)]
+    let lsRates: Set<Float64> = [44100, 48000, 88200, 96000, 176400, 192000]
+    check("#86 Exclusive Mode neededRate sees non-mixable-only 192kHz",
+          DACFormatPolicy.selectRate(target: 192000, available: nmAvail, nominalRates: [44100, 192000], allowedRates: lsRates, allowNonMixable: true, requireSupportedOutput: true, preferMultiples: true),
+          192000)
+    check("#86 standard mode skips non-mixable-only 192kHz",
+          DACFormatPolicy.selectRate(target: 192000, available: nmAvail, nominalRates: [44100, 192000], allowNonMixable: false, preferMultiples: true),
+          44100)
+
+    // 4. 20-bit ALAC must NOT truncate to 16-bit when 24-bit is listed after 16-bit; non-PCM ignored
+    let f44_24 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
+    let fAC3 = makeASBD(rate: 44100, formatID: kAudioFormatAC3, flags: 0, bytesPerFrame: 4, channels: 2, bitsPerChannel: 20)
+    let bitPool = [fAC3, f44_16, f44_24].map { makeRanged($0) }
+    let picked20 = DACFormatPolicy.suitableFormat(targetRate: 44100, sourceBitDepth: 20, available: bitPool, nominalRates: [44100], allowNonMixable: false, preferMultiples: false)
+    check("#86 20-bit ALAC picks 24-bit (not 16-bit)", picked20?.mBitsPerChannel, 24)
+    check("#86 ignores non-PCM (AC3)", picked20?.mFormatID, kAudioFormatLinearPCM)
+
+    // 5. Multiples preference edge cases: 22.05k/11.025k family & exact integer upsampling (44.1 -> 88.2)
+    func ratesAvail(_ rates: [Float64]) -> [AudioStreamRangedDescription] {
+        rates.map { makeRanged(makeASBD(rate: $0, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)) }
+    }
+    check("#86 multiples: 22.05kHz upsamples to 44.1kHz (not 48kHz)",
+          DACFormatPolicy.selectRate(target: 22050, available: ratesAvail([44100, 48000, 88200, 96000]), nominalRates: [44100, 48000, 88200, 96000], allowNonMixable: false, preferMultiples: true),
+          44100)
+    check("#86 multiples: 11.025kHz upsamples to 44.1kHz (not 48kHz)",
+          DACFormatPolicy.selectRate(target: 11025, available: ratesAvail([44100, 48000]), nominalRates: [44100, 48000], allowNonMixable: false, preferMultiples: true),
+          44100)
+    check("#86 multiples: 44.1kHz on [48k, 88.2k, 96k] upsamples to 88.2kHz (not 48kHz)",
+          DACFormatPolicy.selectRate(target: 44100, available: ratesAvail([48000, 88200, 96000]), nominalRates: [48000, 88200, 96000], allowNonMixable: false, preferMultiples: true),
+          88200)
+    check("#86 multiples: 192kHz on [44.1k, 48k, 88.2k, 96k] downsamples to 96kHz",
+          DACFormatPolicy.selectRate(target: 192000, available: ratesAvail([44100, 48000, 88200, 96000]), nominalRates: [44100, 48000, 88200, 96000], allowNonMixable: false, preferMultiples: true),
+          96000)
+
+    // 6. Full ASBD comparison distinguishes mixable vs non-mixable, float vs int, formatID, channels
+    let fInt24Mix = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
+    let fInt24NM = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonMixable, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
+    let fFloat32_2ch = makeASBD(rate: 96000, flags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    let fInt32_2ch = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 8, channels: 2, bitsPerChannel: 32)
+    check("#86 DACFormatPolicy.same distinguishes mixable vs non-mixable", DACFormatPolicy.same(fInt24Mix, fInt24NM), false)
+    check("#86 DACFormatPolicy.same distinguishes float vs int at same rate/bits", DACFormatPolicy.same(fFloat32_2ch, fInt32_2ch), false)
+    check("#86 DACFormatPolicy.same matches identical formats", DACFormatPolicy.same(fInt24Mix, fInt24Mix), true)
+
+    // 7. ls/dac rate intersection: DAC at 384kHz or 32kHz snaps to common rate in lsRates
+    let wideDAC = ratesAvail([32000, 44100, 48000, 96000, 192000, 384000])
+    check("#86 ls/dac intersection: 384kHz DAC snaps to 192kHz",
+          DACFormatPolicy.selectRate(target: 384000, available: wideDAC, nominalRates: [32000, 44100, 48000, 96000, 192000, 384000], allowedRates: lsRates, allowNonMixable: true, requireSupportedOutput: true, preferMultiples: true),
+          192000)
+    check("#86 ls/dac intersection: 32kHz DAC with preferMultiples picks exact 3x multiple 96kHz",
+          DACFormatPolicy.selectRate(target: 32000, available: wideDAC, nominalRates: [32000, 44100, 48000, 96000, 192000, 384000], allowedRates: lsRates, allowNonMixable: true, requireSupportedOutput: true, preferMultiples: true),
+          96000)
+    check("#86 ls/dac intersection: 32kHz DAC without preferMultiples picks nearest common rate 44.1kHz",
+          DACFormatPolicy.selectRate(target: 32000, available: wideDAC, nominalRates: [32000, 44100, 48000, 96000, 192000, 384000], allowedRates: lsRates, allowNonMixable: true, requireSupportedOutput: true, preferMultiples: false),
+          44100)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

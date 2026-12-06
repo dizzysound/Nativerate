@@ -6,6 +6,7 @@
 //
 
 import Combine
+import CoreAudio
 import Foundation
 import SimplyCoreAudio
 import CoreAudioTypes
@@ -228,46 +229,18 @@ class OutputDevices: ObservableObject {
     
     /// The device format closest to what the track needs, honoring the sample-rate-multiples preference.
     func suitableFormat(for stat: CMPlayerStats, device: AudioDevice) -> AudioStreamBasicDescription? {
-        guard let supported = device.nominalSampleRates,
-              let formats = self.getFormats(bestStat: stat, device: device) else { return nil }
-        let sampleRate = Float64(stat.sampleRate)
-        let bitDepth = Int32(stat.bitDepth)
-        
-        // https://stackoverflow.com/a/65060134
-        var nearest = supported.min(by: {
-            abs($0 - sampleRate) < abs($1 - sampleRate)
-        })
-        
-        let nearestBitDepth = formats.min(by: {
-            abs(Int32($0.mBitsPerChannel) - bitDepth) < abs(Int32($1.mBitsPerChannel) - bitDepth)
-        })
-        
-        if Defaults.shared.userPreferSampleRateMultiples,
-            let nearestSampleRate = nearest,
-            nearestSampleRate != sampleRate {
-                
-                // Cast to Int for mathematically safe modulo operations
-                let sourceInt = Int(sampleRate)
-                let is44kFamily = sourceInt % 44100 == 0
-                let baseRate = is44kFamily ? 44100 : 48000
-                
-                // Filter supported rates to match the family AND be strictly less than the source
-                let familyRates = supported.filter {
-                    Int($0) % baseRate == 0 && $0 < sampleRate
-                }
-                
-                // Fall back to the highest available matching rate
-                if let bestMatch = familyRates.max() {
-                    nearest = bestMatch
-                }
-            }
-        
-        let nearestFormat = formats.filter({
-            $0.mSampleRate == nearest && $0.mBitsPerChannel == nearestBitDepth?.mBitsPerChannel
-        })
-        
-        print("NEAREST FORMAT \(nearestFormat)")
-        return nearestFormat.first
+        guard let available = self.getRangedFormats(device: device) else { return nil }
+        let nominal = device.nominalSampleRates ?? []
+        let chosen = DACFormatPolicy.suitableFormat(
+            targetRate: Float64(stat.sampleRate),
+            sourceBitDepth: stat.bitDepth,
+            available: available,
+            nominalRates: nominal,
+            allowNonMixable: false,
+            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+        )
+        print("NEAREST FORMAT \(chosen.map { [$0] } ?? [])")
+        return chosen
     }
     
     /// Runs `apply` on processQueue, serialized with the regular detection path. For callers on other queues.
@@ -292,25 +265,32 @@ class OutputDevices: ObservableObject {
         }
     }
     
-    func getFormats(bestStat: CMPlayerStats, device: AudioDevice) -> [AudioStreamBasicDescription]? {
-        // new sample rate + bit depth detection route
+    private func preferredOutputStream(for device: AudioDevice) -> AudioStream? {
         let streams = device.streams(scope: .output)
+        if let targetID = CA.selectPreferredOutputStream(device.id)?.stream,
+           let matched = streams?.first(where: { $0.id == targetID }) {
+            return matched
+        }
+        return streams?.first
+    }
+
+    func getRangedFormats(device: AudioDevice) -> [AudioStreamRangedDescription]? {
         // Non-mixable formats are meant for a single client with exclusive (hog mode) access, as
-        // "integer mode" players use them; Music plays through the mixer, so only mixable formats
-        // are candidates. Some devices, e.g. a Neumann MT 48, list a non-mixable format next to each
-        // mixable one with the same rate and bit depth.
-        let availableFormats = streams?.first?.availablePhysicalFormats?
-            .compactMap({$0.mFormat})
-            .filter({ $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 })
-        return availableFormats
+        // "integer mode" players use them; Music plays through the mixer, so only mixable linear PCM
+        // formats are candidates here.
+        preferredOutputStream(for: device)?.availablePhysicalFormats?
+            .filter { $0.mFormat.mFormatID == kAudioFormatLinearPCM && $0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
+    }
+
+    func getFormats(bestStat: CMPlayerStats, device: AudioDevice) -> [AudioStreamBasicDescription]? {
+        getRangedFormats(device: device)?.map(\.mFormat)
     }
     
     func setFormats(device: AudioDevice?, format: AudioStreamBasicDescription?) {
         guard let device, let format else { return }
-        let streams = device.streams(scope: .output)
-        if streams?.first?.physicalFormat != format {
-            streams?.first?.physicalFormat = format
-        }
+        guard let stream = preferredOutputStream(for: device) else { return }
+        if let current = stream.physicalFormat, DACFormatPolicy.same(current, format) { return }
+        stream.physicalFormat = format
     }
     
     func updateSampleRate(_ sampleRate: Float64, bitDepth: Int?) {

@@ -18,7 +18,17 @@ static int gFail = 0;
 #define CHECK(c, ...) do { if(!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); gFail++; } else { printf("ok: " __VA_ARGS__); printf("\n"); } } while(0)
 
 static UInt64 gRequestedChange = 0;
-static OSStatus H_PropertiesChanged(AudioServerPlugInHostRef h, AudioObjectID o, UInt32 n, const AudioObjectPropertyAddress* a) { return 0; }
+static atomic_int gInSetProp = 0;
+static pthread_t gSetPropThread;
+static atomic_int gSyncPropChangedCount = 0;
+static atomic_int gLatencyNotified = 0;
+static OSStatus H_PropertiesChanged(AudioServerPlugInHostRef h, AudioObjectID o, UInt32 n, const AudioObjectPropertyAddress* a) {
+    if(atomic_load(&gInSetProp) && pthread_equal(pthread_self(), gSetPropThread)) atomic_fetch_add(&gSyncPropChangedCount, 1);
+    for(UInt32 i = 0; i < n && a != NULL; i++) {
+        if(a[i].mSelector == kAudioDevicePropertyLatency) atomic_fetch_add(&gLatencyNotified, 1);
+    }
+    return 0;
+}
 static OSStatus H_Copy(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef* d) { *d = NULL; return 0; }
 static OSStatus H_Write(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef d) { return 0; }
 static OSStatus H_Delete(AudioServerPlugInHostRef h, CFStringRef k) { return 0; }
@@ -43,7 +53,51 @@ int main(int argc, char** argv)
     AudioServerPlugInDriverRef drv = factory(NULL, kAudioServerPlugInTypeUUID);
     CHECK(drv != NULL, "driver ref");
     AudioServerPlugInDriverInterface* I = *drv;
+    CHECK(I->Initialize(drv, NULL) != 0, "#90 Initialize(NULL host) refused");
     CHECK(I->Initialize(drv, &gHost) == 0, "Initialize");
+
+    // ---- #90 regression: OwnedObjects, ResourceBundle 4-vs-8 byte size check, BoxUID outDataSize, NULL guards
+    {
+        enum { kBox = 2 };
+        AudioObjectPropertyAddress oa = { kAudioObjectPropertyOwnedObjects, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        AudioObjectID owned[2] = { 0xDEAD, 0xBEEF }; UInt32 osz = sizeof owned;
+        CHECK(I->GetPropertyData(drv, kAudioObjectPlugInObject, 0, &oa, 0, NULL, osz, &osz, owned) == 0
+              && osz == 2 * sizeof(AudioObjectID) && owned[0] == kBox && owned[1] == kDev,
+              "#90 PlugIn OwnedObjects returns [Box=%u, Dev=%u]", owned[0], owned[1]);
+
+        AudioObjectPropertyAddress rba = { kAudioPlugInPropertyResourceBundle, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        UInt32 smallBuf = 0; UInt32 rbsz = 0;
+        OSStatus stRB = I->GetPropertyData(drv, kAudioObjectPlugInObject, 0, &rba, 0, NULL, sizeof(AudioObjectID), &rbsz, &smallBuf);
+        CHECK(stRB == kAudioHardwareBadPropertySizeError, "#90 ResourceBundle rejects 4-byte buffer (st=%d)", (int)stRB);
+
+        AudioObjectPropertyAddress uida = { kAudioBoxPropertyBoxUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        CFStringRef buid = NULL; UInt32 usz = 0xDEAD;
+        OSStatus stUID = I->GetPropertyData(drv, kBox, 0, &uida, 0, NULL, sizeof buid, &usz, &buid);
+        CHECK(stUID == 0 && usz == sizeof(CFStringRef) && buid != NULL, "#90 BoxUID sets outDataSize=%u", usz);
+
+        Float64 dummyS = 0; UInt64 dummyH = 0, dummySeed = 0;
+        CHECK(I->GetZeroTimeStamp(drv, kDev, 1, NULL, &dummyH, &dummySeed) != 0, "#90 GetZeroTimeStamp rejects NULL outSampleTime");
+        CHECK(I->GetZeroTimeStamp(drv, kDev, 1, &dummyS, NULL, &dummySeed) != 0, "#90 GetZeroTimeStamp rejects NULL outHostTime");
+        CHECK(I->GetZeroTimeStamp(drv, kDev, 1, &dummyS, &dummyH, NULL) != 0, "#90 GetZeroTimeStamp rejects NULL outSeed");
+
+        AudioServerPlugInIOCycleInfo nullCyc; memset(&nullCyc, 0, sizeof nullCyc);
+        float tmpBuf[8] = {0};
+        CHECK(I->DoIOOperation(drv, kDev, kOut, 1, kAudioServerPlugInIOOperationWriteMix, 4, NULL, tmpBuf, NULL) != 0, "#90 DoIOOperation rejects NULL cycleInfo");
+        CHECK(I->DoIOOperation(drv, kDev, kOut, 1, kAudioServerPlugInIOOperationWriteMix, 4, &nullCyc, NULL, NULL) != 0, "#90 DoIOOperation rejects NULL ioMainBuffer");
+        CHECK(I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationWriteMix, 4, &nullCyc, tmpBuf, NULL) != 0, "#90 DoIOOperation rejects WriteMix on input stream");
+        CHECK(I->DoIOOperation(drv, kDev, kOut, 1, kAudioServerPlugInIOOperationReadInput, 4, &nullCyc, tmpBuf, NULL) != 0, "#90 DoIOOperation rejects ReadInput on output stream");
+        nullCyc.mInputTime.mSampleTime = NAN;
+        float nanIn[16]; memset(nanIn, 0xff, sizeof nanIn);
+        CHECK(I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationReadInput, 4, &nullCyc, nanIn, NULL) == 0 && nanIn[0] == 0.0f && nanIn[15] == 0.0f,
+              "#90 DoIOOperation handles NaN sampleTime safely");
+        // WriteMix oversize (> kLoop_Frames = 131072) must NOT overflow gLoop_Buffer
+        UInt32 bigFrames = 131072 + 128;
+        float* bigBuf = calloc((size_t)bigFrames * 2, sizeof(float));
+        nullCyc.mOutputTime.mSampleTime = 131000.0;
+        CHECK(I->DoIOOperation(drv, kDev, kOut, 1, kAudioServerPlugInIOOperationWriteMix, bigFrames, &nullCyc, bigBuf, NULL) == 0,
+              "#90 WriteMix oversize (%u frames) clamped without BSS overflow", bigFrames);
+        free(bigBuf);
+    }
 
     // ---- #81 regression: short buffer on kAudioBoxPropertyDeviceList must not leak gPlugIn_StateMutex
     {
@@ -142,6 +196,9 @@ int main(int argc, char** argv)
     CHECK(steps >= 6 && maxErr < 2, "%d zero stamps at nominal pace (max err %.2f ticks)", steps, maxErr);
 
     // steer: scalar 1.0005 (500 ppm slow) -> host ticks per period grow by 500 ppm
+    // #88: capture (sBefore, hBefore) before mid-period scalar change; outHostTime must NOT shift retroactively
+    Float64 sBefore = 0; UInt64 hBefore = 0, seedBefore = 0;
+    I->GetZeroTimeStamp(drv, kDev, 1, &sBefore, &hBefore, &seedBefore);
     a.mSelector = 'LSrs';
     double sc = 1.0005; CFNumberRef n = CFNumberCreate(NULL, kCFNumberFloat64Type, &sc);
     CHECK(I->SetPropertyData(drv, kDev, 0, &a, 0, NULL, sizeof(CFPropertyListRef), &n) == 0, "set rate scalar 1.0005");
@@ -150,20 +207,35 @@ int main(int argc, char** argv)
     CHECK(I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, &got) == 0, "get rate scalar");
     double back = 0; CFNumberGetValue(got, kCFNumberFloat64Type, &back); CFRelease(got);
     CHECK(back == 1.0005, "rate scalar reads back %.9f", back);
-    // sample-time continuity at the change: the timeline has to pass through "now" smoothly
-    Float64 sA; UInt64 hA; I->GetZeroTimeStamp(drv, kDev, 1, &sA, &hA, &seed);
-    int steps2 = 0; double maxErr2 = 0; sPrev = -1; t0 = mach_absolute_time();
-    while(mach_absolute_time() - t0 < 1.2 * gTicksPerSec) {
+    // sample-time continuity at the change: already-emitted timestamp stays immutable, then full post-change periods run at 1.0005
+    Float64 sA; UInt64 hA; UInt64 seedA; I->GetZeroTimeStamp(drv, kDev, 1, &sA, &hA, &seedA);
+    CHECK(sA != sBefore || hA == hBefore, "#88 mid-period rate scalar does not retroactively shift outHostTime");
+    int steps2 = 0; double maxErr2 = 0;
+    Float64 sFirstPost = -1; sPrev = sA; hPrev = hA; t0 = mach_absolute_time();
+    while(mach_absolute_time() - t0 < 1.3 * gTicksPerSec) {
         Float64 s; UInt64 h; I->GetZeroTimeStamp(drv, kDev, 1, &s, &h, &seed);
-        if(sPrev >= 0 && s != sPrev) {
-            double expect = (s - sPrev) * ticksPerFrame * 1.0005; double err = fabs((double)(h - hPrev) - expect);
-            if(err > maxErr2) maxErr2 = err;
-            steps2++;
+        if(s != sPrev) {
+            if(sFirstPost >= 0) {
+                double expect = (s - sPrev) * ticksPerFrame * 1.0005; double err = fabs((double)(h - hPrev) - expect);
+                if(err > maxErr2) maxErr2 = err;
+                steps2++;
+            } else {
+                sFirstPost = s; // skip the single transition period straddling 1.0 -> 1.0005
+            }
+            sPrev = s; hPrev = h;
         }
-        if(s != sPrev) { sPrev = s; hPrev = h; }
         usleep(2000);
     }
     CHECK(steps2 >= 5 && maxErr2 < 2, "%d zero stamps at scalar 1.0005 (max err %.2f ticks)", steps2, maxErr2);
+    // #88: multi-period stall jump (> 2 periods at 96k = 450 ms) jumps directly in one call and bumps seed
+    {
+        Float64 sPreJump = 0, sPostJump = 0; UInt64 hPreJump = 0, hPostJump = 0, seedPre = 0, seedPost = 0;
+        I->GetZeroTimeStamp(drv, kDev, 1, &sPreJump, &hPreJump, &seedPre);
+        usleep(450000); // ~2.63 periods at 96 kHz (16384 frames = 170.7 ms)
+        I->GetZeroTimeStamp(drv, kDev, 1, &sPostJump, &hPostJump, &seedPost);
+        CHECK((sPostJump - sPreJump) >= 2.0 * 16384.0 && seedPost > seedPre,
+              "#88 multi-period stall jump advances directly (%.0f -> %.0f, seed %llu -> %llu)", sPreJump, sPostJump, seedPre, seedPost);
+    }
     double bad = 1.2; n = CFNumberCreate(NULL, kCFNumberFloat64Type, &bad);
     CHECK(I->SetPropertyData(drv, kDev, 0, &a, 0, NULL, sizeof(CFPropertyListRef), &n) != 0, "scalar 1.2 refused");
     CFRelease(n);
@@ -303,6 +375,40 @@ int main(int argc, char** argv)
             I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationReadInput, frames, &cyc, in, NULL);
             int staleGen = 0; for(UInt32 i = 0; i < frames; i++) if(in[i * 4 + 2] != 0.0f || in[i * 4 + 3] != 0.0f) { staleGen++; break; }
             CHECK(staleGen == 0, "#82 lazy gOthers_Gen invalidation zeros unread stale slots across LSmx toggle");
+
+            // ---- #89 regression: staggered client before writtenThrough must NOT sum stale earlier-lap audio
+            float staleOld[frames * 2], clientB[frames * 2], clientC[frames * 2];
+            for(UInt32 i = 0; i < frames * 2; i++) { staleOld[i] = 0.75f; clientB[i] = 0.25f; clientC[i] = 0.125f; }
+            cyc.mOutputTime.mSampleTime = 992.0;
+            I->DoIOOperation(drv, kDev, kOut, 12, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, staleOld, NULL);
+            // One full lap later (+131072), Client B writes [1000+lap, 1512+lap), then staggered Client C writes [992+lap, 1504+lap)
+            Float64 lap = 131072.0;
+            cyc.mOutputTime.mSampleTime = 1000.0 + lap;
+            I->DoIOOperation(drv, kDev, kOut, 12, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, clientB, NULL);
+            cyc.mOutputTime.mSampleTime = 992.0 + lap;
+            I->DoIOOperation(drv, kDev, kOut, 13, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, clientC, NULL);
+            cyc.mInputTime.mSampleTime = 992.0 + lap; memset(in, 0xff, sizeof in);
+            I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationReadInput, frames, &cyc, in, NULL);
+            int staleSumErr = 0;
+            for(UInt32 i = 0; i < 8; i++) if(in[i * 4 + 2] != 0.125f) { staleSumErr++; break; }
+            for(UInt32 i = 8; i < frames; i++) if(in[i * 4 + 2] != 0.375f) { staleSumErr++; break; }
+            CHECK(staleSumErr == 0, "#89 staggered client replaces earlier-lap audio instead of summing stale samples");
+
+            // ---- #89 regression: > 64 clients (add 80 clients with Music at #75) must not drop or zero Music
+            AudioServerPlugInClientInfo many[80];
+            for(int i = 0; i < 80; i++) {
+                many[i].mClientID = (UInt32)(2000 + i);
+                many[i].mProcessID = (i == 75) ? 500 : (pid_t)(8000 + i);
+                many[i].mIsNativeEndian = false;
+                many[i].mBundleID = NULL;
+                I->AddDeviceClient(drv, kDev, &many[i]);
+            }
+            float m75[frames * 2];
+            for(UInt32 i = 0; i < frames * 2; i++) m75[i] = 0.5f;
+            cyc.mOutputTime.mSampleTime = 300000.0;
+            I->DoIOOperation(drv, kDev, kOut, 2075, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, m75, NULL);
+            CHECK(m75[0] == 0.5f && m75[frames * 2 - 1] == 0.5f, "#89 >64 clients: Music client at slot 75 is recognized and not zeroed");
+            for(int i = 0; i < 80; i++) I->RemoveDeviceClient(drv, kDev, &many[i]);
             SETMX(0);
         }
         SETMX(-1); CHECK(mxs != 0, "negative pid refused");
@@ -417,6 +523,32 @@ int main(int argc, char** argv)
     int hstate = -1; CFNumberGetValue(got, kCFNumberSInt32Type, &hstate); CFRelease(got);
     CHECK(hstate == 0, "hold state back to 0");
 
+    // ---- #91 regression: AbortDeviceConfigurationChange clears wedged hold; detach clears freeze; async PropertiesChanged
+    {
+        SETHOLD(2); CHECK(hs == 0, "#91 config hold accepted for abort test");
+        CHECK(I->AbortDeviceConfigurationChange(drv, kDev, 1, NULL) == 0, "#91 AbortDeviceConfigurationChange succeeds");
+        got = NULL; sz = sizeof got; I->GetPropertyData(drv, kDev, 0, &ha, 0, NULL, sz, &sz, &got);
+        hstate = -1; CFNumberGetValue(got, kCFNumberSInt32Type, &hstate); CFRelease(got);
+        CHECK(hstate == 0, "#91 AbortDeviceConfigurationChange clears kLS_Hold back to 0");
+
+        // Renderer detach (LSac = 0) clears a stale freeze (LShd = 1) and resets + notifies latency
+        AudioObjectPropertyAddress aa91 = { 'LSac', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        AudioObjectPropertyAddress la91 = { 'LSlt', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        SInt32 p91 = 9191; CFNumberRef np91 = CFNumberCreate(NULL, kCFNumberSInt32Type, &p91);
+        I->SetPropertyData(drv, kDev, 0, &aa91, 0, NULL, sizeof np91, &np91); CFRelease(np91);
+        SInt32 lat91 = 8192; CFNumberRef nl91 = CFNumberCreate(NULL, kCFNumberSInt32Type, &lat91);
+        I->SetPropertyData(drv, kDev, 0, &la91, 0, NULL, sizeof nl91, &nl91); CFRelease(nl91);
+        SETHOLD(1); CHECK(hs == 0, "#91 freeze accepted before detach");
+        atomic_store(&gLatencyNotified, 0);
+        p91 = 0; np91 = CFNumberCreate(NULL, kCFNumberSInt32Type, &p91);
+        I->SetPropertyData(drv, kDev, 0, &aa91, 0, NULL, sizeof np91, &np91); CFRelease(np91);
+        usleep(100000);
+        got = NULL; sz = sizeof got; I->GetPropertyData(drv, kDev, 0, &ha, 0, NULL, sz, &sz, &got);
+        hstate = -1; CFNumberGetValue(got, kCFNumberSInt32Type, &hstate); CFRelease(got);
+        CHECK(hstate == 0, "#91 renderer detach clears active freeze (holdState == 0)");
+        CHECK(atomic_load(&gLatencyNotified) > 0, "#89 renderer detach notifies kAudioDevicePropertyLatency");
+    }
+
     // names and the default-device gate ('LSac')
     {
         AudioObjectPropertyAddress na = { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
@@ -495,14 +627,24 @@ int main(int argc, char** argv)
             AudioServerPlugInClientInfo browser = { 21, 777, false, NULL }, rend = { 22, 4242, false, NULL };
             I->AddDeviceClient(drv, kDev, &browser); I->AddDeviceClient(drv, kDev, &rend);
             pid = 4242; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
+            gSetPropThread = pthread_self();
+            atomic_store(&gSyncPropChangedCount, 0);
+            atomic_store(&gInSetProp, 1);
             pid = 0; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
+            atomic_store(&gInSetProp, 0);
+            CHECK(atomic_load(&gSyncPropChangedCount) == 0, "#91 LS_BlinkDevice dispatches PropertiesChanged asynchronously (same-thread calls %d)", atomic_load(&gSyncPropChangedCount));
             UInt32 bz2 = 9; I->GetPropertyDataSize(drv, kAudioObjectPlugInObject, 0, &bl, 0, NULL, &bz2);
             CHECK(bz2 == 0, "clean detach with another client: device withdrawn (device list size %u)", bz2);
             sleep(3); bz2 = 0; I->GetPropertyDataSize(drv, kAudioObjectPlugInObject, 0, &bl, 0, NULL, &bz2);
             CHECK(bz2 == sizeof(AudioObjectID), "and back 2 s later (device list size %u)", bz2);
             I->RemoveDeviceClient(drv, kDev, &browser); I->RemoveDeviceClient(drv, kDev, &rend);
             pid = 4242; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
+            gSetPropThread = pthread_self();
+            atomic_store(&gSyncPropChangedCount, 0);
+            atomic_store(&gInSetProp, 1);
             pid = 0; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
+            atomic_store(&gInSetProp, 0);
+            CHECK(atomic_load(&gSyncPropChangedCount) == 0, "#91 LS_BlinkDevice dispatches PropertiesChanged asynchronously (same-thread calls %d)", atomic_load(&gSyncPropChangedCount));
             bz2 = 9; I->GetPropertyDataSize(drv, kAudioObjectPlugInObject, 0, &bl, 0, NULL, &bz2);
             CHECK(bz2 == sizeof(AudioObjectID), "clean detach with no other client: device stays (device list size %u)", bz2);
         }

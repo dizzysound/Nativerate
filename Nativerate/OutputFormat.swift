@@ -45,6 +45,17 @@ final class TPDFDither: ObservableObject, @unchecked Sendable {
 
 /// Pure validation and selection policy for DAC linear PCM formats.
 enum DACFormatPolicy {
+    /// Full structural comparison of two linear-PCM format descriptions (replaces the broken
+    /// retroactive `AudioStreamBasicDescription: Equatable` that compared only rate and bit depth).
+    static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {
+        a.mSampleRate == b.mSampleRate
+            && a.mFormatID == b.mFormatID
+            && a.mFormatFlags == b.mFormatFlags
+            && a.mBitsPerChannel == b.mBitsPerChannel
+            && a.mBytesPerFrame == b.mBytesPerFrame
+            && a.mChannelsPerFrame == b.mChannelsPerFrame
+    }
+
     static func bytesPerSample(_ f: AudioStreamBasicDescription) -> Int {
         let nonInterleaved = f.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
         let ch = max(Int(f.mChannelsPerFrame), 1)
@@ -109,6 +120,172 @@ enum DACFormatPolicy {
             let ib = b.mFormatFlags & kAudioFormatFlagIsFloat == 0
             if ia != ib { return !ia }
             if a.mBitsPerChannel != b.mBitsPerChannel { return a.mBitsPerChannel < b.mBitsPerChannel }
+            return bytesPerSample(a) < bytesPerSample(b)
+        }
+    }
+
+    /// True if `r` matches `rate` either directly (`mFormat.mSampleRate == rate`) or via its sample-rate range.
+    static func matchesRate(_ r: AudioStreamRangedDescription, rate: Float64) -> Bool {
+        guard rate > 0 else { return false }
+        if r.mFormat.mSampleRate == rate { return true }
+        let lo = r.mSampleRateRange.mMinimum
+        let hi = r.mSampleRateRange.mMaximum
+        return lo > 0 && hi >= lo && lo <= rate && rate <= hi
+    }
+
+    /// True if `higher` is an exact positive integer multiple of `lower` (within floating-point epsilon).
+    static func isExactIntegerMultiple(_ higher: Float64, of lower: Float64) -> Bool {
+        guard higher > lower, lower > 0 else { return false }
+        let ratio = higher / lower
+        let rounded = ratio.rounded()
+        return rounded >= 2 && abs(ratio - rounded) < 1e-6
+    }
+
+    /// Classifies a sample rate into the 44.1 kHz family (11.025, 22.05, 44.1, 88.2, 176.4, 352.8, ...)
+    /// vs the 48 kHz family (8, 16, 24, 32, 48, 96, 192, 384, ...).
+    static func is44kFamily(_ rate: Float64) -> Bool {
+        let hz = Int(rate.rounded())
+        guard hz > 0 else { return false }
+        return hz % 11025 == 0
+    }
+
+    static func isSameRateFamily(_ a: Float64, _ b: Float64) -> Bool {
+        if is44kFamily(a) && is44kFamily(b) { return true }
+        let ia = Int(a.rounded()), ib = Int(b.rounded())
+        guard ia > 0, ib > 0, !is44kFamily(a), !is44kFamily(b) else { return false }
+        return ia % 8000 == 0 && ib % 8000 == 0
+    }
+
+    /// Collects all candidate discrete sample rates supported by `available` (optionally intersected
+    /// with `allowedRates`), honoring `mSampleRateRange` (including `kAudioStreamAnyRate` / `mSampleRate == 0`).
+    static func candidateRates(
+        target: Float64,
+        available: [AudioStreamRangedDescription],
+        nominalRates: [Float64],
+        allowedRates: Set<Float64>? = nil,
+        allowNonMixable: Bool,
+        requireSupportedOutput: Bool = false
+    ) -> [Float64] {
+        let lpcm = available.filter { r in
+            guard r.mFormat.mFormatID == kAudioFormatLinearPCM else { return false }
+            if !allowNonMixable, r.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 { return false }
+            if requireSupportedOutput, !isSupportedFormat(r.mFormat) { return false }
+            return true
+        }
+        guard !lpcm.isEmpty else { return [] }
+
+        var pool = Set<Float64>()
+        for sr in nominalRates where sr > 0 { pool.insert(sr) }
+        for r in lpcm {
+            if r.mFormat.mSampleRate > 0 { pool.insert(r.mFormat.mSampleRate) }
+            if r.mSampleRateRange.mMinimum > 0 { pool.insert(r.mSampleRateRange.mMinimum) }
+            if r.mSampleRateRange.mMaximum > 0 { pool.insert(r.mSampleRateRange.mMaximum) }
+        }
+        if let allowed = allowedRates {
+            for sr in allowed where sr > 0 { pool.insert(sr) }
+        }
+        if target > 0 { pool.insert(target) }
+
+        var supported: [Float64] = []
+        for sr in pool {
+            if let allowed = allowedRates, !allowed.contains(sr) { continue }
+            if lpcm.contains(where: { matchesRate($0, rate: sr) }) {
+                supported.append(sr)
+            }
+        }
+        return supported.sorted()
+    }
+
+    /// Selects the target sample rate from `available` (intersected with `allowedRates` when given).
+    /// Priority:
+    ///   1. Exact match (`target`)
+    ///   2. If `preferMultiples`:
+    ///      a. Smallest exact integer upsample multiple (`r > target`, e.g. 44.1 -> 88.2, 22.05 -> 44.1)
+    ///      b. Highest same-family rate `< target` (e.g. 192 -> 96, 176.4 -> 88.2)
+    ///      c. Nearest supported rate (preferring higher on exact tie)
+    ///   3. Otherwise nearest supported rate (preferring higher on exact tie).
+    static func selectRate(
+        target: Float64,
+        available: [AudioStreamRangedDescription],
+        nominalRates: [Float64],
+        allowedRates: Set<Float64>? = nil,
+        allowNonMixable: Bool,
+        requireSupportedOutput: Bool = false,
+        preferMultiples: Bool
+    ) -> Float64? {
+        let supported = candidateRates(
+            target: target,
+            available: available,
+            nominalRates: nominalRates,
+            allowedRates: allowedRates,
+            allowNonMixable: allowNonMixable,
+            requireSupportedOutput: requireSupportedOutput
+        )
+        guard !supported.isEmpty else { return nil }
+        if supported.contains(target) { return target }
+        if preferMultiples {
+            if let upsample = supported.first(where: { isExactIntegerMultiple($0, of: target) }) {
+                return upsample
+            }
+            if let downsample = supported.filter({ $0 < target && isSameRateFamily($0, target) }).max() {
+                return downsample
+            }
+        }
+        return supported.min { a, b in
+            let da = abs(a - target), db = abs(b - target)
+            if da != db { return da < db }
+            return a > b
+        }
+    }
+
+    /// Selects the best linear-PCM physical format for a track: picks the sample rate first, then
+    /// filters formats strictly at that chosen rate and chooses the smallest `mBitsPerChannel >= sourceBitDepth`
+    /// (falling back to the highest available `< sourceBitDepth`), never returning `nil` on asymmetric DACs
+    /// and never truncating 20-bit sources to 16-bit when 24-bit is available.
+    static func suitableFormat(
+        targetRate: Float64,
+        sourceBitDepth: Int,
+        available: [AudioStreamRangedDescription],
+        nominalRates: [Float64],
+        allowedRates: Set<Float64>? = nil,
+        allowNonMixable: Bool,
+        preferMultiples: Bool
+    ) -> AudioStreamBasicDescription? {
+        guard let chosenRate = selectRate(
+            target: targetRate,
+            available: available,
+            nominalRates: nominalRates,
+            allowedRates: allowedRates,
+            allowNonMixable: allowNonMixable,
+            requireSupportedOutput: false,
+            preferMultiples: preferMultiples
+        ) else { return nil }
+
+        let atRate: [AudioStreamBasicDescription] = available.compactMap { r in
+            guard r.mFormat.mFormatID == kAudioFormatLinearPCM else { return nil }
+            if !allowNonMixable, r.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 { return nil }
+            guard matchesRate(r, rate: chosenRate) else { return nil }
+            var f = r.mFormat
+            f.mSampleRate = chosenRate
+            return f
+        }
+        guard !atRate.isEmpty else { return nil }
+
+        let targetBits = UInt32(max(sourceBitDepth, 0))
+        let atOrAbove = atRate.filter { $0.mBitsPerChannel >= targetBits }
+        let pool: [AudioStreamBasicDescription]
+        if let minBits = atOrAbove.map(\.mBitsPerChannel).min() {
+            pool = atOrAbove.filter { $0.mBitsPerChannel == minBits }
+        } else if let maxBits = atRate.map(\.mBitsPerChannel).max() {
+            pool = atRate.filter { $0.mBitsPerChannel == maxBits }
+        } else {
+            pool = atRate
+        }
+        return pool.max { a, b in
+            let ia = a.mFormatFlags & kAudioFormatFlagIsFloat == 0
+            let ib = b.mFormatFlags & kAudioFormatFlagIsFloat == 0
+            if ia != ib { return !ia }
+            if a.mChannelsPerFrame != b.mChannelsPerFrame { return a.mChannelsPerFrame < b.mChannelsPerFrame }
             return bytesPerSample(a) < bytesPerSample(b)
         }
     }

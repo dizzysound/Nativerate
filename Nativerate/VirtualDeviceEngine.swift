@@ -826,8 +826,26 @@ final class VirtualDeviceEngine {
         hogged = CA.hogOwner(d) == getpid()
         log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
-        let rate = CA.nominal(d)
-        if !CA.nominalRates(ls).contains(rate) { log("virtual device can't run at \(rate) Hz; Music will be resampled into it") }
+        let dacNominal = CA.nominal(d)
+        let lsRates = CA.nominalRates(ls)
+        let rate: Float64
+        if lsRates.contains(dacNominal), dacFormat(dacNominal) != nil {
+            rate = dacNominal
+        } else if let common = DACFormatPolicy.selectRate(
+            target: dacNominal > 0 ? dacNominal : 44100,
+            available: CA.availablePhysicalFormats(dacOut),
+            nominalRates: CA.nominalRates(d),
+            allowedRates: Set(lsRates),
+            allowNonMixable: hogged,
+            requireSupportedOutput: true,
+            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+        ) {
+            log("DAC started at \(Int(dacNominal)) Hz (unsupported by virtual device or stream); switching both to common rate \(Int(common)) Hz")
+            rate = common
+        } else {
+            log("DAC has no supported sample rate in common with virtual device (DAC @ \(Int(dacNominal)) Hz, virtual rates \(lsRates.map { Int($0) }))")
+            return false
+        }
         applyRate(rate)
         var proc: AudioDeviceIOProcID?
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
@@ -857,8 +875,28 @@ final class VirtualDeviceEngine {
     }
 
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
-    private func applyRate(_ rate: Float64) {
-        if CA.nominal(ls) != rate, CA.nominalRates(ls).contains(rate) {
+    /// Never lets `ls` and `dac` diverge to mismatched sample rates.
+    private func applyRate(_ requestedRate: Float64) {
+        let lsRates = CA.nominalRates(ls)
+        let rate: Float64
+        if lsRates.contains(requestedRate) {
+            rate = requestedRate
+        } else if let common = DACFormatPolicy.selectRate(
+            target: requestedRate,
+            available: CA.availablePhysicalFormats(dacOut),
+            nominalRates: CA.nominalRates(dac),
+            allowedRates: Set(lsRates),
+            allowNonMixable: hogged,
+            requireSupportedOutput: true,
+            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+        ) {
+            log("requested \(Int(requestedRate)) Hz is unsupported by virtual device; using common rate \(Int(common)) Hz")
+            rate = common
+        } else {
+            log("refusing to mismatch virtual device and DAC at \(Int(requestedRate)) Hz")
+            return
+        }
+        if CA.nominal(ls) != rate {
             let st = CA.setNominal(ls, rate)
             let ok = waitPlain(2) { CA.nominal(self.ls) == rate }
             log("virtual device -> \(Int(rate)): \(st)\(ok ? "" : " (NOT confirmed)")")
@@ -2150,17 +2188,22 @@ final class VirtualDeviceEngine {
         gateMarkedAt = nil
     }
 
-    /// The DAC rate the track needs (this app's format choice: nearest supported, multiples
-    /// preference), or nil if the devices already run at it.
+    /// The DAC rate the track needs (computed directly from the DAC stream's available physical
+    /// formats — including non-mixable formats when hogged — intersected with the virtual device's
+    /// supported rates), or nil if the devices already run at it.
     private func neededRate(_ rate: Float64) -> Float64? {
-        guard let device = AudioDevice.lookup(by: dac),
-              let fmt = outputDevices.suitableFormat(for: CMPlayerStats(sampleRate: rate, bitDepth: 24, date: Date(), priority: 5), device: device) else { return nil }
-        guard fmt.mSampleRate != curRate || formatDiffers(curRate, want: wantBits) else { return nil }
-        guard CA.nominalRates(ls).contains(fmt.mSampleRate) else {
-            log("track needs \(Int(fmt.mSampleRate)) Hz, which the virtual device can't run at; staying at \(Int(curRate)) Hz")
-            return nil
-        }
-        return fmt.mSampleRate
+        let lsRates = CA.nominalRates(ls)
+        guard let chosen = DACFormatPolicy.selectRate(
+            target: rate,
+            available: CA.availablePhysicalFormats(dacOut),
+            nominalRates: CA.nominalRates(dac),
+            allowedRates: Set(lsRates),
+            allowNonMixable: hogged,
+            requireSupportedOutput: true,
+            preferMultiples: Defaults.shared.userPreferSampleRateMultiples
+        ) else { return nil }
+        guard chosen != curRate || formatDiffers(curRate, want: wantBits) else { return nil }
+        return chosen
     }
 
     /// Integer Mode changes the DAC's depth at `rate`: a track that wants an integer depth and the DAC isn't
@@ -3254,8 +3297,7 @@ enum CA {
     }
 
     static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {
-        a.mSampleRate == b.mSampleRate && a.mFormatFlags == b.mFormatFlags && a.mBitsPerChannel == b.mBitsPerChannel
-            && a.mBytesPerFrame == b.mBytesPerFrame && a.mChannelsPerFrame == b.mChannelsPerFrame && a.mFormatID == b.mFormatID
+        DACFormatPolicy.same(a, b)
     }
 
     /// The mixable twin of each non-mixable output stream's current physical format (never a saved struct: it carries a rate).

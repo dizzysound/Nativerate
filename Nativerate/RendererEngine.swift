@@ -145,7 +145,10 @@ final class RendererEngine {
         if finished?.wait(timeout: .now() + 15) == .timedOut {
             // the engine thread is stuck (e.g. in Core Audio); still give Music its volume back
             if let v = UserDefaults.standard.object(forKey: Self.savedVolumeKey) as? Int {
-                NSAppleScript(source: "tell application \"Music\" to set sound volume to \(v)")?.executeAndReturnError(nil)
+                if LocalTrack.isMusicRunning {
+                    let clamped = max(0, min(100, v))
+                    _ = OsascriptRunner.run("tell application \"Music\" to set sound volume to \(clamped)", timeout: 5)
+                }
                 UserDefaults.standard.removeObject(forKey: Self.savedVolumeKey)
             }
             print("[Exclusive Mode] engine thread did not stop within 15 s")
@@ -653,78 +656,120 @@ final class RendererEngine {
     private func log(_ s: String) { log.write(s) }
 }
 
-/// AppleScript for Music, used only on an engine thread (RendererEngine, VirtualDeviceEngine).
+/// Out-of-process AppleScript queries/commands for Music, safe from background engine threads
+/// with bounded timeouts and `LocalTrack.isMusicRunning` guards so a quit Music.app is never launched.
 final class RendererScripts {
-    private let pauseScript = compile("tell application \"Music\" to pause")
-    private let pauseIfPlayingScript = compile("""
+    private static let sep = "\u{1F}"
+    private static let pauseSource = "tell application \"Music\" to pause"
+    private static let pauseIfPlayingSource = """
         tell application "Music"
             set s to player state as string
             if s is not "paused" and s is not "stopped" then pause
             return s
         end tell
-        """)
-    private let playScript = compile("tell application \"Music\" to play")
-    private let positionScript = compile("tell application \"Music\" to get player position")
-    private let remainingScript = compile("tell application \"Music\" to get (duration of current track) - player position")
-    private let volumeScript = compile("tell application \"Music\" to get sound volume")
-    private let stateScript = compile("tell application \"Music\" to get player state as string")
-    private let eqScript = compile("tell application \"Music\" to get EQ enabled")
-    private let trackRateScript = compile("tell application \"Music\" to get {name, sample rate} of current track")
-    private let trackSourceScript = compile("""
+        """
+    private static let playSource = "tell application \"Music\" to play"
+    private static let positionSource = "tell application \"Music\" to get player position"
+    private static let remainingSource = "tell application \"Music\" to get (duration of current track) - player position"
+    private static let volumeSource = "tell application \"Music\" to get sound volume"
+    private static let stateSource = "tell application \"Music\" to get player state as string"
+    private static let eqSource = "tell application \"Music\" to get EQ enabled"
+    private static let trackRateSource = """
         tell application "Music"
             set t to current track
+            set n to name of t
+            set r to ""
+            try
+                set sr to sample rate of t
+                if sr is not missing value then set r to sr as string
+            end try
+            return n & (character id 31) & r
+        end tell
+        """
+    private static let trackSourceSource = """
+        tell application "Music"
+            set t to current track
+            set n to name of t
+            set k to ""
+            try
+                set k to kind of t as string
+            end try
             set c to ""
             try
                 set c to cloud status of t as string
             end try
-            set f to false
+            set f to "false"
             try
-                if class of t is file track and location of t is not missing value then set f to true
+                if class of t is file track and location of t is not missing value then set f to "true"
             end try
-            return {name of t, kind of t, c, f}
+            return n & (character id 31) & k & (character id 31) & c & (character id 31) & f
         end tell
-        """)
+        """
 
-    private static func compile(_ source: String) -> NSAppleScript? {
-        let s = NSAppleScript(source: source)
-        var err: NSDictionary?
-        s?.compileAndReturnError(&err)
-        if let err { print("[Exclusive Mode] AppleScript compile: \(err)") }
-        return s
+    private let timeout: TimeInterval
+    init(timeout: TimeInterval = 5) { self.timeout = timeout }
+
+    private func run(_ source: String) -> String? {
+        guard LocalTrack.isMusicRunning else { return nil }
+        switch OsascriptRunner.run(source, timeout: timeout) {
+        case .output(let text):
+            return text
+        case .failed(let message):
+            print("[Exclusive Mode] AppleScript: \(message)")
+            return nil
+        case .timedOut:
+            print("[Exclusive Mode] AppleScript: timed out after \(Int(timeout)) s")
+            return nil
+        }
     }
 
-    private func run(_ s: NSAppleScript?) -> NSAppleEventDescriptor? {
-        var err: NSDictionary?
-        let d = s?.executeAndReturnError(&err)
-        if let err { print("[Exclusive Mode] AppleScript: \(err)"); return nil }
-        return d
-    }
-
-    func pause() -> Bool { run(pauseScript) != nil }
+    func pause() -> Bool { run(Self.pauseSource) != nil }
     /// Pauses Music unless it is paused or stopped; returns the state it had when the script ran, read by
-    /// the same script just before the pause (nil: the script failed).
-    func pauseIfPlaying() -> String? { run(pauseIfPlayingScript)?.stringValue }
-    func play() -> Bool { run(playScript) != nil }
-    func position() -> Double? { run(positionScript)?.doubleValue }
-    func remaining() -> Double? { run(remainingScript)?.doubleValue }
-    func volume() -> Int? { run(volumeScript).map { Int($0.int32Value) } }
-    func playerState() -> String? { run(stateScript)?.stringValue }
-    func eqEnabled() -> Bool? { run(eqScript)?.booleanValue }
+    /// the same script just before the pause (nil: the script failed or Music is not running).
+    func pauseIfPlaying() -> String? { run(Self.pauseIfPlayingSource)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    func play() -> Bool { run(Self.playSource) != nil }
+    func position() -> Double? { run(Self.positionSource).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    func remaining() -> Double? { run(Self.remainingSource).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    func volume() -> Int? {
+        run(Self.volumeSource).flatMap { s in
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Int(t) ?? Double(t).map { Int($0.rounded()) }
+        }
+    }
+    func playerState() -> String? { run(Self.stateSource)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    func eqEnabled() -> Bool? {
+        switch run(Self.eqSource)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
     /// The current track's name and sample rate as Music reports them (rate nil: "missing value", as
     /// right at a track change).
     func trackRate() -> (name: String, rate: Double?)? {
-        guard let d = run(trackRateScript), d.numberOfItems >= 2 else { return nil }
-        let r = d.atIndex(2).map { $0.doubleValue } ?? 0
-        return (d.atIndex(1)?.stringValue ?? "", r > 0 ? r : nil)
+        guard let out = run(Self.trackRateSource) else { return nil }
+        let parts = out.split(separator: Character(Self.sep), maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let r = Double(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        return (String(parts[0]), r > 0 ? r : nil)
     }
     /// The current track's name, kind ("AAC audio file", "Apple Lossless audio file", ...), cloud status
     /// ("uploaded", "matched", "subscription", ... or "" when there's none) and whether it's a file on disk.
     func trackSource() -> (name: String, kind: String, cloud: String, localFile: Bool)? {
-        guard let d = run(trackSourceScript), d.numberOfItems >= 4 else { return nil }
-        return (d.atIndex(1)?.stringValue ?? "", d.atIndex(2)?.stringValue ?? "", d.atIndex(3)?.stringValue ?? "", d.atIndex(4)?.booleanValue ?? false)
+        guard let out = run(Self.trackSourceSource) else { return nil }
+        let parts = out.split(separator: Character(Self.sep), maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        return (String(parts[0]), String(parts[1]), String(parts[2]), parts[3].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true")
     }
-    func setVolume(_ v: Int) -> Bool { run(Self.compile("tell application \"Music\" to set sound volume to \(v)")) != nil }
-    func setPosition(_ p: Double) -> Bool { run(Self.compile("tell application \"Music\" to set player position to \(p)")) != nil }
+    func setVolume(_ v: Int) -> Bool {
+        let clamped = max(0, min(100, v))
+        return run("tell application \"Music\" to set sound volume to \(clamped)") != nil
+    }
+    func setPosition(_ p: Double) -> Bool {
+        guard p.isFinite else { return false }
+        let clamped = max(0, p)
+        return run("tell application \"Music\" to set player position to \(String(format: "%.6f", clamped))") != nil
+    }
 }
 
 /// Engine log: ~/Library/Logs/Nativerate-Renderer.log, one "[seconds] message" line each,
