@@ -36,6 +36,8 @@ class OutputDevices: ObservableObject {
     private let stateLock = NSLock()
     private var previousSampleRate: Float64?
     private var previousBitDepth: Int?
+    private var lastScriptRate: Float64 = 0
+    private var lastScriptBits: Int?
     private var previousTrack: MediaTrack?
     private var currentTrack: MediaTrack?
     private var switchedCurrentTrack = false
@@ -76,7 +78,16 @@ class OutputDevices: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     guard let self else { return }
-                    self.outputDevices = Self.selectable(self.coreAudio.allOutputDevices)
+                    let updated = Self.selectable(self.coreAudio.allOutputDevices)
+                    self.outputDevices = updated
+                    // Re-resolve selectedOutputDevice by UID on hotplug so an unplugged DAC clears its
+                    // stale AudioObjectID and a replugged DAC re-binds to its new AudioObjectID.
+                    let uid = Defaults.shared.selectedDeviceUID
+                    let resolved = uid.flatMap { target in updated.first { $0.uid == target } }
+                    if self.selectedOutputDevice?.id != resolved?.id {
+                        self.selectedOutputDevice = resolved
+                        self.stateLock.lock(); self.cachedSelectedDevice = resolved; self.stateLock.unlock()
+                    }
                 }
         
         defaultChangesCancellable =
@@ -258,14 +269,20 @@ class OutputDevices: ObservableObject {
 
     /// `force` sets the rate even when `previousSampleRate` already matches, for callers that checked the device itself.
     func apply(_ suitableFormat: AudioStreamBasicDescription, device: AudioDevice?, force: Bool = false) {
+        guard let device else { return }
         let bitDepthEnabled = Defaults.preferBitDepthDetection
         stateLock.lock(); let prev = previousSampleRate; stateLock.unlock()
+        var applied = false
         if bitDepthEnabled {
-            self.setFormats(device: device, format: suitableFormat)
+            applied = self.setFormats(device: device, format: suitableFormat)
         }
         else if force || suitableFormat.mSampleRate != prev { // bit depth disabled
-            device?.setNominalSampleRate(suitableFormat.mSampleRate)
+            if device.nominalSampleRate != suitableFormat.mSampleRate || force {
+                device.setNominalSampleRate(suitableFormat.mSampleRate)
+                applied = (device.nominalSampleRate == suitableFormat.mSampleRate) || (CA.nominal(device.id) == suitableFormat.mSampleRate)
+            }
         }
+        guard applied else { return }
         self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
     }
     
@@ -290,39 +307,37 @@ class OutputDevices: ObservableObject {
         getRangedFormats(device: device)?.map(\.mFormat)
     }
     
-    func setFormats(device: AudioDevice?, format: AudioStreamBasicDescription?) {
-        guard let device, let format else { return }
-        guard let stream = preferredOutputStream(for: device) else { return }
-        if let current = stream.physicalFormat, DACFormatPolicy.same(current, format) { return }
+    @discardableResult
+    func setFormats(device: AudioDevice?, format: AudioStreamBasicDescription?) -> Bool {
+        guard let device, let format else { return false }
+        guard let stream = preferredOutputStream(for: device) else { return false }
+        if let current = stream.physicalFormat, DACFormatPolicy.same(current, format) { return false }
         stream.physicalFormat = format
+        if let updated = stream.physicalFormat {
+            return updated.mSampleRate == format.mSampleRate
+        }
+        return CA.nominal(device.id) == format.mSampleRate
     }
     
     func updateSampleRate(_ sampleRate: Float64, bitDepth: Int?) {
         stateLock.lock()
         self.previousSampleRate = sampleRate
         self.previousBitDepth = bitDepth
+        let scriptChanged = (sampleRate != lastScriptRate) || (bitDepth != nil && bitDepth != lastScriptBits)
+        if scriptChanged {
+            lastScriptRate = sampleRate
+            if let bitDepth { lastScriptBits = bitDepth }
+        }
         stateLock.unlock()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let readableSampleRate = sampleRate / 1000
             self.currentSampleRate = readableSampleRate
             self.currentBitDepth = bitDepth
-            
-            let delegate = AppDelegate.instance
-            
-            if self.enableBitDepthDetection {
-                if let bitDepth = bitDepth {
-                    delegate?.statusItemTitle = String(format: "%.1f kHz / %d bit", readableSampleRate, bitDepth)
-                } else {
-                    delegate?.statusItemTitle = String(format: "%.1f kHz / ? bit", readableSampleRate)
-                }
-            } else {
-                delegate?.statusItemTitle = String(format: "%.1f kHz", readableSampleRate)
-            }
         }
         // With Exclusive Mode on the default output is its virtual device, and the engine runs
         // the script itself with the DAC's rate and bit depth (VirtualDeviceEngine.runUserScript).
-        if !Defaults.preferRendererEngine {
+        if scriptChanged, !Defaults.preferRendererEngine {
             self.runUserScript(sampleRate, bitDepth: bitDepth)
         }
     }

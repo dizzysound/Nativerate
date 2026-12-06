@@ -650,6 +650,76 @@ int main(int argc, char** argv)
         }
     }
 
+    // ---- #103 / #104 regressions: firmware version, NaN volume rejection, rapid A->B->A rate change, right-channel peak, factory UUID
+    {
+        // 1. Factory rejects wrong UUID
+        CFUUIDRef badUUID = CFUUIDCreateFromString(NULL, CFSTR("00000000-0000-0000-0000-000000000000"));
+        CHECK(factory(NULL, badUUID) == NULL, "#104 LSOutput_Create rejects unknown type UUID");
+        CFRelease(badUUID);
+
+        // 2. Firmware version matches Info.plist ("1.2.1")
+        AudioObjectPropertyAddress fwa = { kAudioObjectPropertyFirmwareVersion, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        CFStringRef fw = NULL; UInt32 fwsz = sizeof fw; char fwb[64] = "";
+        OSStatus fwst = I->GetPropertyData(drv, 2 /* kObjectID_Box */, 0, &fwa, 0, NULL, fwsz, &fwsz, &fw);
+        if(fw) { CFStringGetCString(fw, fwb, sizeof fwb, kCFStringEncodingUTF8); CFRelease(fw); }
+        CHECK(fwst == 0 && strcmp(fwb, "1.2.1") == 0, "#104 firmware version matches Info.plist 1.2.1 (got %s)", fwb);
+
+        // 3. NaN / Inf volume values are rejected and do not poison gVolume_*_Master_Value
+        AudioObjectPropertyAddress va = { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        Float32 vBefore = 0.5f;
+        I->SetPropertyData(drv, 9, 0, &va, 0, NULL, sizeof vBefore, &vBefore);
+        Float32 vNan = NAN, vInf = INFINITY;
+        CHECK(I->SetPropertyData(drv, 9, 0, &va, 0, NULL, sizeof vNan, &vNan) != 0, "#103 NaN scalar volume rejected");
+        CHECK(I->SetPropertyData(drv, 9, 0, &va, 0, NULL, sizeof vInf, &vInf) != 0, "#103 Inf scalar volume rejected");
+        va.mSelector = kAudioLevelControlPropertyDecibelValue;
+        CHECK(I->SetPropertyData(drv, 9, 0, &va, 0, NULL, sizeof vNan, &vNan) != 0, "#103 NaN dB volume rejected");
+        va.mSelector = kAudioLevelControlPropertyScalarValue;
+        Float32 vAfter = -1.0f; UInt32 vsz = sizeof vAfter;
+        I->GetPropertyData(drv, 9, 0, &va, 0, NULL, vsz, &vsz, &vAfter);
+        CHECK(fabsf(vAfter - 0.5f) < 1e-5f, "#103 volume unchanged after NaN/Inf rejection (got %.4f)", vAfter);
+        Float32 vRestore = 1.0f;
+        I->SetPropertyData(drv, 9, 0, &va, 0, NULL, sizeof vRestore, &vRestore);
+
+        // 4. Rapid A -> B -> A rate switch before PerformDeviceConfigurationChange runs is NOT dropped
+        AudioObjectPropertyAddress nra = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        Float64 curR = 0; UInt32 rsz = sizeof curR;
+        I->GetPropertyData(drv, kDev, 0, &nra, 0, NULL, rsz, &rsz, &curR);
+        Float64 rateB = (curR == 96000.0) ? 44100.0 : 96000.0;
+        gRequestedChange = 0;
+        I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
+        usleep(50000);
+        CHECK(gRequestedChange == (UInt64)rateB, "#103 rate change A->B requested (%llu)", gRequestedChange);
+        gRequestedChange = 0;
+        I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof curR, &curR);
+        usleep(50000);
+        CHECK(gRequestedChange == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", gRequestedChange, curR);
+        // Settle config change back to curR
+        I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
+
+        // 5. Right-channel-only audio updates othersPeakRead
+        AudioServerPlugInClientInfo otherC = { 701, 7701, false, NULL };
+        I->AddDeviceClient(drv, kDev, &otherC);
+        AudioObjectPropertyAddress ma = { 'LSmx', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        SInt32 mpid = 9999; CFNumberRef mn = CFNumberCreate(NULL, kCFNumberSInt32Type, &mpid);
+        I->SetPropertyData(drv, kDev, 0, &ma, 0, NULL, sizeof mn, &mn); CFRelease(mn);
+        // Drain any prior peak
+        a.mSelector = 'LSst'; got = NULL; sz = sizeof got; I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, &got);
+        if(got) CFRelease(got);
+        float rightOnly[256 * 2], readOut[256 * 4];
+        for(int i = 0; i < 256; i++) { rightOnly[i * 2] = 0.0f; rightOnly[i * 2 + 1] = 0.75f; }
+        cyc.mOutputTime.mSampleTime = 500000.0;
+        cyc.mInputTime.mSampleTime = 500000.0;
+        I->DoIOOperation(drv, kDev, kOut, 701, kAudioServerPlugInIOOperationProcessOutput, 256, &cyc, rightOnly, NULL);
+        I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationReadInput, 256, &cyc, readOut, NULL);
+        got = NULL; sz = sizeof got; I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, &got);
+        double peakRead = 0.0;
+        if(got) { CFNumberGetValue(CFDictionaryGetValue(got, CFSTR("othersPeakRead")), kCFNumberFloat64Type, &peakRead); CFRelease(got); }
+        CHECK(fabs(peakRead - 0.75) < 0.01, "#103 othersPeakRead captures right-channel-only signal (got %.3f)", peakRead);
+        mpid = 0; mn = CFNumberCreate(NULL, kCFNumberSInt32Type, &mpid);
+        I->SetPropertyData(drv, kDev, 0, &ma, 0, NULL, sizeof mn, &mn); CFRelease(mn);
+        I->RemoveDeviceClient(drv, kDev, &otherC);
+    }
+
     CHECK(I->StopIO(drv, kDev, 1) == 0, "StopIO");
     printf(gFail ? "\n%d FAILED\n" : "\nall passed\n", gFail);
     return gFail != 0;

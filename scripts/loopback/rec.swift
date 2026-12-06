@@ -186,10 +186,20 @@ let file = try AVAudioFile(forWriting: URL(fileURLWithPath: a[4]), settings: set
                            commonFormat: .pcmFormatFloat32, interleaved: false)
 let total = AVAudioFramePosition(secs * rate)
 let done = DispatchSemaphore(value: 0)
+let writeLock = NSLock()
 var writeError: Error?
 input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { buf, _ in
-    if file.length >= total || writeError != nil { return }
-    do { try file.write(from: buf) } catch { writeError = error; done.signal(); return }
+    writeLock.lock()
+    let hasErr = writeError != nil
+    writeLock.unlock()
+    if file.length >= total || hasErr { return }
+    do {
+        try file.write(from: buf)
+    } catch {
+        writeLock.lock(); writeError = error; writeLock.unlock()
+        done.signal()
+        return
+    }
     if file.length >= total { done.signal() }
 }
 guard let outDev = outputDevice(a[1]) else {
@@ -200,15 +210,17 @@ try engine.start()
 let timedOut = done.wait(timeout: .now() + secs + 10) == .timedOut
 engine.stop()
 input.removeTap(onBus: 0)
+let writtenFrames = file.length
 // exit() skips deinit, so close the file here or its WAV header keeps a data size of 0.
 if #available(macOS 15.0, *) { file.close() }
-if let e = writeError {
+writeLock.lock(); let err = writeError; writeLock.unlock()
+if let e = err {
     FileHandle.standardError.write("rec: file write failed: \(e)\n".data(using: .utf8)!); exit(2)
 }
 if timedOut {
-    FileHandle.standardError.write("rec: timed out with \(file.length) of \(total) frames (no input data?)\n".data(using: .utf8)!); exit(2)
+    FileHandle.standardError.write("rec: timed out with \(writtenFrames) of \(total) frames (no input data?)\n".data(using: .utf8)!); exit(2)
 }
-print("rec: \(fmt.channelCount) ch, \(Int(rate)) Hz, \(file.length) frames")
+print("rec: \(fmt.channelCount) ch, \(Int(rate)) Hz, \(writtenFrames) frames")
 // Exit 3 = the recording is fine but the output format check failed (the compare still runs).
 // Exit 4 = the device offers no integer output format at all, so the check cannot apply.
 if a.count == 6, let want = UInt32(a[5]) { finishFormatCheck(outDev, rate: rate, want: want) }

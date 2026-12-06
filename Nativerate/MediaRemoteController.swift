@@ -6,8 +6,6 @@
 //
 
 import Cocoa
-//import Combine
-//import PrivateMediaRemote
 import MediaRemoteAdapter
 
 fileprivate let kMusicAppBundle = "com.apple.Music"
@@ -19,9 +17,13 @@ class MediaRemoteController {
     private var startedAt = Date()
     private var quickRestarts = 0
 
+    private static let maxQuickRestarts = 10
+
     init(outputDevices: OutputDevices) {
 
-        Self.stopOrphanedHelpers()
+        DispatchQueue.global(qos: .utility).async {
+            Self.stopOrphanedHelpers()
+        }
         let controller = MediaController()
         self.controller = controller
 
@@ -57,6 +59,10 @@ class MediaRemoteController {
     private func listenerTerminated() {
         guard !stopped else { return }
         quickRestarts = Date().timeIntervalSince(startedAt) < 30 ? quickRestarts + 1 : 0
+        if quickRestarts > Self.maxQuickRestarts {
+            print("[MediaRemoteController] MediaRemoteAdapter helper crashed \(quickRestarts) times in a row; stopping automatic restarts")
+            return
+        }
         let delay = min(pow(2, Double(max(quickRestarts - 1, 0))), 60)
         print("[MediaRemoteController] MediaRemoteAdapter helper exited; restarting in \(Int(delay)) s")
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in

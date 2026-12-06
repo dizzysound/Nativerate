@@ -105,7 +105,7 @@ struct MenuView: View {
                 if on { outputDevices.selectedOutputDevice = nil; defaults.selectedDeviceUID = nil }
             }))
             Divider()
-            ForEach(outputDevices.outputDevices, id: \.uid) { device in
+            ForEach(outputDevices.outputDevices, id: \.id) { device in
                 Toggle(device.name, isOn: Binding(get: { outputDevices.selectedOutputDevice?.uid == device.uid }, set: { on in
                     if on { outputDevices.selectedOutputDevice = device; defaults.selectedDeviceUID = device.uid }
                 }))
@@ -118,7 +118,7 @@ struct MenuView: View {
     private var otherAppsMenu: some View {
         Menu {
             Toggle("Built-in speakers (automatic)", isOn: Binding(get: { otherApps.choice == nil }, set: { if $0 { otherApps.choice = nil } }))
-            ForEach(outputDevices.outputDevices, id: \.uid) { device in
+            ForEach(outputDevices.outputDevices, id: \.id) { device in
                 Toggle(device.name, isOn: Binding(get: { otherApps.choice == device.uid }, set: { if $0 { otherApps.choice = device.uid } }))
             }
             Divider()
@@ -241,12 +241,13 @@ struct MenuView: View {
                 panel.canChooseDirectories = false
                 panel.allowsMultipleSelection = false
                 panel.message = "Choose a script to run when the sample rate changes."
-
+                let targetDefaults = defaults
+                NSApp.activate(ignoringOtherApps: true)
                 panel.begin { response in
                     guard response == .OK else { return }
                     let path = panel.url?.path
-                    DispatchQueue.main.async { [weak defaults] in
-                        defaults?.shellScriptPath = path
+                    DispatchQueue.main.async {
+                        targetDefaults.shellScriptPath = path
                     }
                 }
             }
@@ -360,6 +361,7 @@ enum DACInfo {
     private static func bits(_ key: String) -> Int { Int(key.prefix { $0.isNumber }) ?? 0 }
 
     private static func khz(_ hz: Float64) -> String {
+        guard hz.isFinite, hz > 0 else { return "? kHz" }
         let k = hz / 1000
         return (k == k.rounded() ? String(Int(k)) : String(format: "%g", k)) + " kHz"
     }

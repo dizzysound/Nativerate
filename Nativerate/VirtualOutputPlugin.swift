@@ -28,11 +28,13 @@ final class VirtualOutputPlugin: ObservableObject {
     }
 
     @Published private(set) var state: State = .notInstalled
+    @Published private(set) var installedBuild: Int = 0
     @Published private(set) var busy = false
     /// The last install/remove failure, for the menu.
     @Published private(set) var lastError: String?
 
     private var listener: AudioObjectPropertyListenerBlock?
+    private let refreshQueue = DispatchQueue(label: "Nativerate.virtualOutputPluginRefresh", qos: .utility)
 
     private init() {
         refresh()
@@ -40,7 +42,7 @@ final class VirtualOutputPlugin: ObservableObject {
         var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
         listener = block
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main, block)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, refreshQueue, block)
     }
 
     /// The plug-in's bundle is in /Library/Audio/Plug-Ins/HAL (readable), whatever its version.
@@ -57,19 +59,27 @@ final class VirtualOutputPlugin: ObservableObject {
     }
 
     func refresh() {
-        let installed = Self.version(of: URL(fileURLWithPath: Self.installPath))
-        let bundled = bundledURL.flatMap { Self.version(of: $0) }
-        let new: State
-        if let i = installed {
-            if let b = bundled, b.build > i.build {
-                new = .outdated(installed: i.short, bundled: b.short)
+        let bundledURL = self.bundledURL
+        refreshQueue.async { [weak self] in
+            let installed = Self.version(of: URL(fileURLWithPath: Self.installPath))
+            let bundled = bundledURL.flatMap { Self.version(of: $0) }
+            let new: State
+            if let i = installed {
+                if let b = bundled, b.build > i.build {
+                    new = .outdated(installed: i.short, bundled: b.short)
+                } else {
+                    new = .installed(version: i.short)
+                }
             } else {
-                new = .installed(version: i.short)
+                new = .notInstalled
             }
-        } else {
-            new = .notInstalled
+            let build = installed?.build ?? 0
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.state != new { self.state = new }
+                if self.installedBuild != build { self.installedBuild = build }
+            }
         }
-        if Thread.isMainThread { state = new } else { DispatchQueue.main.async { self.state = new } }
     }
 
     /// Installs (or replaces) the bundled plug-in atomically: stages to `.new` with root:wheel ownership
@@ -227,8 +237,7 @@ struct DriverUpdateView: View {
             if case let .outdated(installed, bundled) = plugin.state {
                 Text("The installed Exclusive Mode driver is \(installed). This version of Nativerate carries \(bundled).")
                     .fixedSize(horizontal: false, vertical: true)
-                let build = VirtualOutputPlugin.version(of: URL(fileURLWithPath: VirtualOutputPlugin.installPath))?.build ?? 0
-                ForEach(DriverUpdatePrompt.missing(installedBuild: build), id: \.self) { line in
+                ForEach(DriverUpdatePrompt.missing(installedBuild: plugin.installedBuild), id: \.self) { line in
                     Text("• " + line).fixedSize(horizontal: false, vertical: true)
                 }
             } else {

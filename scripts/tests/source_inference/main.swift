@@ -190,5 +190,19 @@ do {
     check("#98 zero Hz rejected", DecoderInputFormat.parse("Input format: 2 ch, 0 Hz, 'alac'") == nil, true)
 }
 
+// MARK: - #103 SoundCheckLine scalar ordering & rapid-skip post-start precedence
+do {
+    let weird = "scalar 0.123 something, Sound Check off, flags 0x0, err 0, scalar 1.000"
+    check("#103 SoundCheckLine parses scalar AFTER Sound Check on/off", SoundCheckLine.parse(weird) == SoundCheckLine(on: false, scalar: 1.0), true)
+
+    var rapid = SoundCheckHistory()
+    rapid.record(unity, at: t0)
+    rapid.trackStarted(at: t0.addingTimeInterval(1))
+    rapid.record(scaled, at: t0.addingTimeInterval(3)) // late line in Track A's grace window
+    rapid.trackStarted(at: t0.addingTimeInterval(4))   // rapid skip to Track B
+    rapid.record(unity, at: t0.addingTimeInterval(5))  // Track B's own post-start unity line
+    check("#103 rapid skip: Track B's own post-start unity line beats Track A's ambiguous late scaled line", rapid.changesSamples() == false, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

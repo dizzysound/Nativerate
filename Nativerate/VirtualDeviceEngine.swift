@@ -175,8 +175,8 @@ final class VirtualDeviceEngine {
     private var finished: DispatchGroup?   // left when the engine thread ends; can be waited on more than once
     private var generation = 0             // which start() a thread belongs to
 
-    // inbox, under inboxLock: main thread / log reader -> engine thread
-    private let inboxLock = NSLock()
+    // inbox, under inboxLock (NSCondition so the engine loop wakes immediately on events without 100 Hz polling)
+    private let inboxLock = NSCondition()
     private var infoInbox: [(Date, [AnyHashable: Any])] = []
     private var lineInbox: [(Date, String)] = []
     private var soundChecks = SoundCheckHistory()  // Music's Sound Check lines from the same stream
@@ -188,10 +188,26 @@ final class VirtualDeviceEngine {
     private var serviceRestarted = false
     private var pausedBySwitchAtStop = false  // engine thread only: a switch left Music paused when stop() came
     private var logProcess: Process?       // the `log stream` that feeds lineInbox
+    private var logPipe: Pipe?
     private var logProcessStart = Date()
     private var lastStreamLineAt: Date?    // when the stream last delivered a line
     private var feedNotes: [String] = []   // what the stream's supervisor wants in the engine log
-    private var feedQuickDeaths = 0        // the stream ended within 5 s, in a row: past 5 it is left until the next step-aside or a take-back without a decoder line of its own
+    private var feedQuickDeaths = 0        // the stream ended within 30 s, in a row: past 5 it backs off until step-aside/take-back
+
+    private func wakeEngineLoopLocked() {
+        inboxLock.signal()
+    }
+
+    private func stopDecoderLogProcess() {
+        inboxLock.lock()
+        let old = logProcess; logProcess = nil
+        let oldPipe = logPipe; logPipe = nil
+        inboxLock.unlock()
+        oldPipe?.fileHandleForReading.readabilityHandler = nil
+        try? oldPipe?.fileHandleForReading.close()
+        old?.terminationHandler = nil
+        if old?.isRunning == true { old?.terminate() }
+    }
 
     // engine thread
     private var ls = AudioObjectID(0)
@@ -206,7 +222,10 @@ final class VirtualDeviceEngine {
     private var procB: AudioDeviceIOProcID?
     private var hogged = false
     private var nonMixable = false
-    private var curRate: Float64 = 0
+    private var curRate: Float64 = 0 {
+        didSet { curRateA.store(max(Int(curRate.rounded()), 44100), ordering: .relaxed) }
+    }
+    private let curRateA = Atomic<Int>(44100)
     private var playing = false
     private var lastTrackID: Int64?
     private typealias DecoderLine = (date: Date, rate: Float64, bits: Int?, lossless: Bool)
@@ -385,7 +404,9 @@ final class VirtualDeviceEngine {
     private var zeroRun = 0
     private var bPlaying = false
     private var ditherRNG: UInt32 = 0x9E3779B9 // TPDF dither state (xorshift32, never 0)
-    private var softGain: Float = 1 // B: the software volume applied to the previous buffer (0 while muted)
+    private var softGain: Float = 1 // B: the software volume applied to the previous frame (0 while muted)
+    private var cutFadeGain: Float = 1 // B: 5 ms fade-out/in envelope only during refill/trimToTarget cuts (1.0 in normal bit-perfect play)
+    private var cutFadeAction = 0      // B: 0 none, 1 refill after fade-out, 2 trimToTarget after fade-out, 3 fading back in
     private let scratch = UnsafeMutablePointer<Float>.allocate(capacity: VirtualDeviceEngine.maxFrames * 2)
     private let scratchA = UnsafeMutablePointer<Float>.allocate(capacity: VirtualDeviceEngine.maxFrames * 2)  // A: Music (ch 1-2)
     private let scratchO = UnsafeMutablePointer<Float>.allocate(capacity: VirtualDeviceEngine.maxFrames * 2)  // A: the others (ch 3-4)
@@ -427,20 +448,24 @@ final class VirtualDeviceEngine {
         RendererOutput.shared.set(soundCheck: nil)
         observer = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
-            self.inboxLock.lock(); self.infoInbox.append((Date(), note.userInfo ?? [:])); self.inboxLock.unlock()
+            self.inboxLock.lock()
+            self.infoInbox.append((Date(), note.userInfo ?? [:]))
+            if self.infoInbox.count > 500 { self.infoInbox.removeFirst(self.infoInbox.count - 500) }
+            self.wakeEngineLoopLocked()
+            self.inboxLock.unlock()
         }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.sleepRequested = true; self.inboxLock.unlock()
+            self.inboxLock.lock(); self.sleepRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.wakeRequested = true; self.inboxLock.unlock()
+            self.inboxLock.lock(); self.wakeRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         var restartAddr = CA.addr(kAudioHardwarePropertyServiceRestarted)
         let restartBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.serviceRestarted = true; self.inboxLock.unlock()
+            self.inboxLock.lock(); self.serviceRestarted = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &restartAddr, listenerQueue, restartBlock) == noErr {
             serviceRestartListener = restartBlock
@@ -473,9 +498,7 @@ final class VirtualDeviceEngine {
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, listenerQueue, block)
             serviceRestartListener = nil
         }
-        inboxLock.lock(); let old = logProcess; logProcess = nil; inboxLock.unlock()
-        old?.terminationHandler = nil
-        if old?.isRunning == true { old?.terminate() }
+        stopDecoderLogProcess()
     }
 
     /// Main thread: a thread that ended after its stop() gave up waiting frees the slot, and runs the start
@@ -492,7 +515,7 @@ final class VirtualDeviceEngine {
         let wait = slot.requestStop()
         let gen = generation
         let doneGroup = finished
-        inboxLock.lock(); stopRequested = true; quickQuit = false; inboxLock.unlock()
+        inboxLock.lock(); stopRequested = true; quickQuit = false; wakeEngineLoopLocked(); inboxLock.unlock()
         teardownLifecycleObservers()
         guard wait, let doneGroup else {
             if doneGroup?.wait(timeout: .now()) == .success {
@@ -529,7 +552,7 @@ final class VirtualDeviceEngine {
     func stop(forTermination: Bool = false) {
         guard slot.occupied else { return }
         let wait = slot.requestStop()
-        inboxLock.lock(); stopRequested = true; quickQuit = forTermination; inboxLock.unlock()
+        inboxLock.lock(); stopRequested = true; quickQuit = forTermination; wakeEngineLoopLocked(); inboxLock.unlock()
         let limit: DispatchTime = wait ? .now() + (forTermination ? 3 : 20) : .now()
         if finished?.wait(timeout: limit) == .success {
             _ = slot.ended()
@@ -556,6 +579,10 @@ final class VirtualDeviceEngine {
             if chunk.isEmpty { h.readabilityHandler = nil; return } // the stream closed: the termination handler restarts it
             guard let self else { return }
             partial.append(chunk)
+            if partial.count > 65_536 {
+                partial.removeAll(keepingCapacity: false)
+                return
+            }
             var lines: [String] = []
             while let nl = partial.firstIndex(of: 0x0A) {
                 lines.append(String(decoding: partial[partial.startIndex..<nl], as: UTF8.self))
@@ -569,8 +596,10 @@ final class VirtualDeviceEngine {
             for line in lines {
                 if let sc = SoundCheckLine.parse(line) { self.soundChecks.record(sc, at: now); sawSoundCheck = true } else { self.lineInbox.append((now, line)) }
             }
+            if self.lineInbox.count > 1000 { self.lineInbox.removeFirst(self.lineInbox.count - 1000) }
             self.lastStreamLineAt = now
             let scaledAfter = self.soundChecks.changesSamples()
+            self.wakeEngineLoopLocked()
             self.inboxLock.unlock()
             if sawSoundCheck {
                 self.publishSoundCheck()
@@ -586,14 +615,16 @@ final class VirtualDeviceEngine {
             self.inboxLock.lock()
             let current = self.logProcess === proc && !self.stopRequested
             let lived = Date().timeIntervalSince(self.logProcessStart)
-            if current { self.feedQuickDeaths = lived < 5 ? self.feedQuickDeaths + 1 : 0 }
+            if current { self.feedQuickDeaths = lived < 30 ? self.feedQuickDeaths + 1 : 0 }
             let giveUp = self.feedQuickDeaths > 5
             if current {
-                self.feedNotes.append(giveUp ? "decoder log stream keeps ending at once (status \(proc.terminationStatus)); not starting it again until the next step-aside or a take-back without a decoder line of its own" : "decoder log stream ended (status \(proc.terminationStatus), after \(Int(lived)) s); starting it again")
+                self.feedNotes.append(giveUp ? "decoder log stream keeps ending quickly (status \(proc.terminationStatus)); not starting it again until the next step-aside or a take-back without a decoder line of its own" : "decoder log stream ended (status \(proc.terminationStatus), after \(Int(lived)) s); starting it again")
+                if self.feedNotes.count > 100 { self.feedNotes.removeFirst(self.feedNotes.count - 100) }
+                self.wakeEngineLoopLocked()
             }
             self.inboxLock.unlock()
             guard current, !giveUp else { return }
-            DispatchQueue.global().asyncAfter(deadline: .now() + (lived < 5 ? 30 : 1)) { [weak self] in
+            DispatchQueue.global().asyncAfter(deadline: .now() + (lived < 30 ? 30 : 1)) { [weak self] in
                 guard let self else { return }
                 self.inboxLock.lock(); let still = self.logProcess === proc && !self.stopRequested; self.inboxLock.unlock()
                 if still { self.startDecoderLog() }
@@ -602,27 +633,37 @@ final class VirtualDeviceEngine {
         // Spawn outside inboxLock so a slow fork/exec never blocks the main-thread notification observer.
         inboxLock.lock(); let alreadyStopped = stopRequested; inboxLock.unlock()
         if alreadyStopped { out.fileHandleForReading.readabilityHandler = nil; return }
+        p.standardInput = FileHandle.nullDevice
         do {
             try p.run()
         } catch {
             out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
             inboxLock.lock()
             feedNotes.append("could not start the decoder log stream: \(error)")
+            if feedNotes.count > 100 { feedNotes.removeFirst(feedNotes.count - 100) }
             inboxLock.unlock()
             return
         }
+        try? out.fileHandleForWriting.close()
         inboxLock.lock()
         if stopRequested {
             inboxLock.unlock()
             out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
             p.terminationHandler = nil
             if p.isRunning { p.terminate() }
             return
         }
         let old = logProcess
+        let oldPipe = logPipe
         logProcess = p
+        logPipe = out
         logProcessStart = Date()
         inboxLock.unlock()
+        oldPipe?.fileHandleForReading.readabilityHandler = nil
+        try? oldPipe?.fileHandleForReading.close()
         old?.terminationHandler = nil
         if old?.isRunning == true { old?.terminate() }
     }
@@ -646,8 +687,62 @@ final class VirtualDeviceEngine {
 
     private var shouldStop: Bool { inboxLock.lock(); defer { inboxLock.unlock() }; return stopRequested }
 
+    /// Resets every piece of per-run engine state so a stop()/start() cycle never inherits stale state.
+    private func resetRunState() {
+        ls = 0; dac = 0; dacUID = ""; defaultBefore = 0; dacOut = 0
+        dacStreamStart = 0; dacStreamChCount = 0; dacStereo = (0, 1)
+        procA = nil; procB = nil; hogged = false; nonMixable = false
+        curRate = 0; playing = false; lastTrackID = nil
+        decoderRates = []; preRollLines = []
+        lossyTrackAt = nil; lossyStartAt = nil; pendingUpgrade = nil
+        armAt = nil; armedAt = nil; lateArmAt = nil; armForSkip = false
+        gridLast = (0, 0, 0, 0, 0, 0); gridLastAt = .distantPast
+        gridTotal = (0, 0, 0, 0, 0, 0); gridPending = nil; gridNear = false
+        lastInfoAt = .distantPast; noticeTap = nil; gridSince = nil
+        gridVerdict = nil; gridAwaitClean = nil; logBits = nil
+        depthFromLine = false; depthAdopted = false; decisionLineAt = nil
+        takeBackLine = false; takeBackLossyAt = nil; wantBits = nil; appliedWant = nil
+        sourceLossy = false; sourceKnown = true; trackStartedLossy = false
+        upgradedToLossless = false; newestDecoderLossy = false; gridInferredLossy = false
+        latchedAt = nil; gatePending = false; lastNewTrackAt = nil; ownLinesUntil = nil
+        trackRate = nil; musicRateUnverified = false; awaiting = nil
+        gateMarkedAt = nil; gateWaitsForMusic = false; regateOnSilence = false
+        steppedAside = false; steppedAsideForSleep = false; idleSince = nil
+        resumeInfo = nil; resumeRetryAt = nil; musicListWrong = false
+        mutedRetryAt = .distantPast; missingDACUntil = .distantPast
+        dacMissingLogged = false; missingLSUntil = .distantPast
+        musicOnlyPID = 0; alertsBefore = 0; musicOnlyMissingLogged = false
+        othersDevice = 0; othersChoice = nil; othersDone = nil; othersLaunched = nil
+        strayMarkerAt = nil; setUpAt = nil; inputSeen = false; inRoutine = false
+        switches = 0; scriptRate = 0; reportedLatency = -1
+        overshootLogged = nil; ditherLogged = nil; softwareVolumeLogged = nil
+        settingsCheckDue = true
+        softGain = 1; cutFadeGain = 1; cutFadeAction = 0; bPlaying = false; zeroRun = 0; gapRun = 0
+        dropInput.store(0, ordering: .releasing)
+        marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
+        command.store(0, ordering: .releasing); latchZeros.store(0, ordering: .releasing)
+        gate.store(0, ordering: .releasing); trimIdle.store(0, ordering: .releasing)
+        refill.store(0, ordering: .releasing); trimToTarget.store(0, ordering: .releasing)
+        formatDirty.store(0, ordering: .releasing)
+        outFormat.store(0, ordering: .releasing)
+    }
+
+    private func waitWhileIdleUntilStop() {
+        stopDecoderLogProcess()
+        inboxLock.lock()
+        infoInbox = []; lineInbox = []; feedNotes = []
+        while !stopRequested {
+            inboxLock.wait(until: Date().addingTimeInterval(0.5))
+            if !infoInbox.isEmpty || !lineInbox.isEmpty || !feedNotes.isEmpty {
+                infoInbox = []; lineInbox = []; feedNotes = []
+            }
+        }
+        inboxLock.unlock()
+    }
+
     private func run() {
         defer { othersBuild.abandon() } // every exit: a player still being built has no loop left to take it
+        resetRunState()
         log.start()
         log("engine started (virtual device)")
         if let note = UserDefaults.standard.string(forKey: Self.recoveryNoteKey) {
@@ -664,7 +759,7 @@ final class VirtualDeviceEngine {
             activeRecorder.store(0, ordering: .releasing)
             recorder = nil
             log("engine idle until it is turned off; the output is unchanged")
-            while !shouldStop { Thread.sleep(forTimeInterval: 0.1) }
+            waitWhileIdleUntilStop()
             log.close()
             return
         }
@@ -673,28 +768,21 @@ final class VirtualDeviceEngine {
         // setUp reads Music's state itself.
         inboxLock.lock(); let stale = infoInbox.count; infoInbox = []; inboxLock.unlock()
         if stale > 0 { log("dropped \(stale) Music notices from before setup") }
-        // The engine object outlives a stop/start (the menu toggles it). A run that ended stepped aside,
-        // or after a failed take-back (which leaves the flag set), must not hand its idle state to the
-        // new run: setUp below takes the DAC and runs B, and the first Playing would then "take the
-        // output back" from our own B (GitHub #47: hog owner == own pid, the "other client" was B).
-        if steppedAside || resumeInfo != nil || resumeRetryAt != nil {
-            log("new run: dropping the idle state the last run left (stepped aside \(steppedAside), take-back pending \(resumeInfo != nil), retry holdoff \(resumeRetryAt != nil))")
-        }
-        steppedAside = false; resumeInfo = nil; resumeRetryAt = nil; idleSince = nil
-        // Also from the last run: stepAside() left dropInput at 1 (A would write nothing to the ring, and a
-        // same-rate first track never goes through switchRate, which clears it); lastTrackID would make the
-        // first Playing of the track already playing a "resume" that skips the rate decision.
-        dropInput.store(0, ordering: .releasing); lastTrackID = nil; trackRate = nil
         guard setUp() else {
             othersBuild.abandon() // setUp can fail after it launched the player; nothing takes it while idle
             activeRecorder.store(0, ordering: .releasing)
             recorder?.finish(); recorder = nil
             log("setup failed; engine idle until it is turned off")
-            while !shouldStop { Thread.sleep(forTimeInterval: 0.1) }
+            waitWhileIdleUntilStop()
             log.close()
             return
         }
         var lastCheck = Date(), lastPLL = Date(), lastStatus = Date(), lastFormatCheck = Date(), lastMusicOnly = Date()
+        var releaseWhenIdleCached = UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle)
+        var idleLimitCached: TimeInterval = {
+            let v = UserDefaults.standard.double(forKey: "RendererIdleSeconds")
+            return v > 0 ? v : 60
+        }()
         var lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
         var lastWatchA = aCycles.load(ordering: .relaxed), lastWatchB = bCycles.load(ordering: .relaxed)
         var stallCountA = 0, stallCountB = 0
@@ -784,7 +872,14 @@ final class VirtualDeviceEngine {
                 }
                 lastWatchA = curA; lastWatchB = curB
             }
-            if now.timeIntervalSince(lastCheck) >= 1 { lastCheck = now; checkDevicesAndMusic(); followOthersChoice() }
+            if now.timeIntervalSince(lastCheck) >= 1 {
+                lastCheck = now
+                releaseWhenIdleCached = UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle)
+                let v = UserDefaults.standard.double(forKey: "RendererIdleSeconds")
+                idleLimitCached = v > 0 ? v : 60
+                checkDevicesAndMusic()
+                followOthersChoice()
+            }
             // Music relaunched (new pid): its first audio must not go to the speakers for long
             if now.timeIntervalSince(lastMusicOnly) >= 0.25 { lastMusicOnly = now; if !inRoutine { syncMusicOnly() } }
             tickLatchAndGate()
@@ -824,9 +919,8 @@ final class VirtualDeviceEngine {
                 volume.softwareVolumeChanged()
             }
             if let r = resumeInfo { resumeInfo = nil; resumeFromIdle(r.info, at: r.at) }
-            if !steppedAside, !inRoutine, !playing, let since = idleSince, UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle) {
-                let limit = max(UserDefaults.standard.double(forKey: "RendererIdleSeconds"), 0) > 0 ? UserDefaults.standard.double(forKey: "RendererIdleSeconds") : 60
-                if now.timeIntervalSince(since) >= limit { stepAside(after: limit) }
+            if !steppedAside, !inRoutine, !playing, let since = idleSince, releaseWhenIdleCached {
+                if now.timeIntervalSince(since) >= idleLimitCached { stepAside(after: idleLimitCached) }
             }
             if !inRoutine, settingsCheckDue || MusicSettingsCheck.shared.recheck.exchange(0, ordering: .acquiringAndReleasing) != 0 {
                 settingsCheckDue = false
@@ -840,7 +934,17 @@ final class VirtualDeviceEngine {
                 log("\(Int(curRate)) Hz fill \(ring.fill) scalar \(String(format: "%.9f", lsScalar)) under \(ring.underruns.load(ordering: .relaxed)) over \(ring.overruns.load(ordering: .relaxed)); clock \(clock), DAC scalar \(dacScalar); \(RendererLog.wallClock.string(from: now))")
                 if musicOnlyPID != 0 { log("music only: \(musicOnlyStatus())") }
             }
-            Thread.sleep(forTimeInterval: 0.01)
+            // Adaptive condition wait: wakes immediately on inbox/stop/sleep/format events without 100 Hz idle polling.
+            let urgent = gatePending || awaiting != nil || armAt != nil || armedAt != nil || latchedAt != nil
+                || pendingUpgrade != nil || resumeInfo != nil || marker.load(ordering: .relaxed) >= 0
+                || formatDirty.load(ordering: .relaxed) != 0 || recorder != nil
+            let sleepInterval: TimeInterval = urgent ? 0.01 : (steppedAside || !playing ? 0.25 : 0.05)
+            inboxLock.lock()
+            if !stopRequested && infoInbox.isEmpty && lineInbox.isEmpty && feedNotes.isEmpty
+                && !sleepRequested && !wakeRequested && !serviceRestarted {
+                inboxLock.wait(until: Date().addingTimeInterval(sleepInterval))
+            }
+            inboxLock.unlock()
         }
         tearDown(restoreDefault: true, resumeMusic: true)
         // Both IOProcs are stopped and destroyed by tearDown(); safe to detach and finalize recorder.
@@ -899,7 +1003,11 @@ final class VirtualDeviceEngine {
             if done() { return true }
             pump()
             recorder?.drain()
-            Thread.sleep(forTimeInterval: 0.005)
+            inboxLock.lock()
+            if !stopRequested && infoInbox.isEmpty && lineInbox.isEmpty {
+                inboxLock.wait(until: min(end, Date().addingTimeInterval(0.015)))
+            }
+            inboxLock.unlock()
         }
         return done()
     }
@@ -1259,6 +1367,7 @@ final class VirtualDeviceEngine {
             let mutedPacked = fresh.bytes > 0 ? fresh.asMuted.packed : now.asMuted.packed
             self.outFormat.store(mutedPacked, ordering: .releasing)
             self.formatDirty.store(1, ordering: .releasing)
+            self.inboxLock.lock(); self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         formatListener = block
         listenedStream = dacOut
@@ -1274,6 +1383,8 @@ final class VirtualDeviceEngine {
         AudioObjectRemovePropertyListenerBlock(listenedStream, &a, listenerQueue, block)
         a = CA.addr(kAudioStreamPropertyPhysicalFormat)
         AudioObjectRemovePropertyListenerBlock(listenedStream, &a, listenerQueue, block)
+        // Drain any already-enqueued callbacks on listenerQueue so a stale callback cannot mute a new DAC.
+        listenerQueue.sync {}
         formatListener = nil
     }
 
@@ -2305,7 +2416,8 @@ final class VirtualDeviceEngine {
     private static func relaunch() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"", "relaunch", Bundle.main.bundlePath]
+        // Cap the wait loop at 60 s (300 x 0.2 s) so a stalled terminate() never leaves an infinite shell.
+        p.arguments = ["-c", "i=0; while kill -0 \(getpid()) 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; kill -0 \(getpid()) 2>/dev/null || /usr/bin/open \"$1\"", "relaunch", Bundle.main.bundlePath]
         do { try p.run() } catch { print("[Exclusive Mode] relaunch failed: \(error)"); return }
         NSApp.terminate(nil)
     }
@@ -2610,7 +2722,8 @@ final class VirtualDeviceEngine {
             updateOutFormat()
         }
         command.store(2, ordering: .releasing)
-        _ = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
+        let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
+        if !flushed { _ = command.compareExchange(expected: 2, desired: 0, ordering: .acquiringAndReleasing) }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
         recorder?.segmentOut(seg >= 0 ? seg : outFrames.load(ordering: .acquiring), r)
@@ -2634,26 +2747,24 @@ final class VirtualDeviceEngine {
             log("  Music was paused by the listener (before or during the switch): stays paused; switch \(switches) done \(ms(t)) after the request")
             return
         }
-        let pos = scripts.position() ?? 0
-        // measured to the pause, not to now: the paused position doesn't advance during the switch (it
-        // was measured to now, so a mid-track switch replayed the switch's own duration, ~1.5 s)
+        let rawPos = scripts.position()
         let played = pauseTime.timeIntervalSince(tPlay) + 0.05
-        var startPos = pos - played - 0.1
-        // near the start is the start: the estimate can come up short (0.530 on the Babyface bench),
-        // and a restart that skips a track's first half-second is heard. Not 0: a new track paused at its
-        // Playing reads 0.000 with its first 0.16-0.5 s already rendered (and dropped above), and "set
-        // to 0" is then a no-op: the play resumed there, every switch at a boundary (loopback bench,
-        // Executor, Normal margin, 2026-10-03). Inferred, not measured: Music's position is its render
-        // point less the reported latency, which is the Switch Margin (0.35-0.75 s), so the lost head
-        // scales with it. 0.001 is a real seek (resumed at 1.4 ms on the bench).
-        if startPos < 2 { startPos = 0.001 }
-        _ = scripts.setPosition(startPos)
+        var startPos: Double?
+        if let pos = rawPos {
+            // measured to the pause, not to now: the paused position doesn't advance during the switch
+            var s = pos - played - 0.1
+            // near the start is the start (0.001 is a real seek when position reads 0.000).
+            if s < 2 { s = 0.001 }
+            startPos = s
+            _ = scripts.setPosition(s)
+        }
         // never let Music start on whatever coreaudiod fell back to
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
         _ = scripts.play()
         // the play re-creates this track's decoder: that line is its own, not a next track's
         ownLinesUntil = max(ownLinesUntil ?? .distantPast, Date().addingTimeInterval(1))
-        log("  rewound to \(String(format: "%.3f", startPos)) (was \(String(format: "%.3f", pos)), played ~\(String(format: "%.3f", played)) s), play; switch \(switches) done \(ms(t)) after the request")
+        let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(String(format: "%.3f", rawPos ?? 0)), played ~\(String(format: "%.3f", played)) s)" } ?? "position unreadable (not rewound)"
+        log("  \(posDesc), play; switch \(switches) done \(ms(t)) after the request")
         confirmPlaying()
     }
 
@@ -3049,15 +3160,32 @@ final class VirtualDeviceEngine {
         case 2: // the DAC runs at the new rate: drop the wrong-rate start and the pause fade, refill
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
             ring.trim(keep: 0); bPlaying = false
+            cutFadeGain = 1; cutFadeAction = 0
             outSegmentAt.store(outFrames.load(ordering: .relaxed), ordering: .releasing)
         default: break
         }
-        if refill.exchange(0, ordering: .acquiringAndReleasing) != 0 { bPlaying = false }
-        if trimToTarget.exchange(0, ordering: .acquiringAndReleasing) != 0, marker.load(ordering: .acquiring) < 0 { ring.trim(keep: targetFill) }
+        let rampFrames = max(64, Int(Double(curRateA.load(ordering: .relaxed)) * 0.005)) // ~5 ms regardless of rate/buffer size
+        let rampStep: Float = 1.0 / Float(rampFrames)
+        if refill.exchange(0, ordering: .acquiringAndReleasing) != 0 {
+            if bPlaying && cutFadeGain > 0 {
+                cutFadeAction = 1 // fade out over 5 ms, then pause for refill
+            } else {
+                bPlaying = false; cutFadeGain = 0; cutFadeAction = 3
+            }
+        }
+        if trimToTarget.exchange(0, ordering: .acquiringAndReleasing) != 0, marker.load(ordering: .acquiring) < 0 {
+            if bPlaying && cutFadeGain > 0 {
+                cutFadeAction = 2 // fade out over 5 ms, then trim and fade back in
+            } else {
+                ring.trim(keep: targetFill)
+            }
+        }
         let m = marker.load(ordering: .acquiring)
-        // drop only zeros: the startup backlog, and Music's silence while it isn't playing
-        if (!bPlaying || trimIdle.load(ordering: .relaxed) != 0), m < 0, lastNZ.load(ordering: .acquiring) <= ring.readPos, ring.fill > targetFill {
-            ring.trim(keep: targetFill)
+        // Snapshot ring.written BEFORE checking lastNZ so a concurrent renderA write of a new track's
+        // first samples can never be trimmed past (idle-trim race fix).
+        let wiSnap = ring.written
+        if (!bPlaying || trimIdle.load(ordering: .relaxed) != 0), m < 0, lastNZ.load(ordering: .acquiring) <= ring.readPos, wiSnap - ring.readPos > targetFill {
+            ring.trim(upTo: wiSnap, keep: targetFill)
         }
         if !bPlaying && ring.fill >= targetFill { bPlaying = true }
         if bPlaying {
@@ -3069,21 +3197,49 @@ final class VirtualDeviceEngine {
             // release-only step-aside waited out the switch's 1 s for this: "boundary NOT reached")
             if m >= 0 && ring.readPos >= m { atBoundary.store(1, ordering: .releasing) }
         }
+        var cutScaled = false
+        if cutFadeAction != 0 || cutFadeGain < 1 {
+            if cutFadeAction == 1 || cutFadeAction == 2 {
+                for k in 0..<n {
+                    cutFadeGain = max(0, cutFadeGain - rampStep)
+                    scratch[k * 2] *= cutFadeGain; scratch[k * 2 + 1] *= cutFadeGain
+                }
+                cutScaled = true
+                if cutFadeGain <= 0 {
+                    if cutFadeAction == 1 {
+                        bPlaying = false
+                        cutFadeAction = 3 // fade back in once refilled
+                    } else {
+                        if marker.load(ordering: .acquiring) < 0 { ring.trim(keep: targetFill) }
+                        cutFadeAction = 3 // fade back in immediately on next buffer
+                    }
+                }
+            } else if cutFadeAction == 3 && bPlaying {
+                for k in 0..<n {
+                    cutFadeGain = min(1, cutFadeGain + rampStep)
+                    scratch[k * 2] *= cutFadeGain; scratch[k * 2 + 1] *= cutFadeGain
+                }
+                cutScaled = true
+                if cutFadeGain >= 1 { cutFadeAction = 0 }
+            }
+        }
         if muted {
             for b in outs { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
         } else {
-            // software volume / mute (a DAC with no volume control): a ramp over the buffer, so a step or a mute doesn't click
+            // software volume / mute (a DAC with no volume control): rate-scaled ~5 ms ramp across
+            // buffers so high sample rates (192/384 kHz) with small buffers never click.
             let target = SoftwareVolume.shared.effectiveGain
-            var scaled = false
+            var scaled = cutScaled
             if target != 1 || softGain != 1 {
-                let from = softGain
-                let step = (target - from) / Float(n)
+                let startedNonZero = softGain > 0
+                var g = softGain
                 for k in 0..<n {
-                    let g = k == n - 1 ? target : from + step * Float(k + 1)
+                    if g < target { g = min(target, g + rampStep) }
+                    else if g > target { g = max(target, g - rampStep) }
                     scratch[k * 2] *= g; scratch[k * 2 + 1] *= g
                 }
-                softGain = target
-                scaled = target > 0 || from > 0
+                softGain = g
+                if target > 0 || startedNonZero || g > 0 { scaled = true }
             }
             fmt.write(outs, scratch, n, &ditherRNG, scaled: scaled)
         }
@@ -3103,7 +3259,7 @@ final class VirtualDeviceEngine {
 
     private func waitPlain(_ seconds: TimeInterval, _ cond: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(seconds)
-        while Date() < end { if cond() { return true }; Thread.sleep(forTimeInterval: 0.005) }
+        while Date() < end { if cond() { return true }; Thread.sleep(forTimeInterval: 0.015) }
         return cond()
     }
 
@@ -3359,8 +3515,15 @@ final class VRing: @unchecked Sendable {
 
     /// Consumer side: drop the oldest frames so at most `keep` remain.
     func trim(keep: Int) {
-        let rd = r.load(ordering: .relaxed), wi = w.load(ordering: .acquiring)
-        if wi - rd > keep { r.store(wi - keep, ordering: .releasing) }
+        trim(upTo: w.load(ordering: .acquiring), keep: keep)
+    }
+
+    /// Consumer side: drop the oldest frames up to a snapshotted write position `wi` so at most
+    /// `keep` frames prior to `wi` remain (never advances past audio written after `wi`).
+    func trim(upTo wi: Int, keep: Int) {
+        let rd = r.load(ordering: .relaxed)
+        let target = wi - keep
+        if target > rd { r.store(target, ordering: .releasing) }
     }
 }
 
@@ -3400,7 +3563,7 @@ final class VRecorder {
         FileManager.default.createFile(atPath: prefix + ".clock.csv", contents: "t,fill,phase,err,dacScalarHAL,lsScalarHAL,lsScalarSet,overruns,underruns,aCycles,bCycles,rate\n".data(using: .utf8))
         guard let a = FileHandle(forWritingAtPath: prefix + ".in.f32"), let b = FileHandle(forWritingAtPath: prefix + ".out.f32"),
               let c = FileHandle(forWritingAtPath: prefix + ".clock.csv") else { return nil }
-        fIn = a; fOut = b; csv = c; csv.seekToEndOfFile()
+        fIn = a; fOut = b; csv = c; _ = try? csv.seekToEnd()
         cycA = .allocate(capacity: maxCycles * 3); cycB = .allocate(capacity: maxCycles * 3)
     }
 
@@ -3421,7 +3584,7 @@ final class VRecorder {
 
     func clock(fill: Int, phase: Double, err: Double, dac: Double, lsSet: Double, over: Int, under: Int, a: Int, b: Int, rate: Double) {
         let line = String(format: "%.2f,%d,%.2f,%.3f,%.9f,%.9f,%.9f,%d,%d,%d,%d,%.0f\n", Date().timeIntervalSince(t0), fill, phase, err, dac, lsSet, lsSet, over, under, a, b, rate)
-        csv.write(line.data(using: .utf8)!)
+        if let data = line.data(using: .utf8) { try? csv.write(contentsOf: data) }
     }
 
     func drain() {
@@ -3431,7 +3594,7 @@ final class VRecorder {
             r.read(buf, n)
             let done = isIn ? framesIn : framesOut
             let keep = max(0, min(n, maxFrames - done))
-            if keep > 0 { f.write(Data(bytes: buf, count: keep * 8)) }
+            if keep > 0 { try? f.write(contentsOf: Data(bytes: buf, count: keep * 8)) }
             if isIn { framesIn += n } else { framesOut += n }
         }
     }
@@ -3678,6 +3841,7 @@ final class VolumeForwarder {
 
     private let queue = DispatchQueue(label: "RendererEngine.volume")
     private let log: (String) -> Void
+    private let activeFlag = Atomic<Int>(0)
     // on the queue
     private var active = false
     private var ls = AudioObjectID(0), dac = AudioObjectID(0), dacUID = ""
@@ -3718,6 +3882,7 @@ final class VolumeForwarder {
                 log("volume: DAC has no settable output volume; \(soft ? "software volume on (the keys scale the output)" : "the volume keys change nothing (audio stays at unity)"); mute outputs silence; slider -> \(String(format: "%.4f", level)): \(Self.set(ls, kAudioDevicePropertyVolumeScalar, 0, level)), mute -> \(pinnedMuted ? 1 : 0): \(Self.set(ls, kAudioDevicePropertyMute, 0, pinnedMuted ? 1 : 0))")
                 applySoftware(level: level, muted: pinnedMuted)
                 active = true
+                activeFlag.store(1, ordering: .releasing)
                 return
             }
             applySoftware(level: 1, muted: false)
@@ -3732,6 +3897,7 @@ final class VolumeForwarder {
             let map = useDB ? "linear in dB, \(Int(topDB)) to \(Int(topDB - rangeDB)) dB (\(String(format: "%.1f", rangeDB / 16)) dB per key step)\(dbDirect ? ", set in dB (no dB -> scalar on the DAC)" : "")" : "DAC scalar (no dB controls)"
             log("volume: forwarding to DAC element\(vols.count > 1 ? "s" : "") \(vols.map(String.init).joined(separator: ",")) (\(Self.db(dac, vols[0])) dB), \(map); mute \(mutes.isEmpty ? "emulated (DAC has none)" : "to element\(mutes.count > 1 ? "s" : "") \(mutes.map(String.init).joined(separator: ","))"); slider -> \(String(format: "%.4f", level)): \(st), mute -> \(muted ? 1 : 0): \(mst)")
             active = true
+            activeFlag.store(1, ordering: .releasing)
         }
         for sel in [kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute] {
             listen(ls, AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeOutput, mElement: 0)) { $0.push() }
@@ -3743,22 +3909,27 @@ final class VolumeForwarder {
     }
 
     /// Engine thread: listeners off; a DAC muted by volume gets its level back.
+    /// Uses an atomic flag + bounded wait so a stalled Core Audio volume call on `queue` cannot wedge teardown.
     func stop() {
+        activeFlag.store(0, ordering: .releasing)
         for (obj, a, block) in listeners { var a = a; AudioObjectRemovePropertyListenerBlock(obj, &a, queue, block) }
         listeners = []
-        queue.sync {
-            guard active else { return }
-            active = false
-            if emulatedMute {
-                log("volume: unmuting the DAC as the engine lets go (\(String(format: "%.4f", mutedLevel))): \(setDACScalar(mutedLevel))")
-                emulatedMute = false
+        let done = DispatchSemaphore(value: 0)
+        queue.async { [weak self] in
+            defer { done.signal() }
+            guard let self, self.active else { return }
+            self.active = false
+            if self.emulatedMute {
+                self.log("volume: unmuting the DAC as the engine lets go (\(String(format: "%.4f", self.mutedLevel))): \(self.setDACScalar(self.mutedLevel))")
+                self.emulatedMute = false
                 UserDefaults.standard.removeObject(forKey: Self.mutedKey)
             }
             // nothing drives it now: leave it reading unity, which is what it passes
-            _ = Self.set(ls, kAudioDevicePropertyVolumeScalar, 0, 1); _ = Self.set(ls, kAudioDevicePropertyMute, 0, 0)
+            _ = Self.set(self.ls, kAudioDevicePropertyVolumeScalar, 0, 1); _ = Self.set(self.ls, kAudioDevicePropertyMute, 0, 0)
             RendererOutput.shared.set(softwareVolume: nil) // B's gain is left as it is: the next start() publishes the new one while B is muted
-            pinned = false
+            self.pinned = false
         }
+        _ = done.wait(timeout: .now() + 2)
     }
 
     /// Engine thread, when Settings > Exclusive Mode > Software volume changes: a DAC with no volume starts or stops scaling.
@@ -3778,7 +3949,9 @@ final class VolumeForwarder {
 
     private func listen(_ obj: AudioObjectID, _ a: AudioObjectPropertyAddress, _ body: @escaping (VolumeForwarder) -> Void) {
         var a = a
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in if let self, self.active { body(self) } }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            if let self, self.activeFlag.load(ordering: .acquiring) != 0, self.active { body(self) }
+        }
         let st = AudioObjectAddPropertyListenerBlock(obj, &a, queue, block)
         if st == noErr { listeners.append((obj, a, block)) } else { log("volume: listener on \(obj) el \(a.mElement): \(st)") }
     }

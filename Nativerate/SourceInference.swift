@@ -89,10 +89,17 @@ struct SoundCheckLine: Equatable {
 
     static func parse(_ line: String) -> SoundCheckLine? {
         let on: Bool
-        if line.contains("Sound Check on,") { on = true } else if line.contains("Sound Check off,") { on = false } else { return nil }
-        guard let r = line.range(of: "scalar ") else { return nil }
-        let digits = line[r.upperBound...].prefix { $0.isNumber || $0 == "." }
-        guard let scalar = Double(digits) else { return nil }
+        let after: Substring
+        if let r = line.range(of: "Sound Check on,") {
+            on = true; after = line[r.upperBound...]
+        } else if let r = line.range(of: "Sound Check off,") {
+            on = false; after = line[r.upperBound...]
+        } else {
+            return nil
+        }
+        guard let sr = after.range(of: "scalar ") else { return nil }
+        let digits = after[sr.upperBound...].prefix { $0.isNumber || $0 == "." }
+        guard let scalar = Double(digits), scalar.isFinite else { return nil }
         return SoundCheckLine(on: on, scalar: scalar)
     }
 }
@@ -154,11 +161,18 @@ struct SoundCheckHistory {
     }
 
     /// The line that stands for the playing track; nil when none is known.
+    /// When the only pre-start candidate is an ambiguous line from the previous track's grace window,
+    /// an unambiguous post-start line logged for this track takes precedence over it.
     func forTrack(grace: TimeInterval = 5) -> SoundCheckLine? {
         guard let start = trackStart else { return nil }
+        let postLines = entries.filter { $0.at > start && $0.at.timeIntervalSince(start) <= grace }.map { $0.line }
         var lines: [SoundCheckLine] = []
-        if let before = preStartLine(start, grace: grace) { lines.append(before) }
-        lines += entries.filter { $0.at > start && $0.at.timeIntervalSince(start) <= grace }.map { $0.line }
+        if let cleanBefore = lineBeforeStart(start, after: previousTrackStart, grace: grace) {
+            lines.append(cleanBefore)
+        } else if postLines.isEmpty, let ambiguousBefore = preStartLine(start, grace: grace) {
+            lines.append(ambiguousBefore)
+        }
+        lines += postLines
         return lines.first { $0.changesSamples } ?? lines.last
     }
 

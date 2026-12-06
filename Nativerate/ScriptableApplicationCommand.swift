@@ -14,9 +14,9 @@ class ScriptableApplicationCommand: NSScriptCommand {
             return -1000
         }
         let od = delegate.outputDevices
-        guard let sampleRate = od?.currentSampleRate else {
+        guard let sampleRate = od?.currentSampleRate, sampleRate.isFinite, sampleRate > 0 else {
             return -1
         }
-        return Int(sampleRate * 1000)
+        return Int((sampleRate * 1000).rounded())
     }
 }

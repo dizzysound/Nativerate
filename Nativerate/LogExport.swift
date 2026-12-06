@@ -17,13 +17,16 @@ import Foundation
 final class LogExport: ObservableObject {
     static let shared = LogExport()
     @Published private(set) var busy = false
+    private var panelOpen = false
 
     /// Hours of unified log to search (the coffee failure needed 40 min of context; the overnight
     /// clock problem, hours).
     static let hours = 4
 
     func export() {
-        guard !busy else { return }
+        guard !busy, !panelOpen else { return }
+        panelOpen = true
+        defer { panelOpen = false }
         let stamp = Self.fileStamp.string(from: Date())
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Nativerate-Logs-\(stamp).zip"
@@ -33,6 +36,7 @@ final class LogExport: ObservableObject {
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         export(to: dest, stamp: stamp) { error in
             if let error {
+                NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "Export logs failed"
                 alert.informativeText = "\(error)"
@@ -56,7 +60,12 @@ final class LogExport: ObservableObject {
         }
     }
 
-    static let fileStamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; return f }()
+    static let fileStamp: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f
+    }()
 
     private static let maxUnifiedLogBytes = 25 * 1024 * 1024
     private static let maxCommandOutputBytes = 8 * 1024 * 1024
@@ -100,16 +109,27 @@ final class LogExport: ObservableObject {
         for f in (try? fm.contentsOfDirectory(atPath: logs.path)) ?? [] where f.hasPrefix("Nativerate-") && f.hasSuffix(".log") {
             try? fm.copyItem(at: logs.appendingPathComponent(f), to: root.appendingPathComponent(f))
         }
-        let reports = logs.appendingPathComponent("DiagnosticReports")
-        let recent = ((try? fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        // Collect crash reports from both user and system DiagnosticReports (_coreaudiod crashes live in /Library/Logs/DiagnosticReports).
+        let reportDirs = [
+            logs.appendingPathComponent("DiagnosticReports"),
+            URL(fileURLWithPath: "/Library/Logs/DiagnosticReports")
+        ]
+        let recent = reportDirs.flatMap { dir in
+            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        }
             .filter { $0.lastPathComponent.hasPrefix("Nativerate") || $0.lastPathComponent.hasPrefix("coreaudiod") }
             .compactMap { u -> (URL, Date)? in (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { (u, $0) } }
             .filter { Date().timeIntervalSince($0.1) < 14 * 86400 }
-            .sorted { $0.1 > $1.1 }.prefix(5)
+            .sorted { $0.1 > $1.1 }.prefix(10)
         if !recent.isEmpty {
             let dir = root.appendingPathComponent("DiagnosticReports")
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            for (u, _) in recent { try? fm.copyItem(at: u, to: dir.appendingPathComponent(u.lastPathComponent)) }
+            for (u, _) in recent {
+                let destURL = dir.appendingPathComponent(u.lastPathComponent)
+                if !fm.fileExists(atPath: destURL.path) {
+                    try? fm.copyItem(at: u, to: destURL)
+                }
+            }
         }
 
         group.wait()
@@ -372,7 +392,10 @@ enum AudioSnapshot {
         var a = CA.addr(sel, scope)
         var z = UInt32(MemoryLayout<T>.size)
         guard AudioObjectHasProperty(obj, &a) else { return initial }
-        AudioObjectGetPropertyData(obj, &a, 0, nil, &z, &v)
+        _ = withUnsafeMutableBytes(of: &v) { ptr in
+            guard let base = ptr.baseAddress else { return OSStatus(kAudioHardwareBadObjectError) }
+            return AudioObjectGetPropertyData(obj, &a, 0, nil, &z, base)
+        }
         return v
     }
 

@@ -30,6 +30,7 @@ final class OtherAppsOutput: ObservableObject {
     @Published private(set) var volume: Float = 0
     @Published private(set) var muted = false
     @Published private(set) var hardwareVolume = false
+    @Published private(set) var hardwareMute = false
     @Published private(set) var controlledName = ""
 
     private let lock = NSLock()
@@ -53,10 +54,16 @@ final class OtherAppsOutput: ObservableObject {
     }
 
     /// Where other apps should play, given the DAC: a device, or nil (muted) with the reason.
+    /// Always excludes the virtual device and private aggregates to prevent audio feedback loops.
     static func resolve(dac: AudioObjectID) -> (device: AudioObjectID?, note: String) {
         let c = UserDefaults.standard.string(forKey: choiceKey)
         if c == mute { return (nil, "muted (chosen in Other apps and alerts)") }
-        if let c, let d = CA.devices().first(where: { CA.string($0, kAudioDevicePropertyDeviceUID) == c && CA.hasOutput($0) }) {
+        if let c, c != VirtualDeviceEngine.deviceUID,
+           let d = CA.devices().first(where: {
+               CA.string($0, kAudioDevicePropertyDeviceUID) == c
+                   && CA.hasOutput($0)
+                   && !VirtualDeviceEngine.isPrivateAggregate(CA.string($0, kAudioObjectPropertyName))
+           }) {
             if d != dac { return (d, "chosen") }
             if let sp = VirtualDeviceEngine.builtInSpeakers(excluding: dac) { return (sp, "the chosen \(CA.string(d, kAudioObjectPropertyName)) is the DAC; built-in speakers instead") }
             return (nil, "muted (the chosen device is the DAC, and no built-in speakers besides it)")
@@ -92,6 +99,7 @@ final class OtherAppsOutput: ObservableObject {
             volume = savedGain
         }
         let m = Self.elements(d, kAudioDevicePropertyMute)
+        hardwareMute = !m.isEmpty
         muted = m.first.flatMap { Self.get(d, kAudioDevicePropertyMute, $0) }.map { $0 != 0 } ?? false
     }
 
@@ -126,7 +134,11 @@ final class OtherAppsOutput: ObservableObject {
             return AudioObjectHasProperty(d, &a) && AudioObjectIsPropertySettable(d, &a, &s) == noErr && s.boolValue
         }
         if settable(kAudioObjectPropertyElementMain) { return [kAudioObjectPropertyElementMain] }
-        return [1, 2].filter(settable)
+        var pref = [UInt32](repeating: 0, count: 2)
+        var pa = CA.addr(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
+        var pz = UInt32(8)
+        let pair: [UInt32] = AudioObjectGetPropertyData(d, &pa, 0, nil, &pz, &pref) == noErr && pref[0] >= 1 && pref[1] >= 1 ? pref : [1, 2]
+        return Array(Set(pair)).sorted().filter(settable)
     }
 
     private static func get(_ d: AudioObjectID, _ sel: AudioObjectPropertySelector, _ e: UInt32) -> Float? {
@@ -187,7 +199,7 @@ struct OtherAppsView: View {
                     Image(systemName: "speaker.wave.3.fill")
                 }
                 Toggle("Mute \(output.controlledName)", isOn: Binding(get: { output.muted }, set: { output.setMuted($0) }))
-                    .disabled(!output.hardwareVolume)
+                    .disabled(!output.hardwareMute)
                 Text(output.hardwareVolume ? "\(output.controlledName)'s own volume." : "\(output.controlledName) has no volume control; this sets the other apps' level.")
                     .font(.caption).foregroundStyle(.secondary)
             }

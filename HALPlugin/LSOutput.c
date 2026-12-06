@@ -156,6 +156,7 @@ static Boolean								gBox_Acquired					= true;
 #define										kDevice_ModelUID				"LSOutput_ModelUID"
 static pthread_mutex_t						gDevice_IOMutex					= PTHREAD_MUTEX_INITIALIZER;
 static Float64								gDevice_SampleRate				= 44100.0;
+static Float64								gDevice_PendingSampleRate		= 0.0;
 static UInt64								gDevice_IOIsRunning				= 0;
 static _Atomic bool							gDevice_IORunningFlag			= false;
 static const UInt32							kDevice_RingBufferSize			= 16384;
@@ -500,7 +501,8 @@ static UInt32								gDataDestination_PlayThru_Master_Value	= 0;
 #pragma mark Prototypes
 
 //	Entry points for the COM methods
-void*				NullAudio_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID);
+__attribute__((visibility("default")))
+void*				LSOutput_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID);
 static HRESULT		NullAudio_QueryInterface(void* inDriver, REFIID inUUID, LPVOID* outInterface);
 static ULONG		NullAudio_AddRef(void* inDriver);
 static ULONG		NullAudio_Release(void* inDriver);
@@ -588,6 +590,7 @@ static AudioServerPlugInDriverRef			gAudioServerPlugInDriverRef				= &gAudioServ
 
 #pragma mark Factory
 
+__attribute__((visibility("default")))
 void*	LSOutput_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID)
 {
 	//	This is the CFPlugIn factory function. Its job is to create the implementation for the given
@@ -1136,6 +1139,10 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 	
 	//	change the sample rate
 	gDevice_SampleRate = inChangeAction;
+	if(gDevice_PendingSampleRate == gDevice_SampleRate)
+	{
+		gDevice_PendingSampleRate = 0.0;
+	}
 	
 	//	recalculate the state that depends on the sample rate
 	struct mach_timebase_info theTimeBaseInfo;
@@ -2206,9 +2213,9 @@ static OSStatus	NullAudio_GetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 			break;
 			
 		case kAudioObjectPropertyFirmwareVersion:
-			//	This is the human readable firmware version of the box.
+			//	This is the human readable firmware version of the box (matches Info.plist).
 			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyFirmwareVersion for the box");
-			*((CFStringRef*)outData) = CFSTR("1.0");
+			*((CFStringRef*)outData) = CFSTR("1.2.1");
 			*outDataSize = sizeof(CFStringRef);
 			break;
 			
@@ -2351,13 +2358,11 @@ static OSStatus	NullAudio_SetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 			break;
 			
 		case kAudioObjectPropertyIdentify:
-			//	since we don't have any actual hardware to flash, we will schedule a notificaiton for
-			//	this property off into the future as a testing thing. Note that a real implementation
-			//	of this property should only send the notificaiton if the hardware wants the app to
-			//	flash it's UI for the device.
+			//	since we don't have any actual hardware to flash, we will schedule a notification for
+			//	this property off into the future as a testing thing.
 			{
-				syslog(LOG_NOTICE, "The identify property has been set on the Box implemented by the NullAudio driver.");
 				FailWithAction(inDataSize != sizeof(UInt32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetBoxPropertyData: wrong size for the data for kAudioObjectPropertyIdentify");
+				DebugMsg("NullAudio_SetBoxPropertyData: kAudioObjectPropertyIdentify set");
 				dispatch_after(dispatch_time(0, 2ULL * 1000ULL * 1000ULL * 1000ULL), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),	^()
 																																		{
 																																			AudioObjectPropertyAddress theAddress = { kAudioObjectPropertyIdentify, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
@@ -2370,12 +2375,19 @@ static OSStatus	NullAudio_SetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 			//	When the box is acquired, it means the contents, namely the device, are available to the system
 			{
 				FailWithAction(inDataSize != sizeof(UInt32) || inData == NULL, theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetBoxPropertyData: wrong size for the data for kAudioBoxPropertyAcquired");
+				bool theChanged = false;
+				bool theNewAcquired = (*((const UInt32*)inData) != 0);
 				pthread_mutex_lock(&gPlugIn_StateMutex);
-				if(gBox_Acquired != (*((UInt32*)inData) != 0))
+				if(gBox_Acquired != theNewAcquired)
 				{
-					//	the new value is different from the old value, so save it
-					gBox_Acquired = *((UInt32*)inData) != 0;
-					gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("box acquired"), gBox_Acquired ? kCFBooleanTrue : kCFBooleanFalse);
+					gBox_Acquired = theNewAcquired;
+					theChanged = true;
+				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				if(theChanged)
+				{
+					//	Perform host storage I/O and async notification outside gPlugIn_StateMutex.
+					gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("box acquired"), theNewAcquired ? kCFBooleanTrue : kCFBooleanFalse);
 					
 					//	and it means that this property and the device list property have changed
 					*outNumberPropertiesChanged = 2;
@@ -2393,7 +2405,6 @@ static OSStatus	NullAudio_SetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 																										gPlugIn_Host->PropertiesChanged(gPlugIn_Host, kObjectID_PlugIn, 1, &theAddress);
 																									});
 				}
-				pthread_mutex_unlock(&gPlugIn_StateMutex);
 			}
 			break;
 			
@@ -3190,7 +3201,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				pthread_mutex_lock(&gDevice_IOMutex);
 				Float64 theScalar = gClock_RateScalar;
 				pthread_mutex_unlock(&gDevice_IOMutex);
-				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberFloat64Type, &theScalar);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberFloat64Type, &theScalar);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
 			break;
@@ -3199,7 +3212,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the attached pid");
 				SInt32 thePID = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
-				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
 			break;
@@ -3208,7 +3223,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the latency");
 				SInt32 theFrames = (SInt32)atomic_load_explicit(&gLatency_Frames, memory_order_acquire);
-				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &theFrames);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &theFrames);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
 			break;
@@ -3217,7 +3234,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for Music's pid");
 				SInt32 thePID = atomic_load_explicit(&gMusic_PID, memory_order_acquire);
-				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
 			break;
@@ -3226,7 +3245,9 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			{
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the hold state");
 				SInt32 theState = atomic_load_explicit(&gHold_State, memory_order_acquire);
-				*((CFPropertyListRef*)outData) = CFNumberCreate(NULL, kCFNumberSInt32Type, &theState);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &theState);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
 			break;
@@ -3264,9 +3285,19 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				pthread_mutex_unlock(&gDevice_IOMutex);
 				CFStringRef theKeys[22] = { CFSTR("hostNow"), CFSTR("sampleNow"), CFSTR("rateScalar"), CFSTR("ticksPerFrame"), CFSTR("zeroStamps"), CFSTR("seed"), CFSTR("lastWrite"), CFSTR("lastRead"), CFSTR("framesWritten"), CFSTR("framesRead"), CFSTR("scalarSets"), CFSTR("holdState"), CFSTR("holds"), CFSTR("lastHoldSeconds"), CFSTR("musicPID"), CFSTR("processOutputCalls"), CFSTR("musicClientCalls"), CFSTR("othersFramesMoved"), CFSTR("othersPeakIn"), CFSTR("othersPeakRead"), CFSTR("othersMaxTimeDelta"), CFSTR("othersTimeDeltaCycles") };
 				CFNumberRef theNumbers[22];
-				for(UInt32 i = 0; i < 22; ++i) { theNumbers[i] = CFNumberCreate(NULL, kCFNumberFloat64Type, &theValues[i]); }
-				CFDictionaryRef theDict = CFDictionaryCreate(NULL, (const void**)theKeys, (const void**)theNumbers, 22, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-				for(UInt32 i = 0; i < 22; ++i) { CFRelease(theNumbers[i]); }
+				bool theAllocFailed = false;
+				for(UInt32 i = 0; i < 22; ++i)
+				{
+					theNumbers[i] = CFNumberCreate(NULL, kCFNumberFloat64Type, &theValues[i]);
+					if(theNumbers[i] == NULL) { theAllocFailed = true; }
+				}
+				CFDictionaryRef theDict = NULL;
+				if(!theAllocFailed)
+				{
+					theDict = CFDictionaryCreate(NULL, (const void**)theKeys, (const void**)theNumbers, 22, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+				}
+				for(UInt32 i = 0; i < 22; ++i) { if(theNumbers[i] != NULL) CFRelease(theNumbers[i]); }
+				FailWithAction(theDict == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFDictionaryCreate failed");
 				*((CFPropertyListRef*)outData) = theDict;
 				*outDataSize = sizeof(CFPropertyListRef);
 			}
@@ -3314,20 +3345,24 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			FailWithAction(inDataSize != sizeof(Float64), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetDevicePropertyData: wrong size for the data for kAudioDevicePropertyNominalSampleRate");
 			FailWithAction(!LS_IsSupportedRate(*((const Float64*)inData)), theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetDevicePropertyData: unsupported value for kAudioDevicePropertyNominalSampleRate");
 			
-			//	make sure that the new value is different than the old value
-			pthread_mutex_lock(&gPlugIn_StateMutex);
-			theOldSampleRate = gDevice_SampleRate;
-			pthread_mutex_unlock(&gPlugIn_StateMutex);
-			if(*((const Float64*)inData) != theOldSampleRate)
+			//	Compare against any in-flight pending rate so rapid A -> B -> A switches are never dropped,
+			//	and do not emit a premature PropertiesChanged before PerformDeviceConfigurationChange runs.
 			{
-				*outNumberPropertiesChanged = 1;
-				outChangedAddresses[0].mSelector = kAudioDevicePropertyNominalSampleRate;
-				outChangedAddresses[0].mScope = kAudioObjectPropertyScopeGlobal;
-				outChangedAddresses[0].mElement = kAudioObjectPropertyElementMain;
-				//	we dispatch this so that the change can happen asynchronously
-				theOldSampleRate = *((const Float64*)inData);
-				theNewSampleRate = (UInt64)theOldSampleRate;
-				dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+				Float64 theRequestedRate = *((const Float64*)inData);
+				bool theNeedChange = false;
+				pthread_mutex_lock(&gPlugIn_StateMutex);
+				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
+				if(theRequestedRate != theOldSampleRate)
+				{
+					gDevice_PendingSampleRate = theRequestedRate;
+					theNeedChange = true;
+				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				if(theNeedChange)
+				{
+					theNewSampleRate = (UInt64)theRequestedRate;
+					dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+				}
 			}
 			break;
 
@@ -3949,16 +3984,23 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 			FailWithAction(((const AudioStreamBasicDescription*)inData)->mBitsPerChannel != 32, theAnswer = kAudioDeviceUnsupportedFormatError, Done, "NullAudio_SetStreamPropertyData: unsupported bits per channel for kAudioStreamPropertyPhysicalFormat");
 			FailWithAction(!LS_IsSupportedRate(((const AudioStreamBasicDescription*)inData)->mSampleRate), theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetStreamPropertyData: unsupported sample rate for kAudioStreamPropertyPhysicalFormat");
 			
-			//	If we made it this far, the requested format is something we support, so make sure the sample rate is actually different
-			pthread_mutex_lock(&gPlugIn_StateMutex);
-			theOldSampleRate = gDevice_SampleRate;
-			pthread_mutex_unlock(&gPlugIn_StateMutex);
-			if(((const AudioStreamBasicDescription*)inData)->mSampleRate != theOldSampleRate)
+			//	Compare against pending rate so rapid A -> B -> A stream format changes are never dropped.
 			{
-				//	we dispatch this so that the change can happen asynchronously
-				theOldSampleRate = ((const AudioStreamBasicDescription*)inData)->mSampleRate;
-				theNewSampleRate = (UInt64)theOldSampleRate;
-				dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+				Float64 theRequestedRate = ((const AudioStreamBasicDescription*)inData)->mSampleRate;
+				bool theNeedChange = false;
+				pthread_mutex_lock(&gPlugIn_StateMutex);
+				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
+				if(theRequestedRate != theOldSampleRate)
+				{
+					gDevice_PendingSampleRate = theRequestedRate;
+					theNeedChange = true;
+				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
+				if(theNeedChange)
+				{
+					theNewSampleRate = (UInt64)theRequestedRate;
+					dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+				}
 			}
 			break;
 		
@@ -4707,6 +4749,7 @@ static OSStatus	NullAudio_SetControlPropertyData(AudioServerPlugInDriverRef inDr
 					//	value changes, it implies that the dB value changed too.
 					FailWithAction(inDataSize != sizeof(Float32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetControlPropertyData: wrong size for the data for kAudioLevelControlPropertyScalarValue");
 					theNewVolume = *((const Float32*)inData);
+					FailWithAction(!isfinite(theNewVolume), theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: non-finite scalar volume");
 					if(theNewVolume < 0.0)
 					{
 						theNewVolume = 0.0;
@@ -4751,8 +4794,9 @@ static OSStatus	NullAudio_SetControlPropertyData(AudioServerPlugInDriverRef inDr
 					//	For the dB value, we first convert it to a scalar value since that is how
 					//	the value is tracked. Note that if this value changes, it implies that the
 					//	scalar value changes as well.
-					FailWithAction(inDataSize != sizeof(Float32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetControlPropertyData: wrong size for the data for kAudioLevelControlPropertyScalarValue");
+					FailWithAction(inDataSize != sizeof(Float32), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_SetControlPropertyData: wrong size for the data for kAudioLevelControlPropertyDecibelValue");
 					theNewVolume = *((const Float32*)inData);
+					FailWithAction(!isfinite(theNewVolume), theAnswer = kAudioHardwareIllegalOperationError, Done, "NullAudio_SetControlPropertyData: non-finite dB volume");
 					if(theNewVolume < kVolume_MinDB)
 					{
 						theNewVolume = kVolume_MinDB;
@@ -5361,7 +5405,9 @@ static OSStatus	NullAudio_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
 			}
 			theDst[i * 4 + 2] = ol; theDst[i * 4 + 3] = or_;
 			Float32 al = fabsf(ol);
-			if(al > theLocalPeak) theLocalPeak = al;
+			Float32 ar = fabsf(or_);
+			Float32 am = (al > ar) ? al : ar;
+			if(am > theLocalPeak) theLocalPeak = am;
 			gLoop_Buffer[k] = 0; gLoop_Buffer[k + 1] = 0;
 		}
 		if(theLocalPeak > 0.0f) LS_AtomicMaxFloat(&gOthers_PeakReadBits, theLocalPeak);

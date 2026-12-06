@@ -23,8 +23,16 @@
 #        FORMAT_ONLY=1  no recording, no sample compare: play each file and only check the output
 #                       format (integer 16/24-bit). For an analog-only DAC with no cable to the
 #                       Babyface; set OUT_DEV (or DEV) to that DAC.
-set -u
+set -uo pipefail
 cd "$(dirname "$0")"
+ACTIVE_REC_PID=""
+cleanup() {
+  if [ -n "$ACTIVE_REC_PID" ] && kill -0 "$ACTIVE_REC_PID" 2>/dev/null; then
+    kill "$ACTIVE_REC_PID" 2>/dev/null || true
+    wait "$ACTIVE_REC_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
 DEV="${DEV:-Babyface Pro}"
 PLAYER="${PLAYER:-music}"
@@ -56,7 +64,11 @@ play() { # file duration_seconds
     afplay) afplay "$1" ;;
     manual) read -r -p "Play $(basename "$1") in Music to the Nativerate device, then press Return when it has ended: " _ ;;
     music)
-      osascript -e "tell application \"Music\" to play (POSIX file \"$1\")" || return 1
+      osascript - "$1" <<'APPLESCRIPT' || return 1
+on run argv
+  tell application "Music" to play (POSIX file (item 1 of argv))
+end run
+APPLESCRIPT
       sleep 3
       local t0=$((SECONDS - 3)) t   # real elapsed seconds since play, not loop iterations
       while [ "$(osascript -e 'tell application "Music" to player state as string')" = playing ]; do
@@ -97,11 +109,15 @@ run_case() {
   rec="rec/rec_${rate}_${bits}.wav"
   rm -f "$rec"   # a stale recording must never be compared
   # 5 s margin on top of the file: recorder start (2 s), Music start (3 s) and slack.
-  secs=$(python3 -c "import wave;w=wave.open('$ref');print(int(w.getnframes()/w.getframerate())+5)")
+  secs=$(python3 -c 'import sys, wave; w = wave.open(sys.argv[1]); print(int(w.getnframes() / w.getframerate()) + 5)' "$ref")
   # Prime the DAC rate: Nativerate switches it when playback starts, and the recorder opens the
   # input at the case rate. Start playback, wait for the rate, stop, then record.
   if [ "$PLAYER" = music ]; then
-    osascript -e "tell application \"Music\" to play (POSIX file \"$ref\")" >/dev/null
+    osascript - "$ref" >/dev/null <<'APPLESCRIPT'
+on run argv
+  tell application "Music" to play (POSIX file (item 1 of argv))
+end run
+APPLESCRIPT
     ./recorder "$DEV" "$rate" --wait-rate 30; local prime_rc=$?
     stop_music; local stop_rc=$?
     if [ "$prime_rc" -ne 0 ]; then echo "FAIL: DAC did not switch to $rate Hz"; CASE_ERR="FAIL rate switch"; return; fi
@@ -113,9 +129,11 @@ run_case() {
     ./recorder "$DEV" "$rate" "$((secs + 5))" "$rec" "$bits" &
   fi
   local rec_pid=$!
+  ACTIVE_REC_PID=$rec_pid
   sleep 2
   play "$ref" "$secs"; local play_rc=$?
   wait "$rec_pid"; local rec_rc=$?
+  ACTIVE_REC_PID=""
   if [ "$play_rc" -ne 0 ]; then echo "FAIL: playback failed"; CASE_ERR="FAIL playback"; return; fi
   # Format check result (3 = never integer, 4 = the device has no integer format) is kept, and the
   # sample compare below still runs, so one run reports both.
@@ -132,7 +150,7 @@ run_case() {
   # Find the loopback pair once: accept a pair only when compare.py explicitly says LOCATED.
   if [ -z "$pair" ]; then
     local nch l out
-    nch=${CH:-$(python3 -c "import wavio;print(wavio.header('$rec')[1])")}
+    nch=${CH:-$(python3 -c 'import sys, wavio; print(wavio.header(sys.argv[1])[1])' "$rec")}
     for l in $(seq 1 2 "$((nch - 1))"); do
       out=$(python3 compare.py "$ref" "$rec" --channels "$l,$((l + 1))" --probe)
       case "$out" in LOCATED*) pair="$l,$((l + 1))"; echo "loopback on channels $pair of $nch"; break ;; esac

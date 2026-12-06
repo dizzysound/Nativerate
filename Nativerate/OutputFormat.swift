@@ -553,11 +553,12 @@ struct OutFormat: CustomStringConvertible, Equatable {
                         }
                     }
                 } else {
+                    let dGain = Double(gain)
                     for k in 0..<frames {
                         let raw = src[k * 2 + s]
-                        let finite = raw.isFinite ? raw : 0
-                        let x = reduce ? finite * gain : finite
-                        let y = dither ? Double(x) * scale + TPDFDither.noise(&rng) : Double(x) * scale
+                        let finite = raw.isFinite ? Double(raw) : 0.0
+                        let x = reduce ? finite * dGain : finite
+                        let y = dither ? x * scale + TPDFDither.noise(&rng) : x * scale
                         let clamped = y.isFinite ? min(hi, max(lo, y.rounded())) : 0
                         let v = Int64(clamped) << shift
                         let at = d + (k * ch + c) * bytes

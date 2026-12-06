@@ -328,6 +328,10 @@ final class RendererEngine {
             }
             guard let self else { return }
             partial.append(chunk)
+            if partial.count > 65_536 {
+                partial.removeAll(keepingCapacity: false)
+                return
+            }
             var lines: [String] = []
             while let nl = partial.firstIndex(of: 0x0A) {
                 lines.append(String(decoding: partial[partial.startIndex..<nl], as: UTF8.self))
@@ -337,6 +341,7 @@ final class RendererEngine {
             let now = Date()
             self.inboxLock.lock()
             self.lineInbox += lines.map { (now, $0) }
+            if self.lineInbox.count > 1000 { self.lineInbox.removeFirst(self.lineInbox.count - 1000) }
             self.inboxLock.unlock()
         }
         p.terminationHandler = { [weak self] proc in
@@ -346,11 +351,11 @@ final class RendererEngine {
             self.inboxLock.lock()
             let current = self.logProcess === proc && !self.stopRequested
             let lived = Date().timeIntervalSince(self.logProcessStart)
-            if current { self.feedQuickDeaths = lived < 5 ? self.feedQuickDeaths + 1 : 0 }
+            if current { self.feedQuickDeaths = lived < 30 ? self.feedQuickDeaths + 1 : 0 }
             let giveUp = self.feedQuickDeaths > 5
             self.inboxLock.unlock()
             guard current, !giveUp else { return }
-            let delay: TimeInterval = lived < 5 ? 30 : 1
+            let delay: TimeInterval = lived < 30 ? 30 : 1
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
                 self.inboxLock.lock(); let still = self.logProcess === proc && !self.stopRequested; self.inboxLock.unlock()
@@ -1088,14 +1093,22 @@ final class RendererScripts {
 /// Engine log: ~/Library/Logs/Nativerate-Renderer.log, one "[seconds] message" line each,
 /// seconds since the engine started (the prototype's format, which its analysis scripts read).
 final class RendererLog {
+    private static let maxLogBytes = 10 * 1024 * 1024 // 10 MiB runtime rotation cap
     private var handle: FileHandle?
     private var t0 = Date()
+    private var bytesWritten = 0
     private let lock = NSLock()
 
     /// Keeps the two runs before this one as .1 and .2: on the coffee bench a relaunch would have
     /// overwritten the run that showed the failure.
     func start() {
         lock.lock(); defer { lock.unlock() }
+        rotateAndOpenLocked(resetClock: true)
+    }
+
+    private func rotateAndOpenLocked(resetClock: Bool) {
+        try? handle?.close()
+        handle = nil
         let fm = FileManager.default
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
         let url = logs.appendingPathComponent("Nativerate-ExclusiveMode.log")
@@ -1107,21 +1120,35 @@ final class RendererLog {
         }
         fm.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
-        t0 = Date()
-        let header = "[  0.000] log started \(Self.wallClock.string(from: t0)); \(appSummary); macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(LogExport.sysctl("hw.model"))\n"
-        handle?.write(header.data(using: .utf8)!)
+        bytesWritten = 0
+        if resetClock { t0 = Date() }
+        let header = "[  0.000] log \(resetClock ? "started" : "rotated") \(Self.wallClock.string(from: Date())); \(appSummary); macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(LogExport.sysctl("hw.model"))\n"
+        if let data = header.data(using: .utf8) {
+            try? handle?.write(contentsOf: data)
+            bytesWritten += data.count
+        }
     }
 
     static let wallClock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS ZZZZZ"; return f }()
 
     func write(_ s: String) {
-        let line = String(format: "[%7.3f] ", Date().timeIntervalSince(t0)) + s
+        lock.lock()
+        let elapsed = Date().timeIntervalSince(t0)
+        let line = String(format: "[%7.3f] ", elapsed) + s
+        if let data = (line + "\n").data(using: .utf8) {
+            if bytesWritten + data.count > Self.maxLogBytes {
+                rotateAndOpenLocked(resetClock: false)
+            }
+            if (try? handle?.write(contentsOf: data)) != nil {
+                bytesWritten += data.count
+            }
+        }
+        lock.unlock()
         print("[Exclusive Mode] \(line)")
-        lock.lock(); handle?.write((line + "\n").data(using: .utf8)!); lock.unlock()
     }
 
     func close() {
-        lock.lock(); try? handle?.close(); handle = nil; lock.unlock()
+        lock.lock(); try? handle?.close(); handle = nil; bytesWritten = 0; lock.unlock()
     }
 }
 
@@ -1142,13 +1169,15 @@ final class RendererRecorder {
 
     static func fromDefaults() -> RendererRecorder? {
         guard let prefix = UserDefaults.standard.string(forKey: "RendererDebugRecord"), !prefix.isEmpty else { return nil }
-        let seconds = UserDefaults.standard.object(forKey: "RendererDebugRecordSeconds") as? Double ?? 330
+        let rawSeconds = UserDefaults.standard.object(forKey: "RendererDebugRecordSeconds") as? Double ?? 330
+        guard rawSeconds.isFinite, rawSeconds > 0 else { return nil }
+        let seconds = min(rawSeconds, 3600)
         return RendererRecorder(prefix: prefix, seconds: seconds)
     }
 
     private init(prefix: String, seconds: Double) {
         self.prefix = prefix
-        maxFrames = Int(seconds * 200_000)
+        maxFrames = max(1, Int(seconds * 200_000))
         tap = .allocate(capacity: maxFrames * 2); tap.initialize(repeating: 0, count: maxFrames * 2)
         out = .allocate(capacity: maxFrames * 2); out.initialize(repeating: 0, count: maxFrames * 2)
         cycFrames = .allocate(capacity: maxCycles)
@@ -1156,25 +1185,33 @@ final class RendererRecorder {
         cycHost = .allocate(capacity: maxCycles)
     }
 
+    deinit {
+        tap.deallocate()
+        out.deallocate()
+        cycFrames.deallocate()
+        cycGen.deallocate()
+        cycHost.deallocate()
+    }
+
     func segment(frame: Int, rate: Float64) { segments.append("\(frame) \(rate)") }
 
     @inline(__always) func frame(_ k: Int, _ l: Float, _ r: Float, _ ol: Float, _ or: Float) {
-        guard k < maxFrames else { return }
+        guard k >= 0, k < maxFrames else { return }
         tap[k * 2] = l; tap[k * 2 + 1] = r; out[k * 2] = ol; out[k * 2 + 1] = or
     }
 
     @inline(__always) func cycle(_ i: Int, frames: Int, gen: Int32, host: UInt64) {
-        guard i < maxCycles else { return }
+        guard i >= 0, i < maxCycles else { return }
         cycFrames[i] = Int32(frames); cycGen[i] = gen; cycHost[i] = host
-        cycles = i + 1
+        cycles = max(cycles, i + 1)
     }
 
     func write(frames: Int) {
-        let nf = min(frames, maxFrames)
+        let nf = max(0, min(frames, maxFrames))
         FileManager.default.createFile(atPath: prefix + ".tap.f32", contents: Data(bytes: tap, count: nf * 8))
         FileManager.default.createFile(atPath: prefix + ".out.f32", contents: Data(bytes: out, count: nf * 8))
         var cyc = ""
-        for i in 0..<cycles { cyc += "0 \(cycFrames[i]) \(cycGen[i]) \(cycHost[i])\n" }
+        for i in 0..<min(cycles, maxCycles) { cyc += "0 \(cycFrames[i]) \(cycGen[i]) \(cycHost[i])\n" }
         try? cyc.write(toFile: prefix + ".cycles.txt", atomically: true, encoding: .utf8)
         try? (segments.joined(separator: "\n") + "\n").write(toFile: prefix + ".segments.txt", atomically: true, encoding: .utf8)
     }

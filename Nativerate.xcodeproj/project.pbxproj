@@ -17,8 +17,6 @@
 		12AA10D52E90000100C0FFEE /* OtherAppsOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */; };
 		3A5E10F22E90000200C0FFEE /* LogExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5E10F12E90000200C0FFEE /* LogExport.swift */; };
 		12AA10C32E90000100C0FFEE /* TrackBoundarySwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C22E90000100C0FFEE /* TrackBoundarySwitcher.swift */; };
-		1234F508281E8372007EC9F5 /* PrivateMediaRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 1234F507281E8372007EC9F5 /* PrivateMediaRemote */; };
-		1234F50A281E83D1007EC9F5 /* MediaRemote.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1234F509281E83D1007EC9F5 /* MediaRemote.framework */; };
 		1234F50E281E8F07007EC9F5 /* MediaTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1234F50D281E8F07007EC9F5 /* MediaTrack.swift */; };
 		1234F510281E9520007EC9F5 /* MediaRemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1234F50F281E9520007EC9F5 /* MediaRemoteController.swift */; };
 		1254A79C2813FB9400241107 /* Defaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1254A79B2813FB9400241107 /* Defaults.swift */; };
@@ -71,7 +69,6 @@
 		12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OtherAppsOutput.swift; sourceTree = "<group>"; };
 		3A5E10F12E90000200C0FFEE /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
 		12AA10C22E90000100C0FFEE /* TrackBoundarySwitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackBoundarySwitcher.swift; sourceTree = "<group>"; };
-		1234F509281E83D1007EC9F5 /* MediaRemote.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaRemote.framework; path = ../../../../../System/Library/PrivateFrameworks/MediaRemote.framework; sourceTree = "<group>"; };
 		1234F50D281E8F07007EC9F5 /* MediaTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaTrack.swift; sourceTree = "<group>"; };
 		1234F50F281E9520007EC9F5 /* MediaRemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRemoteController.swift; sourceTree = "<group>"; };
 		1254A79B2813FB9400241107 /* Defaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Defaults.swift; sourceTree = "<group>"; };
@@ -107,29 +104,18 @@
 			files = (
 				1221F3F9280F10A3003E8B77 /* SimplyCoreAudio in Frameworks */,
 				1272AAB1280DC71B00FD72BA /* Sweep in Frameworks */,
-				1234F50A281E83D1007EC9F5 /* MediaRemote.framework in Frameworks */,
 				BF342D7C2E0935980032F398 /* MediaRemoteAdapter in Frameworks */,
-				1234F508281E8372007EC9F5 /* PrivateMediaRemote in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		1234F4FD281E80A2007EC9F5 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				1234F509281E83D1007EC9F5 /* MediaRemote.framework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		1272AA8B280DBB4900FD72BA = {
 			isa = PBXGroup;
 			children = (
 				1272AA96280DBB4900FD72BA /* Nativerate */,
 				1272AA95280DBB4900FD72BA /* Products */,
-				1234F4FD281E80A2007EC9F5 /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -211,7 +197,6 @@
 			packageProductDependencies = (
 				1272AAB0280DC71B00FD72BA /* Sweep */,
 				1221F3F8280F10A3003E8B77 /* SimplyCoreAudio */,
-				1234F507281E8372007EC9F5 /* PrivateMediaRemote */,
 				BF342D7B2E0935980032F398 /* MediaRemoteAdapter */,
 			);
 			productName = Nativerate;
@@ -245,7 +230,6 @@
 			packageReferences = (
 				1272AAAF280DC71B00FD72BA /* XCRemoteSwiftPackageReference "Sweep" */,
 				1221F3F7280F10A3003E8B77 /* XCRemoteSwiftPackageReference "SimplyCoreAudio" */,
-				1234F504281E8372007EC9F5 /* XCRemoteSwiftPackageReference "MediaRemote" */,
 				BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */,
 			);
 			productRefGroup = 1272AA95280DBB4900FD72BA /* Products */;
@@ -277,13 +261,18 @@
 			files = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/HALPlugin/LSOutput.c",
+				"$(SRCROOT)/HALPlugin/Info.plist",
+				"$(SRCROOT)/HALPlugin/build.sh",
 			);
 			name = "Bundle HAL plug-in";
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LSOutput.driver/Contents/MacOS/LSOutput",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LSOutput.driver/Contents/Info.plist",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/HALPlugin/build.sh\" && rm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LSOutput.driver\" && cp -R \"$SRCROOT/HALPlugin/LSOutput.driver\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
+			shellScript = "set -eu\nOUT_DIR=\"$DERIVED_FILE_DIR\" SIGN_IDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$SRCROOT/HALPlugin/build.sh\"\nrm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LSOutput.driver\"\nditto \"$DERIVED_FILE_DIR/LSOutput.driver\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LSOutput.driver\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -377,7 +366,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -431,7 +420,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -468,11 +457,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
-				SYSTEM_FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SYSTEM_LIBRARY_DIR)/PrivateFrameworks",
-				);
 			};
 			name = Debug;
 		};
@@ -504,11 +490,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
-				SYSTEM_FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SYSTEM_LIBRARY_DIR)/PrivateFrameworks",
-				);
 			};
 			name = Release;
 		};
@@ -540,32 +523,24 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/rnine/SimplyCoreAudio.git";
 			requirement = {
-				branch = develop;
-				kind = branch;
-			};
-		};
-		1234F504281E8372007EC9F5 /* XCRemoteSwiftPackageReference "MediaRemote" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/PrivateFrameworks/MediaRemote";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.1.0;
+				kind = revision;
+				revision = 343d463cffef1f30458d02ce2dc441138e9e0134;
 			};
 		};
 		1272AAAF280DC71B00FD72BA /* XCRemoteSwiftPackageReference "Sweep" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/JohnSundell/Sweep.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.4.0;
+				kind = exactVersion;
+				version = 0.4.0;
 			};
 		};
 		BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/dizzysound/mediaremote-adapter";
 			requirement = {
-				branch = "lossless-switcher";
-				kind = branch;
+				kind = revision;
+				revision = 2e59752c337a66c532b5e70082427b09a8d63759;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -575,11 +550,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 1221F3F7280F10A3003E8B77 /* XCRemoteSwiftPackageReference "SimplyCoreAudio" */;
 			productName = SimplyCoreAudio;
-		};
-		1234F507281E8372007EC9F5 /* PrivateMediaRemote */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 1234F504281E8372007EC9F5 /* XCRemoteSwiftPackageReference "MediaRemote" */;
-			productName = PrivateMediaRemote;
 		};
 		1272AAB0280DC71B00FD72BA /* Sweep */ = {
 			isa = XCSwiftPackageProductDependency;
