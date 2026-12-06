@@ -2215,7 +2215,7 @@ static OSStatus	NullAudio_GetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 		case kAudioObjectPropertyFirmwareVersion:
 			//	This is the human readable firmware version of the box (matches Info.plist).
 			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyFirmwareVersion for the box");
-			*((CFStringRef*)outData) = CFSTR("1.2.1");
+			*((CFStringRef*)outData) = CFSTR("1.3.0");
 			*outDataSize = sizeof(CFStringRef);
 			break;
 			
