@@ -28,11 +28,13 @@ final class VirtualOutputPlugin: ObservableObject {
     }
 
     @Published private(set) var state: State = .notInstalled
+    @Published private(set) var installedBuild: Int = 0
     @Published private(set) var busy = false
     /// The last install/remove failure, for the menu.
     @Published private(set) var lastError: String?
 
     private var listener: AudioObjectPropertyListenerBlock?
+    private let refreshQueue = DispatchQueue(label: "Nativerate.virtualOutputPluginRefresh", qos: .utility)
 
     private init() {
         refresh()
@@ -40,7 +42,7 @@ final class VirtualOutputPlugin: ObservableObject {
         var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
         listener = block
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main, block)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, refreshQueue, block)
     }
 
     /// The plug-in's bundle is in /Library/Audio/Plug-Ins/HAL (readable), whatever its version.
@@ -57,50 +59,91 @@ final class VirtualOutputPlugin: ObservableObject {
     }
 
     func refresh() {
-        let installed = Self.version(of: URL(fileURLWithPath: Self.installPath))
-        let bundled = bundledURL.flatMap { Self.version(of: $0) }
-        let new: State
-        if let i = installed {
-            if let b = bundled, b.build > i.build {
-                new = .outdated(installed: i.short, bundled: b.short)
+        let bundledURL = self.bundledURL
+        refreshQueue.async { [weak self] in
+            let installed = Self.version(of: URL(fileURLWithPath: Self.installPath))
+            let bundled = bundledURL.flatMap { Self.version(of: $0) }
+            let new: State
+            if let i = installed {
+                if let b = bundled, b.build > i.build {
+                    new = .outdated(installed: i.short, bundled: b.short)
+                } else {
+                    new = .installed(version: i.short)
+                }
             } else {
-                new = .installed(version: i.short)
+                new = .notInstalled
             }
-        } else {
-            new = .notInstalled
+            let build = installed?.build ?? 0
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.state != new { self.state = new }
+                if self.installedBuild != build { self.installedBuild = build }
+            }
         }
-        if Thread.isMainThread { state = new } else { DispatchQueue.main.async { self.state = new } }
     }
 
-    /// Installs (or replaces) the bundled plug-in. Runs `done` on the main thread with success.
+    /// Installs (or replaces) the bundled plug-in atomically: stages to `.new` with root:wheel ownership
+    /// and world-readable permissions before swapping over the existing bundle so a failed copy never
+    /// leaves the system without a driver. Runs `done` on the main thread with success.
     func install(done: @escaping (Bool) -> Void) {
+        guard !busy else { done(false); return }
         guard let src = bundledURL else {
             lastError = "This build has no LSOutput.driver in its Resources."
             done(false)
             return
         }
         let dst = Self.installPath
+        let staged = dst + ".new"
+        let backup = dst + ".old"
         // coreaudiod loads plug-ins as _coreaudiod: everything must be world-readable (a build made
-        // under umask 027 shipped Info.plist 0640, and the device never appeared)
-        run(shell: "rm -rf \(q(dst)) && /usr/bin/ditto \(q(src.path)) \(q(dst)) && /usr/sbin/chown -R root:wheel \(q(dst)) && /bin/chmod -R a+rX \(q(dst)) && /usr/bin/killall coreaudiod",
+        // under umask 027 shipped Info.plist 0640, and the device never appeared).
+        let shell = """
+        /bin/rm -rf \(q(staged)) \(q(backup)) && \
+        /usr/bin/ditto \(q(src.path)) \(q(staged)) && \
+        /usr/sbin/chown -R root:wheel \(q(staged)) && \
+        /bin/chmod -R a+rX \(q(staged)) && \
+        ( [ ! -e \(q(dst)) ] || /bin/mv \(q(dst)) \(q(backup)) ) && \
+        /bin/mv \(q(staged)) \(q(dst)) && \
+        /bin/rm -rf \(q(backup)) && \
+        (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)
+        """
+        run(shell: shell,
             prompt: "Nativerate wants to install its virtual output device. Audio restarts for a moment.",
             done: done)
     }
 
     func remove(done: @escaping (Bool) -> Void) {
-        run(shell: "rm -rf \(q(Self.installPath)) && /usr/bin/killall coreaudiod",
+        guard !busy else { done(false); return }
+        run(shell: "/bin/rm -rf \(q(Self.installPath)) && (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)",
             prompt: "Nativerate wants to remove its virtual output device. Audio restarts for a moment.",
             done: done)
     }
 
     /// One administrator prompt; then waits for coreaudiod to be back (up to 10 s).
     private func run(shell: String, prompt: String, done: @escaping (Bool) -> Void) {
+        guard !busy else { done(false); return }
         busy = true
         lastError = nil
         DispatchQueue.global(qos: .userInitiated).async {
             let source = "do shell script \"\(Self.escape(shell))\" with administrator privileges with prompt \"\(Self.escape(prompt))\""
-            var err: NSDictionary?
-            let ok = NSAppleScript(source: source)?.executeAndReturnError(&err) != nil
+            let ok: Bool
+            let message: String?
+            let cancelled: Bool
+            switch OsascriptRunner.run(source, timeout: 120) {
+            case .output:
+                ok = true
+                message = nil
+                cancelled = false
+            case .failed(let err):
+                ok = false
+                message = err
+                // -128: the user cancelled the password prompt
+                cancelled = err.contains("(-128)")
+            case .timedOut:
+                ok = false
+                message = "Administrator prompt timed out."
+                cancelled = false
+            }
             if ok {
                 // coreaudiod restarts under launchd; wait until it lists devices again
                 let end = Date().addingTimeInterval(10)
@@ -108,11 +151,9 @@ final class VirtualOutputPlugin: ObservableObject {
                 while Date() < end, !Self.halResponds() { Thread.sleep(forTimeInterval: 0.2) }
                 Thread.sleep(forTimeInterval: 0.5)
             }
-            let message = err.map { ($0[NSAppleScript.errorMessage] as? String) ?? "\($0)" }
             DispatchQueue.main.async {
                 self.busy = false
-                // -128: the user cancelled the password prompt
-                if !ok, (err?[NSAppleScript.errorNumber] as? Int) != -128 { self.lastError = message }
+                if !ok, !cancelled { self.lastError = message }
                 self.refresh()
                 print("[VirtualOutputPlugin] \(ok ? "done" : "failed: \(message ?? "?")")")
                 done(ok)
@@ -129,9 +170,12 @@ final class VirtualOutputPlugin: ObservableObject {
     /// Single-quoted for the shell.
     private func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
-    /// Escaped for an AppleScript string literal.
+    /// Escaped for an AppleScript string literal (including CR and LF).
     private static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\n", with: "\\n")
     }
 }
 
@@ -193,8 +237,7 @@ struct DriverUpdateView: View {
             if case let .outdated(installed, bundled) = plugin.state {
                 Text("The installed Exclusive Mode driver is \(installed). This version of Nativerate carries \(bundled).")
                     .fixedSize(horizontal: false, vertical: true)
-                let build = VirtualOutputPlugin.version(of: URL(fileURLWithPath: VirtualOutputPlugin.installPath))?.build ?? 0
-                ForEach(DriverUpdatePrompt.missing(installedBuild: build), id: \.self) { line in
+                ForEach(DriverUpdatePrompt.missing(installedBuild: plugin.installedBuild), id: \.self) { line in
                     Text("• " + line).fixedSize(horizontal: false, vertical: true)
                 }
             } else {

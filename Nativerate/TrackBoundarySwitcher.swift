@@ -63,8 +63,18 @@ class TrackBoundarySwitcher {
     private var observer: NSObjectProtocol?
     private var toggleCancellable: AnyCancellable?
     private var lastPersistentID: Int64? // main thread only
+    private let latestLock = NSLock()
+    private var latestGeneration = 0
+    private var latestPersistentID: Int64?
+    private var pendingKeepAlive: SilentOutput? // queue only
     // Compiled once and only used on `queue`: compiling on every track change delayed the pause.
     private let scripts = MusicPlayer.CompiledScripts()
+
+    private func isSuperseded(_ gen: Int?) -> Bool {
+        guard let gen else { return false }
+        latestLock.lock(); defer { latestLock.unlock() }
+        return latestGeneration != gen
+    }
 
     init(outputDevices: OutputDevices) {
         self.outputDevices = outputDevices
@@ -77,10 +87,13 @@ class TrackBoundarySwitcher {
         toggleCancellable = Defaults.shared.$userPreferPauseWhileSwitching
             .removeDuplicates()
             .filter { $0 }
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
+                guard !Defaults.preferRendererEngine else { return }
                 Self.setCurrentTrackKind(.unknown)
                 self?.queue.async {
-                    self?.switchCurrentTrack(pauseMusic: false, persistentID: nil, received: Date())
+                    guard !Defaults.preferRendererEngine else { return }
+                    self?.switchCurrentTrack(pauseMusic: false, persistentID: nil, received: Date(), generation: nil)
                 }
             }
     }
@@ -115,9 +128,15 @@ class TrackBoundarySwitcher {
         // until the switcher has asked Music, keep the regular path away from this track
         Self.setCurrentTrackKind(.unknown)
 
+        latestLock.lock()
+        latestGeneration += 1
+        let gen = latestGeneration
+        latestPersistentID = persistentID
+        latestLock.unlock()
+
         let received = Date()
         queue.async { [weak self] in
-            self?.switchCurrentTrack(pauseMusic: true, persistentID: MusicPlayer.hexPersistentID(persistentID), received: received)
+            self?.switchCurrentTrack(pauseMusic: true, persistentID: MusicPlayer.hexPersistentID(persistentID), received: received, generation: gen)
         }
     }
 
@@ -137,18 +156,24 @@ class TrackBoundarySwitcher {
         }
     }
 
-    private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: Date) {
+    private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: Date, generation: Int?) {
+        guard !Defaults.preferRendererEngine, !isSuperseded(generation) else { return }
+        // Stop any previous switch's keepAlive before starting a new switch (never stacked on `queue`).
+        pendingKeepAlive?.stop()
+        pendingKeepAlive = nil
+
         let lookup = lookupCurrentTrack()
+        guard !isSuperseded(generation) else { return }
         switch lookup {
         case .local: Self.setCurrentTrackKind(.local)
         case .notLocal: Self.setCurrentTrackKind(.notLocal)
         case .unknown: Self.setCurrentTrackKind(.unknown)
         }
         guard case .local(let stats) = lookup,
-              let device = outputDevices.selectedOutputDevice ?? outputDevices.defaultOutputDevice,
+              let device = outputDevices.activeOutputDevice,
               let format = outputDevices.suitableFormat(for: stats, device: device) else { return }
 
-        let checkBitDepth = outputDevices.enableBitDepthDetection
+        let checkBitDepth = Defaults.preferBitDepthDetection
         if DeviceFormat.matches(device.id, format: format, checkBitDepth: checkBitDepth) {
             return
         }
@@ -158,7 +183,7 @@ class TrackBoundarySwitcher {
             return
         }
 
-        guard let signedID = MusicPlayer.signedPersistentID(persistentID) else { return }
+        guard !isSuperseded(generation), let signedID = MusicPlayer.signedPersistentID(persistentID) else { return }
         setWait(.pausing(signedID))
         defer { setWait(.idle) }
         guard scripts.pause() else {
@@ -172,21 +197,26 @@ class TrackBoundarySwitcher {
         let keepAlive = SilentOutput(device: device.id)
         outputDevices.applySerialized(format, device: device, force: true)
 
+        let cancelledCheck: () -> Bool = { [weak self] in
+            guard let self else { return true }
+            return self.isCancelled || self.isSuperseded(generation) || Defaults.preferRendererEngine
+        }
+
         let switched = Date()
         let ready: Bool
         if let keepAlive {
             ready = DeviceFormat.waitUntilReady(device.id, format: format, checkBitDepth: checkBitDepth,
-                                                cancelled: { [unowned self] in isCancelled },
+                                                cancelled: cancelledCheck,
                                                 stalled: { keepAlive.restart() })
         } else {
             // e.g. another app has the device in hog mode: nothing runs it while Music is paused, so it
             // can never report running. Fall back to the format change plus the gap.
             print("[TrackBoundary] no silent output; waiting for the format change only")
             ready = DeviceFormat.waitUntilFormatMatches(device.id, format: format, checkBitDepth: checkBitDepth,
-                                                        cancelled: { [unowned self] in isCancelled })
+                                                        cancelled: cancelledCheck)
         }
-        if isCancelled {
-            print("[TrackBoundary] user took over while waiting; not resuming")
+        if cancelledCheck() {
+            print("[TrackBoundary] user took over or superseded while waiting; not resuming")
             keepAlive?.stop()
             return
         }
@@ -195,28 +225,30 @@ class TrackBoundarySwitcher {
             keepAlive?.stop()
             return
         }
-        let gap = Defaults.shared.switchGap
+        let gap = Defaults.switchGapValue
         print("[TrackBoundary] device ready \(Self.ms(since: switched)) after switching; \(gap.rawValue) gap \(Int(gap.extraWait * 1000)) ms")
         let gapEnd = Date().addingTimeInterval(gap.extraWait)
-        while Date() < gapEnd, !isCancelled {
+        while Date() < gapEnd, !cancelledCheck() {
             Thread.sleep(forTimeInterval: 0.01)
         }
 
-        // don't resume if the user moved on or pressed play themselves while we waited
-        if !isCancelled, MusicPlayer.isPaused(on: persistentID) {
-            MusicPlayer.restart()
+        // Single atomic AppleScript checks paused + persistentID and restarts if unchanged (no TOCTOU race).
+        if !cancelledCheck(), MusicPlayer.restartIfPaused(on: persistentID) {
             print("[TrackBoundary] resumed \(Self.ms(since: received)) after track start")
         }
-        // keep the device running until Music has taken over, so it doesn't stop and restart
-        queue.asyncAfter(deadline: .now() + 0.5) {
-            keepAlive?.stop()
+        // Keep the device running briefly off the serial switching queue so it doesn't stall queued switches.
+        if let keepAlive {
+            pendingKeepAlive = keepAlive
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+                keepAlive.stop()
+            }
         }
     }
 
     /// Music's own sample rate for the current local track is one round trip and no file I/O.
     /// The file header is only read when bit depth matters.
     private func lookupCurrentTrack() -> LocalTrack.Lookup {
-        if outputDevices.enableBitDepthDetection {
+        if Defaults.preferBitDepthDetection {
             return LocalTrack.lookupCurrent(attempts: 5)
         }
         return scripts.lookupLocalTrack(attempts: 5)
@@ -238,15 +270,21 @@ enum DeviceFormat {
     }
 
     static func physicalFormat(_ device: AudioObjectID) -> AudioStreamBasicDescription? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
-        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let stream = streams.first else { return nil }
+        let stream: AudioStreamID
+        if let preferred = CA.selectPreferredOutputStream(device)?.stream {
+            stream = preferred
+        } else {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
+            var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
+            guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let first = streams.first else { return nil }
+            stream = first
+        }
 
-        address = AudioObjectPropertyAddress(mSelector: kAudioStreamPropertyPhysicalFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioStreamPropertyPhysicalFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var format = AudioStreamBasicDescription()
-        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(stream, &address, 0, nil, &size, &format) == noErr else { return nil }
         return format
     }
@@ -256,7 +294,11 @@ enum DeviceFormat {
         guard nominalSampleRate(device) == format.mSampleRate,
               let physical = physicalFormat(device),
               physical.mSampleRate == format.mSampleRate else { return false }
-        return !checkBitDepth || physical.mBitsPerChannel == format.mBitsPerChannel
+        if !checkBitDepth { return true }
+        if format.mFormatID != 0 && format.mBytesPerFrame != 0 {
+            return DACFormatPolicy.same(physical, format)
+        }
+        return physical.mBitsPerChannel == format.mBitsPerChannel
     }
 
     static func isRunning(_ device: AudioObjectID) -> Bool {
@@ -341,6 +383,12 @@ enum DeviceFormat {
                         }
                         return true
                     }
+                } else if steadyFor >= unmeasuredFallback {
+                    // Device does not report ActualSampleRate (or reports 0): accept steady running after fallback.
+                    if restarts > 0 || starts > 3 {
+                        print("[TrackBoundary] ready (unmeasured) after \(starts) starts, \(restarts) keep-alive restarts")
+                    }
+                    return true
                 }
             } else {
                 runningSince = nil
@@ -356,6 +404,7 @@ enum DeviceFormat {
 /// Runs the device with silence while Music is paused, so the HAL restarts it at the new rate
 /// and measures its clock.
 final class SilentOutput {
+    private let lock = NSLock()
     private let device: AudioObjectID
     private var procID: AudioDeviceIOProcID?
 
@@ -365,6 +414,22 @@ final class SilentOutput {
     }
 
     private func start() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return startLocked()
+    }
+
+    func restart() {
+        lock.lock(); defer { lock.unlock() }
+        stopLocked()
+        _ = startLocked()
+    }
+
+    func stop() {
+        lock.lock(); defer { lock.unlock() }
+        stopLocked()
+    }
+
+    private func startLocked() -> Bool {
         let status = AudioDeviceCreateIOProcIDWithBlock(&procID, device, nil) { _, _, _, outData, _ in
             for buffer in UnsafeMutableAudioBufferListPointer(outData) {
                 if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
@@ -377,18 +442,13 @@ final class SilentOutput {
         let startStatus = AudioDeviceStart(device, procID)
         guard startStatus == noErr else {
             print("[TrackBoundary] could not start silent output (\(startStatus))")
-            stop()
+            stopLocked()
             return false
         }
         return true
     }
 
-    func restart() {
-        stop()
-        _ = start()
-    }
-
-    func stop() {
+    private func stopLocked() {
         guard let procID else { return }
         AudioDeviceStop(device, procID)
         AudioDeviceDestroyIOProcID(device, procID)
@@ -437,10 +497,10 @@ enum MusicPlayer {
         UInt64(hex, radix: 16).map { Int64(bitPattern: $0) }
     }
 
-    /// Not thread-safe: use each instance from one queue.
+    /// Runs bounded out-of-process `osascript` commands safely from any background queue.
     final class CompiledScripts {
-        private let pauseScript = compile("tell application \"Music\" to pause")
-        private let localSampleRateScript = compile("""
+        private static let pauseSource = "tell application \"Music\" to pause"
+        private static let localSampleRateSource = """
         tell application "Music"
             if player state is stopped then return ""
             set t to current track
@@ -451,36 +511,33 @@ enum MusicPlayer {
             if location of t is missing value then return ""
             return (sample rate of t) as string
         end tell
-        """)
+        """
 
-        private static func compile(_ source: String) -> NSAppleScript? {
-            let script = NSAppleScript(source: source)
-            var error: NSDictionary?
-            script?.compileAndReturnError(&error)
-            if let error { print("[APPLESCRIPT] compile - \(error)") }
-            return script
-        }
-
-        private func run(_ script: NSAppleScript?) -> String? {
-            var error: NSDictionary?
-            let output = script?.executeAndReturnError(&error).stringValue
-            if let error {
-                print("[APPLESCRIPT] - \(error)")
+        private func run(_ source: String, timeout: TimeInterval = 5) -> String? {
+            guard LocalTrack.isMusicRunning else { return nil }
+            switch OsascriptRunner.run(source, timeout: timeout) {
+            case .output(let text):
+                return text
+            case .failed(let message):
+                print("[APPLESCRIPT] - \(message)")
+                return nil
+            case .timedOut:
+                print("[APPLESCRIPT] - timed out")
                 return nil
             }
-            return output ?? ""
         }
 
         func pause() -> Bool {
-            run(pauseScript) != nil
+            run(Self.pauseSource) != nil
         }
 
         func lookupLocalTrack(attempts: Int) -> LocalTrack.Lookup {
             guard LocalTrack.isMusicRunning else { return .notLocal }
-            var output = run(localSampleRateScript)
+            var output = run(Self.localSampleRateSource)
             for _ in 1..<max(attempts, 1) where output == nil {
+                guard LocalTrack.isMusicRunning else { return .notLocal }
                 Thread.sleep(forTimeInterval: 0.1)
-                output = run(localSampleRateScript)
+                output = run(Self.localSampleRateSource)
             }
             guard let output else { return .unknown }
             guard let sampleRate = Double(output), sampleRate > 0 else { return .notLocal }
@@ -488,26 +545,29 @@ enum MusicPlayer {
         }
     }
 
-    static func isPaused(on persistentID: String) -> Bool {
+    /// Atomically checks that Music is still paused on `persistentID`, rewinds to 0, and plays
+    /// in a single `osascript` invocation (eliminates the check-then-play TOCTOU race and never launches Music).
+    static func restartIfPaused(on persistentID: String) -> Bool {
+        guard LocalTrack.isMusicRunning else { return false }
+        let safeID = persistentID.filter { $0.isHexDigit }
+        guard !safeID.isEmpty else { return false }
         let script = """
         tell application "Music"
-            return (player state as string) & " " & persistent ID of current track
+            set s to (player state as string)
+            set pid to (persistent ID of current track as string)
+            if s is "paused" and pid is "\(safeID)" then
+                set player position to 0
+                play
+                return "resumed"
+            end if
+            return s & " " & pid
         end tell
         """
-        let state = LocalTrack.runScript(script)
-        if state != "paused \(persistentID)" {
-            print("[TrackBoundary] not resuming: Music reports \(state ?? "an error")")
+        let result = LocalTrack.runScript(script)
+        if result != "resumed" {
+            print("[TrackBoundary] not resuming: Music reports \(result ?? "an error")")
             return false
         }
         return true
-    }
-
-    static func restart() {
-        _ = LocalTrack.runScript("""
-        tell application "Music"
-            set player position to 0
-            play
-        end tell
-        """)
     }
 }

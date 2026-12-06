@@ -6,8 +6,6 @@
 //
 
 import Cocoa
-//import Combine
-//import PrivateMediaRemote
 import MediaRemoteAdapter
 
 fileprivate let kMusicAppBundle = "com.apple.Music"
@@ -19,13 +17,18 @@ class MediaRemoteController {
     private var startedAt = Date()
     private var quickRestarts = 0
 
+    private static let maxQuickRestarts = 10
+
     init(outputDevices: OutputDevices) {
 
-        Self.stopOrphanedHelpers()
+        DispatchQueue.global(qos: .utility).async {
+            Self.stopOrphanedHelpers()
+        }
         let controller = MediaController()
         self.controller = controller
 
         controller.onTrackInfoReceived = { [weak outputDevices] trackInfo in
+            guard trackInfo.payload.bundleIdentifier == kMusicAppBundle else { return }
             print("track \(trackInfo.payload.uniqueIdentifier) \(trackInfo.payload.title ?? "nil")")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 guard let outputDevices else { return }
@@ -56,6 +59,10 @@ class MediaRemoteController {
     private func listenerTerminated() {
         guard !stopped else { return }
         quickRestarts = Date().timeIntervalSince(startedAt) < 30 ? quickRestarts + 1 : 0
+        if quickRestarts > Self.maxQuickRestarts {
+            print("[MediaRemoteController] MediaRemoteAdapter helper crashed \(quickRestarts) times in a row; stopping automatic restarts")
+            return
+        }
         let delay = min(pow(2, Double(max(quickRestarts - 1, 0))), 60)
         print("[MediaRemoteController] MediaRemoteAdapter helper exited; restarting in \(Int(delay)) s")
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -75,8 +82,15 @@ class MediaRemoteController {
         let out = Pipe()
         ps.standardOutput = out
         ps.standardError = FileHandle.nullDevice
-        guard (try? ps.run()) != nil else { return }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+        ps.standardInput = FileHandle.nullDevice
+        guard (try? ps.run()) != nil else {
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
+            return
+        }
+        try? out.fileHandleForWriting.close()
+        let data = (try? out.fileHandleForReading.readToEnd()) ?? Data()
+        try? out.fileHandleForReading.close()
         ps.waitUntilExit()
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             let f = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)

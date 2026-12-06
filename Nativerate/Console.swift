@@ -20,23 +20,58 @@ enum EntryType: String {
     case coreMedia = "com.apple.coremedia"
     
     var predicate: NSPredicate {
-        NSPredicate(format: "(subsystem = %@) AND (process = %@)", argumentArray: [rawValue, "Music"])
+        switch self {
+        case .coreAudio:
+            return NSPredicate(
+                format: "(subsystem == %@) AND (process == %@) AND (composedMessage CONTAINS %@) AND (composedMessage CONTAINS %@)",
+                argumentArray: [rawValue, "Music", "ACAppleLosslessDecoder.cpp", "Input format:"]
+            )
+        case .music:
+            return NSPredicate(
+                format: "(subsystem == %@) AND (process == %@) AND (composedMessage CONTAINS %@)",
+                argumentArray: [rawValue, "Music", "audioCapabilities:"]
+            )
+        case .coreMedia:
+            return NSPredicate(
+                format: "(subsystem == %@) AND (process == %@) AND (composedMessage CONTAINS %@)",
+                argumentArray: [rawValue, "Music", "Creating AudioQueue"]
+            )
+        }
     }
 }
 
 class Console {
+    private static let storeLock = NSLock()
+    private static var cachedStore: OSLogStore?
+
+    private static func logStore() throws -> OSLogStore {
+        storeLock.lock(); defer { storeLock.unlock() }
+        if let existing = cachedStore { return existing }
+        let created = try OSLogStore.local()
+        cachedStore = created
+        return created
+    }
+
     static func getRecentEntries(type: EntryType) throws -> [SimpleConsole] {
         var messages = [SimpleConsole]()
-        let store = try OSLogStore.local()
-        let duration = store.position(timeIntervalSinceEnd: -5.0)
-        let entries = try store.getEntries(with: [], at: duration, matching: type.predicate)
-        // for some reason AnySequence to Array turns it into a empty array?
-        for entry in entries {
-            let consoleMessage = SimpleConsole(date: entry.date, message: entry.composedMessage)
-            //print((date: entry.date, message: entry.composedMessage))
-            messages.append(consoleMessage)
+        let store: OSLogStore
+        do {
+            store = try logStore()
+        } catch {
+            storeLock.lock(); cachedStore = nil; storeLock.unlock()
+            throw error
         }
-        
+        let duration = store.position(timeIntervalSinceEnd: -5.0)
+        let entries: AnySequence<OSLogEntry>
+        do {
+            entries = try store.getEntries(with: [], at: duration, matching: type.predicate)
+        } catch {
+            storeLock.lock(); cachedStore = nil; storeLock.unlock()
+            throw error
+        }
+        for entry in entries {
+            messages.append(SimpleConsole(date: entry.date, message: entry.composedMessage))
+        }
         return messages.reversed()
     }
 }

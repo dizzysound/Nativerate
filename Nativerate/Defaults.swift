@@ -9,30 +9,44 @@ import Foundation
 
 class Defaults: ObservableObject {
     static let shared = Defaults()
-    private let kUserPreferIconStatusBarItem = "com.dizzysound.Nativerate-Key-UserPreferIconStatusBarItem"
-    private let kSelectedDeviceUID = "com.dizzysound.Nativerate-Key-SelectedDeviceUID"
-    private let kUserPreferBitDepthDetection = "com.dizzysound.Nativerate-Key-BitDepthDetection"
-    private let kShellScriptPath = "KeyShellScriptPath"
-    private let kUserPreferSampleRateMultiples = "PreferSampleRateMultiples"
-    private let kUserPreferLocalFileDetection = "PreferLocalFileDetection"
-    private let kUserPreferPauseWhileSwitching = "PreferPauseWhileSwitching"
-    private let kSwitchGap = "SwitchGap"
-    private let kUserPreferRendererEngine = "PreferRendererEngine"
+    static let kUserPreferIconStatusBarItem = "com.dizzysound.Nativerate-Key-UserPreferIconStatusBarItem"
+    static let kSelectedDeviceUID = "com.dizzysound.Nativerate-Key-SelectedDeviceUID"
+    static let kUserPreferBitDepthDetection = "com.dizzysound.Nativerate-Key-BitDepthDetection"
+    static let kShellScriptPath = "KeyShellScriptPath"
+    static let kUserPreferSampleRateMultiples = "PreferSampleRateMultiples"
+    static let kUserPreferLocalFileDetection = "PreferLocalFileDetection"
+    static let kUserPreferPauseWhileSwitching = "PreferPauseWhileSwitching"
+    static let kSwitchGap = "SwitchGap"
+    static let kUserPreferRendererEngine = "PreferRendererEngine"
     static let kRendererReleaseWhenIdle = "RendererReleaseWhenIdle"
     static let kOvershootProtection = "OvershootProtection"
     static let kTPDFDither = "TPDFDither"
     static let kSoftwareVolume = "SoftwareVolume"
     static let kIntegerMode = "RendererIntegerMode"
     static let kSwitchMargin = "RendererSwitchMargin"
-    
+
+    // Thread-safe readers backed directly by UserDefaults.standard for background queues/engines.
+    static var preferRendererEngine: Bool { UserDefaults.standard.bool(forKey: kUserPreferRendererEngine) }
+    static var preferPauseWhileSwitching: Bool { UserDefaults.standard.bool(forKey: kUserPreferPauseWhileSwitching) }
+    static var preferLocalFileDetection: Bool { UserDefaults.standard.bool(forKey: kUserPreferLocalFileDetection) }
+    static var preferSampleRateMultiples: Bool { UserDefaults.standard.bool(forKey: kUserPreferSampleRateMultiples) }
+    static var preferBitDepthDetection: Bool { UserDefaults.standard.bool(forKey: kUserPreferBitDepthDetection) }
+    static var shellScriptPathValue: String? { UserDefaults.standard.string(forKey: kShellScriptPath) }
+    static var selectedDeviceUIDValue: String? { UserDefaults.standard.string(forKey: kSelectedDeviceUID) }
+    static var switchGapValue: SwitchGap {
+        SwitchGap(rawValue: UserDefaults.standard.string(forKey: kSwitchGap) ?? "") ?? .normal
+    }
+
     private init() {
         UserDefaults.standard.register(defaults: [
-            kUserPreferIconStatusBarItem : true,
-            kUserPreferBitDepthDetection : false,
-            kUserPreferSampleRateMultiples : false,
-            kUserPreferLocalFileDetection : false,
-            kUserPreferPauseWhileSwitching : false,
-            kUserPreferRendererEngine : false,
+            Self.kUserPreferIconStatusBarItem : true,
+            Self.kUserPreferBitDepthDetection : false,
+            Self.kUserPreferSampleRateMultiples : false,
+            Self.kUserPreferLocalFileDetection : false,
+            Self.kUserPreferPauseWhileSwitching : false,
+            Self.kSwitchGap : SwitchGap.normal.rawValue,
+            Self.kSwitchMargin : SwitchGap.normal.rawValue,
+            Self.kUserPreferRendererEngine : false,
             Self.kRendererReleaseWhenIdle : true,
             Self.kOvershootProtection : false,
             Self.kTPDFDither : false,
@@ -40,15 +54,15 @@ class Defaults: ObservableObject {
             Self.kIntegerMode : false
         ])
         
-        self.shellScriptPath = UserDefaults.standard.string(forKey: kShellScriptPath)
-        self.userPreferIconStatusBarItem = UserDefaults.standard.bool(forKey: kUserPreferIconStatusBarItem)
-        self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: kUserPreferBitDepthDetection)
-        self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: kUserPreferSampleRateMultiples)
-        self.userPreferLocalFileDetection = UserDefaults.standard.bool(forKey: kUserPreferLocalFileDetection)
-        self.userPreferPauseWhileSwitching = UserDefaults.standard.bool(forKey: kUserPreferPauseWhileSwitching)
-        self.switchGap = SwitchGap(rawValue: UserDefaults.standard.string(forKey: kSwitchGap) ?? "") ?? .normal
+        self.shellScriptPath = UserDefaults.standard.string(forKey: Self.kShellScriptPath)
+        self.userPreferIconStatusBarItem = UserDefaults.standard.bool(forKey: Self.kUserPreferIconStatusBarItem)
+        self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferBitDepthDetection)
+        self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: Self.kUserPreferSampleRateMultiples)
+        self.userPreferLocalFileDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferLocalFileDetection)
+        self.userPreferPauseWhileSwitching = UserDefaults.standard.bool(forKey: Self.kUserPreferPauseWhileSwitching)
+        self.switchGap = SwitchGap(rawValue: UserDefaults.standard.string(forKey: Self.kSwitchGap) ?? "") ?? .normal
         self.switchMargin = SwitchGap(rawValue: UserDefaults.standard.string(forKey: Self.kSwitchMargin) ?? "") ?? .normal
-        self.userPreferRendererEngine = UserDefaults.standard.bool(forKey: kUserPreferRendererEngine)
+        self.userPreferRendererEngine = UserDefaults.standard.bool(forKey: Self.kUserPreferRendererEngine)
         self.rendererReleaseWhenIdle = UserDefaults.standard.bool(forKey: Self.kRendererReleaseWhenIdle)
         self.overshootProtection = UserDefaults.standard.bool(forKey: Self.kOvershootProtection)
         self.tpdfDither = UserDefaults.standard.bool(forKey: Self.kTPDFDither)
@@ -103,7 +117,7 @@ class Defaults: ObservableObject {
     /// RendererEngine owns rate switching and plays Music's audio through a process tap.
     @Published var userPreferRendererEngine: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferRendererEngine)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferRendererEngine)
         }
     }
 
@@ -117,52 +131,52 @@ class Defaults: ObservableObject {
 
     @Published var switchGap: SwitchGap {
         willSet {
-            UserDefaults.standard.set(newValue.rawValue, forKey: kSwitchGap)
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.kSwitchGap)
         }
     }
     
     @Published var userPreferPauseWhileSwitching: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferPauseWhileSwitching)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferPauseWhileSwitching)
         }
     }
     
     @Published var userPreferLocalFileDetection: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferLocalFileDetection)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferLocalFileDetection)
         }
     }
     
     @Published var userPreferSampleRateMultiples: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferSampleRateMultiples)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferSampleRateMultiples)
         }
     }
     
     @Published var userPreferIconStatusBarItem: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferIconStatusBarItem)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferIconStatusBarItem)
         }
     }
     
     var selectedDeviceUID: String? {
         get {
-            return UserDefaults.standard.string(forKey: kSelectedDeviceUID)
+            return UserDefaults.standard.string(forKey: Self.kSelectedDeviceUID)
         }
         set {
-            UserDefaults.standard.set(newValue, forKey: kSelectedDeviceUID)
+            UserDefaults.standard.set(newValue, forKey: Self.kSelectedDeviceUID)
         }
     }
     
     @Published var shellScriptPath: String? {
         willSet {
-            UserDefaults.standard.setValue(newValue, forKey: kShellScriptPath)
+            UserDefaults.standard.set(newValue, forKey: Self.kShellScriptPath)
         }
     }
     
     @Published var userPreferBitDepthDetection: Bool {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: kUserPreferBitDepthDetection)
+            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferBitDepthDetection)
         }
     }
 

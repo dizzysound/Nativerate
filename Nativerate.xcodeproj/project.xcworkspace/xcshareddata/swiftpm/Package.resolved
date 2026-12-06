@@ -1,31 +1,12 @@
 {
-  "originHash" : "365d4d094399ef2f380af176e0b927a21023201306ca8a0aba3d681544ffb930",
+  "originHash" : "df48c7bcb0a42b5b79b051da3c3e5b19bf96d6ef4e7d190893258cc81108facb",
   "pins" : [
-    {
-      "identity" : "mediaremote",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/PrivateFrameworks/MediaRemote",
-      "state" : {
-        "revision" : "ee5ae0cc17c0f759049d50e6ea95e1cf718dfda5",
-        "version" : "0.1.0"
-      }
-    },
     {
       "identity" : "mediaremote-adapter",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/dizzysound/mediaremote-adapter",
       "state" : {
-        "branch" : "lossless-switcher",
         "revision" : "2e59752c337a66c532b5e70082427b09a8d63759"
-      }
-    },
-    {
-      "identity" : "protocolbuffer",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/PrivateFrameworks/ProtocolBuffer",
-      "state" : {
-        "revision" : "20b692d09393389120bea65098ddf66129352bb7",
-        "version" : "0.1.0"
       }
     },
     {
@@ -33,7 +14,6 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/rnine/SimplyCoreAudio.git",
       "state" : {
-        "branch" : "develop",
         "revision" : "343d463cffef1f30458d02ce2dc441138e9e0134"
       }
     },

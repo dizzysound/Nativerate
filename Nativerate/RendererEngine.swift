@@ -28,6 +28,7 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 import SimplyCoreAudio
+import Synchronization
 
 final class RendererEngine {
 
@@ -41,15 +42,19 @@ final class RendererEngine {
 
     // main thread
     private var observer: NSObjectProtocol?
-    private var thread: Thread?
-    private var logProcess: Process?
-    private var finished: DispatchSemaphore?
+    private var slot = EngineSlot()
+    private var finished: DispatchGroup?
+    private var runGeneration = 0
 
     // inbox, under inboxLock: main thread / log reader -> engine thread
     private let inboxLock = NSLock()
     private var infoInbox: [(Date, [AnyHashable: Any])] = []
     private var lineInbox: [(Date, String)] = []
     private var stopRequested = false
+    private var logProcess: Process?
+    private var logPipe: Pipe?
+    private var logProcessStart = Date()
+    private var feedQuickDeaths = 0
 
     // engine thread
     private var dev = AudioObjectID(0)
@@ -63,6 +68,8 @@ final class RendererEngine {
     private var playing = false
     private var lastInfo = Date.distantPast
     private var lastTrackID: Int64?
+    private var lastNewTrackAt: Date?
+    private var ownLinesUntil: Date?
     private var decoderRates: [(date: Date, rate: Float64, bits: Int?, lossless: Bool)] = []
     private var lossyTrackAt: Date?
     private var pendingUpgrade: (rate: Float64, bits: Int?)?
@@ -76,15 +83,69 @@ final class RendererEngine {
     private var scripts: RendererScripts!
     private let log = RendererLog()
 
-    // shared with the IO thread (plain loads/stores, as in the prototype)
-    private var frames = 0, cycles = 0, lastTapNZ = 0
-    private var muteOut = false, clearDelay = true
-    private var armed = false, muteIn = false, zeroRun = 0, armZero = 441, latchFrame = 0
-    private var ringW = 0, delayFrames = 0
-    private var stereo = (0, 1)
+    // shared with the IO thread (Synchronization.Atomic; zero unsynchronized plain-var sharing)
+    private let framesA = Atomic<Int>(0)
+    private let cyclesA = Atomic<Int>(0)
+    private let lastTapNZA = Atomic<Int>(0)
+    private let muteOutA = Atomic<Int>(0)        // 0/1
+    private let clearDelayGen = Atomic<Int>(1)   // incremented by engine thread; O(1) logical reset in IOProc
+    private let armedA = Atomic<Int>(0)          // 0/1
+    private let muteInA = Atomic<Int>(0)         // 0/1
+    private let armZeroA = Atomic<Int>(441)
+    private let latchFrameA = Atomic<Int>(0)
+    private let delayFramesA = Atomic<Int>(0)
+    private let stereoPacked = Atomic<Int>(1)    // (left << 16) | (right & 0xFFFF)
+    // IO-thread-only state
+    private var zeroRun = 0
+    private var ringW = 0
+    private var seenClearGen = 0
+    private var validFrames = 0
     private static let ringSize = 1 << 19 // frames; > 1 s at 384 kHz
     private let ring: UnsafeMutablePointer<Float>
     private let recorder: RendererRecorder?
+    private let recorderPtr: UnsafeRawPointer?
+
+    private var frames: Int { framesA.load(ordering: .acquiring) }
+    private var cycles: Int { cyclesA.load(ordering: .acquiring) }
+    private var lastTapNZ: Int { lastTapNZA.load(ordering: .acquiring) }
+    private var muteOut: Bool {
+        get { muteOutA.load(ordering: .acquiring) != 0 }
+        set { muteOutA.store(newValue ? 1 : 0, ordering: .releasing) }
+    }
+    private var armed: Bool {
+        get { armedA.load(ordering: .acquiring) != 0 }
+        set { armedA.store(newValue ? 1 : 0, ordering: .releasing) }
+    }
+    private var muteIn: Bool {
+        get { muteInA.load(ordering: .acquiring) != 0 }
+        set { muteInA.store(newValue ? 1 : 0, ordering: .releasing) }
+    }
+    private var armZero: Int {
+        get { armZeroA.load(ordering: .acquiring) }
+        set { armZeroA.store(newValue, ordering: .releasing) }
+    }
+    private var latchFrame: Int {
+        get { latchFrameA.load(ordering: .acquiring) }
+        set { latchFrameA.store(newValue, ordering: .releasing) }
+    }
+    private var delayFrames: Int {
+        get { delayFramesA.load(ordering: .acquiring) }
+        set { delayFramesA.store(newValue, ordering: .releasing) }
+    }
+    private var stereo: (Int, Int) {
+        get {
+            let p = stereoPacked.load(ordering: .acquiring)
+            return ((p >> 16) & 0xFFFF, p & 0xFFFF)
+        }
+        set {
+            let l = max(0, min(newValue.0, 0xFFFF))
+            let r = max(0, min(newValue.1, 0xFFFF))
+            stereoPacked.store((l << 16) | r, ordering: .releasing)
+        }
+    }
+    private func requestClearDelay() {
+        clearDelayGen.wrappingAdd(1, ordering: .releasing)
+    }
 
     private struct Pipeline {
         var tap: AudioObjectID
@@ -103,7 +164,9 @@ final class RendererEngine {
         self.outputDevices = outputDevices
         ring = .allocate(capacity: Self.ringSize * 2)
         ring.initialize(repeating: 0, count: Self.ringSize * 2)
-        recorder = RendererRecorder.fromDefaults()
+        let rec = RendererRecorder.fromDefaults()
+        recorder = rec
+        recorderPtr = rec.map { UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque()) }
     }
 
     deinit {
@@ -112,71 +175,222 @@ final class RendererEngine {
 
     // MARK: - Lifecycle (main thread)
 
-    var isRunning: Bool { thread != nil }
+    var isRunning: Bool { slot.occupied }
 
     /// Logged when the engine starts (why the tap engine is used instead of the virtual device).
     var startupNote: String?
 
     func start() {
-        guard thread == nil else { return }
+        if slot.occupied, finished?.wait(timeout: .now()) == .success { _ = slot.ended(); finished = nil }
+        switch slot.requestStart() {
+        case .running: return
+        case .deferred:
+            print("[Exclusive Mode] process-tap engine: the previous engine thread is still ending; start deferred")
+            return
+        case .begin: break
+        }
         print("[Exclusive Mode] start requested")
-        inboxLock.lock(); stopRequested = false; infoInbox = []; lineInbox = []; inboxLock.unlock()
+        inboxLock.lock(); stopRequested = false; infoInbox = []; lineInbox = []; feedQuickDeaths = 0; inboxLock.unlock()
         observer = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
             self.inboxLock.lock(); self.infoInbox.append((Date(), note.userInfo ?? [:])); self.inboxLock.unlock()
         }
         startDecoderLog()
-        let done = DispatchSemaphore(value: 0)
+        let done = DispatchGroup()
+        done.enter()
         finished = done
+        runGeneration += 1
+        let gen = runGeneration
         let t = Thread { [weak self] in
             self?.run()
-            done.signal()
+            done.leave()
+            DispatchQueue.main.async { self?.threadEnded(gen) }
         }
         t.name = "RendererEngine"
         t.qualityOfService = .userInitiated
-        thread = t
         t.start()
     }
 
-    /// Tears the pipeline down and restores Music's volume. Waits for a switch in progress (up to 15 s).
-    func stop() {
-        guard thread != nil else { return }
-        inboxLock.lock(); stopRequested = true; inboxLock.unlock()
-        if finished?.wait(timeout: .now() + 15) == .timedOut {
-            // the engine thread is stuck (e.g. in Core Audio); still give Music its volume back
-            if let v = UserDefaults.standard.object(forKey: Self.savedVolumeKey) as? Int {
-                NSAppleScript(source: "tell application \"Music\" to set sound volume to \(v)")?.executeAndReturnError(nil)
-                UserDefaults.standard.removeObject(forKey: Self.savedVolumeKey)
-            }
-            print("[Exclusive Mode] engine thread did not stop within 15 s")
-        }
-        thread = nil
+    private func threadEnded(_ gen: Int) {
+        guard gen == runGeneration, slot.occupied else { return }
         finished = nil
+        if slot.ended() { start() }
+    }
+
+    private func stopDecoderLogProcess() {
+        inboxLock.lock()
+        let oldProc = logProcess
+        let oldPipe = logPipe
+        logProcess = nil
+        logPipe = nil
+        inboxLock.unlock()
+        oldPipe?.fileHandleForReading.readabilityHandler = nil
+        try? oldPipe?.fileHandleForReading.close()
+        oldProc?.terminationHandler = nil
+        if let oldProc, oldProc.isRunning {
+            oldProc.terminate()
+            DispatchQueue.global(qos: .utility).async {
+                let end = Date().addingTimeInterval(1)
+                while oldProc.isRunning && Date() < end { Thread.sleep(forTimeInterval: 0.02) }
+                let pid = oldProc.processIdentifier
+                if oldProc.isRunning && pid > 0 { kill(pid, SIGKILL) }
+                if !oldProc.isRunning { oldProc.waitUntilExit() }
+            }
+        }
+    }
+
+    private static func recoverHeldVolumeIfNeeded() {
+        if let v = UserDefaults.standard.object(forKey: savedVolumeKey) as? Int {
+            if LocalTrack.isMusicRunning {
+                let clamped = max(0, min(100, v))
+                _ = OsascriptRunner.run("tell application \"Music\" to set sound volume to \(clamped)", timeout: 5)
+            }
+            UserDefaults.standard.removeObject(forKey: savedVolumeKey)
+        }
+    }
+
+    /// Main thread: asynchronous stop so UI toggles don't block the main thread.
+    func stopAsync(completion: (() -> Void)? = nil) {
+        guard slot.occupied else { completion?(); return }
+        let wait = slot.requestStop()
+        let gen = runGeneration
+        let doneGroup = finished
+        inboxLock.lock(); stopRequested = true; inboxLock.unlock()
         if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
         observer = nil
-        logProcess?.terminate()
-        logProcess = nil
+        stopDecoderLogProcess()
+        guard wait, let doneGroup else {
+            if doneGroup?.wait(timeout: .now()) == .success { _ = slot.ended(); finished = nil }
+            completion?()
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let res = doneGroup.wait(timeout: .now() + 15)
+            if res == .timedOut {
+                Self.recoverHeldVolumeIfNeeded()
+                print("[Exclusive Mode] engine thread did not stop within 15 s; slot stays held until it exits")
+            }
+            DispatchQueue.main.async {
+                guard let self else { completion?(); return }
+                if self.runGeneration == gen, self.slot.occupied {
+                    if res == .success {
+                        self.finished = nil
+                        let restart = self.slot.ended()
+                        completion?()
+                        if restart { self.start() }
+                        return
+                    } else {
+                        self.slot.stopTimedOut()
+                    }
+                }
+                completion?()
+            }
+        }
+    }
+
+    /// Synchronous stop (bounded for app termination; keeps `slot` held on timeout to prevent UAF/double-start).
+    func stop(forTermination: Bool = false) {
+        guard slot.occupied else { return }
+        let wait = slot.requestStop()
+        inboxLock.lock(); stopRequested = true; inboxLock.unlock()
+        let timeout: DispatchTime = wait ? .now() + (forTermination ? 3 : 15) : .now()
+        if finished?.wait(timeout: timeout) == .success {
+            _ = slot.ended()
+            finished = nil
+        } else if wait {
+            Self.recoverHeldVolumeIfNeeded()
+            print("[Exclusive Mode] engine thread did not stop within \(forTermination ? 3 : 15) s; slot stays held")
+            slot.stopTimedOut()
+        }
+        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+        observer = nil
+        stopDecoderLogProcess()
     }
 
     /// Music logs "Input format: 2 ch, <rate> Hz, ..." (com.apple.coreaudio) each time it sets up a
     /// decoder, including the real rate of Apple Music streams, and ~8-12 s ahead for a local next track.
     private func startDecoderLog() {
+        inboxLock.lock(); let stopped = stopRequested; inboxLock.unlock()
+        if stopped { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
         p.arguments = ["stream", "--style", "compact", "--predicate", "process == \"Music\" AND eventMessage CONTAINS \"Input format:\""]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
-        var partial = "" // only touched by the serial readability handler
+        p.standardInput = FileHandle.nullDevice
+        var partial = Data() // only touched by the serial readability handler; raw bytes preserve split UTF-8
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            guard let self, let chunk = String(data: h.availableData, encoding: .utf8), !chunk.isEmpty else { return }
-            partial += chunk
-            var lines = partial.components(separatedBy: "\n")
-            partial = lines.removeLast()
+            let chunk = h.availableData
+            if chunk.isEmpty {
+                h.readabilityHandler = nil // EOF: clear handler to prevent 100% CPU spin
+                return
+            }
+            guard let self else { return }
+            partial.append(chunk)
+            if partial.count > 65_536 {
+                partial.removeAll(keepingCapacity: false)
+                return
+            }
+            var lines: [String] = []
+            while let nl = partial.firstIndex(of: 0x0A) {
+                lines.append(String(decoding: partial[partial.startIndex..<nl], as: UTF8.self))
+                partial.removeSubrange(partial.startIndex...nl)
+            }
+            guard !lines.isEmpty else { return }
             let now = Date()
-            self.inboxLock.lock(); self.lineInbox += lines.map { (now, $0) }; self.inboxLock.unlock()
+            self.inboxLock.lock()
+            self.lineInbox += lines.map { (now, $0) }
+            if self.lineInbox.count > 1000 { self.lineInbox.removeFirst(self.lineInbox.count - 1000) }
+            self.inboxLock.unlock()
         }
-        do { try p.run(); logProcess = p } catch { print("[Exclusive Mode] could not start log stream: \(error)") }
+        p.terminationHandler = { [weak self] proc in
+            out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            guard let self else { return }
+            self.inboxLock.lock()
+            let current = self.logProcess === proc && !self.stopRequested
+            let lived = Date().timeIntervalSince(self.logProcessStart)
+            if current { self.feedQuickDeaths = lived < 30 ? self.feedQuickDeaths + 1 : 0 }
+            let giveUp = self.feedQuickDeaths > 5
+            self.inboxLock.unlock()
+            guard current, !giveUp else { return }
+            let delay: TimeInterval = lived < 30 ? 30 : 1
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.inboxLock.lock(); let still = self.logProcess === proc && !self.stopRequested; self.inboxLock.unlock()
+                if still { self.startDecoderLog() }
+            }
+        }
+        do {
+            try p.run()
+        } catch {
+            out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
+            print("[Exclusive Mode] could not start log stream: \(error)")
+            return
+        }
+        try? out.fileHandleForWriting.close()
+        inboxLock.lock()
+        if stopRequested {
+            inboxLock.unlock()
+            out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            p.terminationHandler = nil
+            if p.isRunning { p.terminate() }
+            return
+        }
+        let oldProc = logProcess
+        let oldPipe = logPipe
+        logProcess = p
+        logPipe = out
+        logProcessStart = Date()
+        inboxLock.unlock()
+        oldPipe?.fileHandleForReading.readabilityHandler = nil
+        try? oldPipe?.fileHandleForReading.close()
+        oldProc?.terminationHandler = nil
+        if let oldProc, oldProc.isRunning { oldProc.terminate() }
     }
 
     // MARK: - Engine thread
@@ -202,11 +416,15 @@ final class RendererEngine {
             pump()
             if Date().timeIntervalSince(lastCheck) >= 1 { lastCheck = Date(); checkDeviceAndMusic(); checkTapSilence() }
             if let a = armAt, Date() >= a, !armed, !muteIn, pipe != nil {
-                armAt = nil; zeroRun = 0; armZero = max(Int(0.01 * nominal(dev)), 1); armedAt = Date(); armed = true
-                log("boundary latch armed at frame \(frames)")
+                let r = nominal(dev)
+                if r > 0 {
+                    armAt = nil; armZero = max(Int(0.01 * r), 1); armedAt = Date(); armed = true
+                    log("boundary latch armed at frame \(frames)")
+                }
             }
             if armed && Date().timeIntervalSince(armedAt) > 5 { armed = false; log("no boundary within 5 s; disarmed") }
-            if muteIn && !inRoutine && request == nil && Double(frames - latchFrame) > 4 * nominal(dev) {
+            let curNominal = nominal(dev)
+            if muteIn && !inRoutine && request == nil && curNominal > 0 && Double(frames - latchFrame) > 4 * curNominal {
                 muteIn = false; log("latched 4 s without a track change; released")
             }
             if let rq = request { request = nil; runSwitch(rq) }
@@ -214,7 +432,7 @@ final class RendererEngine {
                 pendingUpgrade = nil
                 if let fmt = neededFormat(rate: up.rate, bits: up.bits) {
                     log("lossless decoder at \(up.rate) Hz after a lossy start; switching again")
-                    muteOut = true; clearDelay = true
+                    muteOut = true; requestClearDelay()
                     runSwitch(SwitchRequest(format: fmt, name: "(lossless upgrade)", reason: "rate \(fmt.mSampleRate)", tPlay: Date()))
                 }
             }
@@ -261,32 +479,35 @@ final class RendererEngine {
         guard playing, !inRoutine, request == nil else { return }
         var fmt: AudioStreamBasicDescription?
         if let id = pid, id != lastTrackID {
+            let prevTrackAt = lastNewTrackAt
             lastTrackID = id
+            lastNewTrackAt = at
+            ownLinesUntil = at.addingTimeInterval(2.5)
             lossyTrackAt = nil
-            if let last = decoderRates.last {
+            if let last = decoderRates.last(where: { prevTrackAt == nil || $0.date > prevTrackAt! }) {
                 if !last.lossless { lossyTrackAt = Date() }
                 fmt = neededFormat(rate: last.rate, bits: last.bits)
                 log("new track \(name): decoder \(last.rate) Hz (seen \(String(format: "%.3f", at.timeIntervalSince(last.date))) s before), device \(nominal(dev)) Hz\(fmt.map { " -> switch to \($0.mSampleRate)" } ?? "")")
             } else {
-                log("new track \(name): no decoder rate seen")
+                log("new track \(name): no decoder rate seen yet (waiting for track's own decoder line)")
             }
         }
         if fmt != nil || needsRebuild() {
-            if muteIn && fmt != nil {
-                log("boundary latched \(String(format: "%.0f", Double(frames - latchFrame) / nominal(dev) * 1000)) ms before Playing; keeping the old track's tail")
+            let r = nominal(dev)
+            if muteIn && fmt != nil && r > 0 {
+                log("boundary latched \(String(format: "%.0f", Double(frames - latchFrame) / r * 1000)) ms before Playing; keeping the old track's tail")
             } else {
-                muteOut = true; clearDelay = true // a wrong-rate start may be in the delay line: drop it
+                muteOut = true; requestClearDelay() // a wrong-rate start may be in the delay line: drop it
             }
             request = SwitchRequest(format: fmt, name: name, reason: fmt.map { "rate \($0.mSampleRate)" } ?? "no pipeline built while playing", tPlay: at)
         }
     }
 
     private func handleLine(_ line: String, at: Date) {
-        guard let r = line.range(of: "Input format:") else { return }
-        let rest = line[r.upperBound...]
-        guard let hz = rest.range(of: #"[0-9]+ Hz"#, options: .regularExpression), let rate = Float64(rest[hz].dropLast(3)) else { return }
-        let lossless = line.contains("lac")
-        let bits = rest.range(of: #"from [0-9]+-bit source"#, options: .regularExpression).flatMap { Int(rest[$0].dropFirst(5).prefix { $0.isNumber }) }
+        guard let parsed = DecoderInputFormat.parse(line) else { return }
+        let rate = parsed.rate
+        let lossless = parsed.lossless
+        let bits = parsed.bits
         if decoderRates.last?.rate != rate || at.timeIntervalSince(decoderRates.last!.date) > 0.5 {
             log("decoder: \(rate) Hz \(bits.map { "\($0)-bit " } ?? "")(\(lossless ? "lossless" : "lossy"))")
         }
@@ -294,8 +515,18 @@ final class RendererEngine {
         if lossless, let t = lossyTrackAt, at.timeIntervalSince(t) < 10 { pendingUpgrade = (rate, bits); lossyTrackAt = nil }
         decoderRates.append((at, rate, bits, lossless))
         if decoderRates.count > 200 { decoderRates.removeFirst(100) }
-        // A decoder for another rate while a pipeline plays is the next track: arm the latch near the end.
-        if !inRoutine, playing, pipe != nil, !armed, !muteIn, armAt == nil, neededFormat(rate: rate, bits: bits) != nil {
+        guard !inRoutine, playing, let fmt = neededFormat(rate: rate, bits: bits) else { return }
+        // Distinguish a fresh start-of-track decoder line (arriving right after Playing on a skip or stream)
+        // from a pre-rolled next-track line: switch immediately instead of playing the whole track resampled.
+        if let own = ownLinesUntil, at <= own, request == nil {
+            if !lossless { lossyTrackAt = at }
+            log("late start-of-track decoder at \(rate) Hz; switching immediately")
+            muteOut = true; requestClearDelay()
+            request = SwitchRequest(format: fmt, name: "(current track)", reason: "rate \(fmt.mSampleRate)", tPlay: lastNewTrackAt ?? at)
+            return
+        }
+        // A decoder for another rate well after track start is the next track's pre-roll: arm near the end.
+        if pipe != nil, !armed, !muteIn, armAt == nil, at.timeIntervalSince(lastNewTrackAt ?? .distantPast) > 2.5 {
             let left = scripts.remaining() ?? 0
             armAt = Date().addingTimeInterval(max(0, left - 1.5))
             log("next track needs \(rate) Hz; \(String(format: "%.2f", left)) s left, arming the boundary latch in \(String(format: "%.2f", max(0, left - 1.5))) s")
@@ -315,17 +546,21 @@ final class RendererEngine {
         wait(1) { !playing }
         if muteIn { // let the old track's tail play out of the delay line before tearing down
             let r0 = nominal(dev)
-            wait(0.5) { Double(frames - latchFrame) >= Double(delayFrames) + 0.02 * r0 }
+            if r0 > 0 {
+                wait(0.5) { Double(self.frames - self.latchFrame) >= Double(self.delayFrames) + 0.02 * r0 || self.shouldStop }
+            }
         }
         muteOut = true; muteIn = false
-        let pos = scripts.position() ?? 0
-        // where this play started: position now minus what played since Playing (+ ~50 ms before it)
-        let played = Date().timeIntervalSince(rq.tPlay) + 0.05
-        var startPos = pos - played - 0.1
-        if startPos < 0.5 { startPos = 0 }
+        let rawPos = scripts.position()
+        let startPos: Double? = rawPos.map { pos in
+            // where this play started: position now minus what played since Playing (+ ~50 ms before it)
+            let played = Date().timeIntervalSince(rq.tPlay) + 0.05
+            let s = pos - played - 0.1
+            return s < 0.5 ? 0 : s
+        }
         holdVolume()
         if let p = pipe { teardown(p); pipe = nil }
-        log("switch: paused after \(ms(t)) at position \(String(format: "%.3f", pos)) -> resume at \(String(format: "%.3f", startPos)); volume 0, torn down")
+        log("switch: paused after \(ms(t)) at position \(rawPos.map { String(format: "%.3f", $0) } ?? "?") -> resume at \(startPos.map { String(format: "%.3f", $0) } ?? "(unchanged)"); volume 0, torn down")
 
         // With Music paused nothing runs the device, and only a running device restarts at the new
         // rate and reports its clock: run it with silence until it's ready.
@@ -375,14 +610,19 @@ final class RendererEngine {
         _ = scripts.pause()
         wait(1) { !playing }
         releaseVolume() // while paused: the muted tap and our muted output keep it silent
-        _ = scripts.setPosition(startPos)
+        if let startPos {
+            _ = scripts.setPosition(startPos)
+        }
         let rate = nominal(dev)
         let tq = Date()
-        while Double(frames - lastTapNZ) < Self.quiet * rate && Date().timeIntervalSince(tq) < 1 {
-            pump(); Thread.sleep(forTimeInterval: 0.005)
+        if rate > 0 {
+            while Double(frames - lastTapNZ) < Self.quiet * rate && Date().timeIntervalSince(tq) < 1 && !shouldStop {
+                pump(); Thread.sleep(forTimeInterval: 0.005)
+            }
         }
-        log("switch: paused, rewound; tap quiet \(String(format: "%.0f", Double(frames - lastTapNZ) / rate * 1000)) ms at frame \(frames); unmuting, play")
-        clearDelay = true
+        let quietMs = rate > 0 ? String(format: "%.0f", Double(frames - lastTapNZ) / rate * 1000) : "?"
+        log("switch: paused, rewound; tap quiet \(quietMs) ms at frame \(frames); unmuting, play")
+        requestClearDelay()
         muteOut = false
         _ = scripts.play()
         log("switch \(switches) done \(ms(t)) after the request (frame \(frames))")
@@ -500,12 +740,24 @@ final class RendererEngine {
         }
         disableDeviceInputs(agg, procID)
         let rate = nominal(agg)
+        guard rate > 0 else {
+            log("pipeline \(generation): aggregate reported 0 Hz; destroying")
+            AudioDeviceDestroyIOProcID(agg, procID)
+            AudioHardwareDestroyAggregateDevice(agg); AudioHardwareDestroyProcessTap(tap)
+            return nil
+        }
         recorder?.segment(frame: frames, rate: rate)
-        delayFrames = Int(Self.delay * rate)
-        clearDelay = true
+        delayFrames = max(0, min(Int(Self.delay * rate), Self.ringSize - 1))
+        requestClearDelay()
         let c0 = cycles, tStart = Date()
         st = AudioDeviceStart(agg, procID)
-        while cycles == c0 && Date().timeIntervalSince(tStart) < 15 { pump(); Thread.sleep(forTimeInterval: 0.002) }
+        guard st == noErr else {
+            log("pipeline \(generation): AudioDeviceStart failed \(st); destroying immediately")
+            AudioDeviceDestroyIOProcID(agg, procID)
+            AudioHardwareDestroyAggregateDevice(agg); AudioHardwareDestroyProcessTap(tap)
+            return nil
+        }
+        while cycles == c0 && Date().timeIntervalSince(tStart) < 15 && !shouldStop { pump(); Thread.sleep(forTimeInterval: 0.002) }
         log("pipeline \(generation): aggregate @ \(rate) Hz; start \(st); first IO cycle after \(ms(tStart))")
         if cycles == c0 {
             // no IO in 15 s (a permission prompt waiting, in trial ls2): stopping it hung for ~105 s
@@ -549,46 +801,115 @@ final class RendererEngine {
     }
 
     /// IO thread. Input buffers: [device inputs..., Music tap]; output: the device's stream(s).
+    /// Supports both interleaved and non-interleaved output layouts and uses O(1) logical delay clearing
+    /// (zero RT memset) with Synchronization.Atomic shared state.
     private func render(_ inInput: UnsafePointer<AudioBufferList>, _ inTime: UnsafePointer<AudioTimeStamp>, _ outOutput: UnsafeMutablePointer<AudioBufferList>, _ gen: Int32) {
         let ins = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInput))
         let outs = UnsafeMutableAudioBufferListPointer(outOutput)
         for b in outs { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
         guard let ob = outs.first, let od = ob.mData, ob.mNumberChannels > 0 else { return }
-        let och = Int(ob.mNumberChannels), n = Int(ob.mDataByteSize) / 4 / och
+        let och = Int(ob.mNumberChannels)
+        let n = Int(ob.mDataByteSize) / 4 / och
+        guard n > 0 else { return }
+
         let tb = ins.last
         let tch = max(Int(tb?.mNumberChannels ?? 1), 1)
         let td = tb?.mData?.assumingMemoryBound(to: Float.self)
         let tn = td == nil ? 0 : min(n, Int(tb!.mDataByteSize) / 4 / tch)
-        let (cl, cr) = stereo
+
+        let sp = stereoPacked.load(ordering: .relaxed)
+        let cl = (sp >> 16) & 0xFFFF, cr = sp & 0xFFFF
         let tl = cl < tch ? cl : 0, tr = cr < tch ? cr : min(1, tch - 1)
-        let ol = cl < och ? cl : 0, orr = cr < och ? cr : min(1, och - 1)
+
+        // Detect non-interleaved (multiple 1-ch buffers) vs interleaved (single >=2-ch buffer) vs mono.
+        let nonInterleavedOut = outs.count >= 2 && och == 1
+        var outL: UnsafeMutablePointer<Float>?
+        var outR: UnsafeMutablePointer<Float>?
+        var outLFrames = 0, outRFrames = 0
+        let ol = nonInterleavedOut ? (cl < outs.count ? cl : 0) : (cl < och ? cl : 0)
+        let orr = nonInterleavedOut ? (cr < outs.count ? cr : min(1, outs.count - 1)) : (cr < och ? cr : min(1, och - 1))
+        if nonInterleavedOut {
+            if ol < outs.count, let dl = outs[ol].mData {
+                outL = dl.assumingMemoryBound(to: Float.self)
+                outLFrames = Int(outs[ol].mDataByteSize) / 4
+            }
+            if orr < outs.count, let dr = outs[orr].mData {
+                outR = dr.assumingMemoryBound(to: Float.self)
+                outRFrames = Int(outs[orr].mDataByteSize) / 4
+            }
+        }
         let o = od.assumingMemoryBound(to: Float.self)
-        if clearDelay { ring.update(repeating: 0, count: Self.ringSize * 2); clearDelay = false }
-        let mute = muteOut
+
+        // O(1) logical delay-line clear: avoids 4 MiB memset on the real-time IO thread.
+        let cGen = clearDelayGen.load(ordering: .acquiring)
+        if cGen != seenClearGen {
+            seenClearGen = cGen
+            validFrames = 0
+            zeroRun = 0
+        }
+
+        let mute = muteOutA.load(ordering: .acquiring) != 0
+        let dFrames = max(0, min(delayFramesA.load(ordering: .acquiring), Self.ringSize - 1))
         let g: Float = OvershootProtection.shared.isOn ? OvershootProtection.gain : 1
-        var latched = muteIn
+        var latched = muteInA.load(ordering: .acquiring) != 0
+        var isArmed = armedA.load(ordering: .acquiring) != 0
+        let aZero = max(1, armZeroA.load(ordering: .relaxed))
+        let baseFrame = framesA.load(ordering: .relaxed)
+        var lastNZ = -1
+        let rec: RendererRecorder? = recorderPtr.map { Unmanaged<RendererRecorder>.fromOpaque($0).takeUnretainedValue() }
+
         for f in 0..<n {
-            let l: Float = f < tn ? td![f * tch + tl] : 0, r: Float = f < tn ? td![f * tch + tr] : 0
-            if l != 0 || r != 0 { lastTapNZ = frames + f }
-            if armed && !latched {
+            let l: Float = f < tn ? td![f * tch + tl] : 0
+            let r: Float = f < tn ? td![f * tch + tr] : 0
+            if l != 0 || r != 0 { lastNZ = baseFrame + f }
+            if isArmed && !latched {
                 if l == 0 && r == 0 {
                     zeroRun += 1
-                    if zeroRun >= armZero { latched = true; muteIn = true; armed = false; latchFrame = frames + f }
+                    if zeroRun >= aZero {
+                        latched = true
+                        isArmed = false
+                        muteInA.store(1, ordering: .releasing)
+                        armedA.store(0, ordering: .releasing)
+                        latchFrameA.store(baseFrame + f, ordering: .releasing)
+                    }
                 } else { zeroRun = 0 }
             }
-            // delay line: write the tap in (zeros while muted or latched), read delayFrames behind
+            // delay line: write tap in (zeros while muted or latched), read delayFrames behind
+            // until validFrames >= dFrames, output silence instead of stale ring contents.
             let wi = (ringW & (Self.ringSize - 1)) * 2
             let zin = mute || latched
-            ring[wi] = zin ? 0 : l; ring[wi + 1] = zin ? 0 : r
-            let ri = ((ringW - delayFrames) & (Self.ringSize - 1)) * 2
-            ringW += 1
-            let vl: Float = mute ? 0 : ring[ri], vr: Float = mute ? 0 : ring[ri + 1]
-            if g != 1 { o[f * och + ol] = vl * g; o[f * och + orr] = vr * g } else { o[f * och + ol] = vl; o[f * och + orr] = vr }
-            recorder?.frame(frames + f, l, r, vl, vr)
+            ring[wi] = zin ? 0 : l
+            ring[wi + 1] = zin ? 0 : r
+            let vl: Float
+            let vr: Float
+            if mute || validFrames < dFrames {
+                vl = 0; vr = 0
+            } else {
+                let ri = ((ringW &- dFrames) & (Self.ringSize - 1)) * 2
+                vl = ring[ri]; vr = ring[ri + 1]
+            }
+            ringW &+= 1
+            if validFrames < Self.ringSize { validFrames += 1 }
+
+            let sl = g != 1 ? vl * g : vl
+            let sr = g != 1 ? vr * g : vr
+            if nonInterleavedOut {
+                if f < outLFrames { outL?[f] = sl }
+                if f < outRFrames { outR?[f] = sr }
+            } else if och >= 2 {
+                o[f * och + ol] = sl
+                o[f * och + orr] = sr
+            } else {
+                // Single mono buffer: mix down instead of overwriting Left with Right.
+                o[f] = (sl + sr) * 0.5
+            }
+            rec?.frame(baseFrame + f, l, r, vl, vr)
         }
-        recorder?.cycle(cycles, frames: n, gen: gen, host: inTime.pointee.mHostTime)
-        cycles += 1
-        frames += n
+        if lastNZ >= 0 { lastTapNZA.store(lastNZ, ordering: .releasing) }
+        let cyc = cyclesA.load(ordering: .relaxed)
+        rec?.cycle(cyc, frames: n, gen: gen, host: inTime.pointee.mHostTime)
+        cyclesA.store(cyc &+ 1, ordering: .releasing)
+        framesA.store(baseFrame &+ n, ordering: .releasing)
     }
 
     // MARK: - Music's volume
@@ -653,91 +974,141 @@ final class RendererEngine {
     private func log(_ s: String) { log.write(s) }
 }
 
-/// AppleScript for Music, used only on an engine thread (RendererEngine, VirtualDeviceEngine).
+/// Out-of-process AppleScript queries/commands for Music, safe from background engine threads
+/// with bounded timeouts and `LocalTrack.isMusicRunning` guards so a quit Music.app is never launched.
 final class RendererScripts {
-    private let pauseScript = compile("tell application \"Music\" to pause")
-    private let pauseIfPlayingScript = compile("""
+    private static let sep = "\u{1F}"
+    private static let pauseSource = "tell application \"Music\" to pause"
+    private static let pauseIfPlayingSource = """
         tell application "Music"
             set s to player state as string
             if s is not "paused" and s is not "stopped" then pause
             return s
         end tell
-        """)
-    private let playScript = compile("tell application \"Music\" to play")
-    private let positionScript = compile("tell application \"Music\" to get player position")
-    private let remainingScript = compile("tell application \"Music\" to get (duration of current track) - player position")
-    private let volumeScript = compile("tell application \"Music\" to get sound volume")
-    private let stateScript = compile("tell application \"Music\" to get player state as string")
-    private let eqScript = compile("tell application \"Music\" to get EQ enabled")
-    private let trackRateScript = compile("tell application \"Music\" to get {name, sample rate} of current track")
-    private let trackSourceScript = compile("""
+        """
+    private static let playSource = "tell application \"Music\" to play"
+    private static let positionSource = "tell application \"Music\" to get player position"
+    private static let remainingSource = "tell application \"Music\" to get (duration of current track) - player position"
+    private static let volumeSource = "tell application \"Music\" to get sound volume"
+    private static let stateSource = "tell application \"Music\" to get player state as string"
+    private static let eqSource = "tell application \"Music\" to get EQ enabled"
+    private static let trackRateSource = """
         tell application "Music"
             set t to current track
+            set n to name of t
+            set r to ""
+            try
+                set sr to sample rate of t
+                if sr is not missing value then set r to sr as string
+            end try
+            return n & (character id 31) & r
+        end tell
+        """
+    private static let trackSourceSource = """
+        tell application "Music"
+            set t to current track
+            set n to name of t
+            set k to ""
+            try
+                set k to kind of t as string
+            end try
             set c to ""
             try
                 set c to cloud status of t as string
             end try
-            set f to false
+            set f to "false"
             try
-                if class of t is file track and location of t is not missing value then set f to true
+                if class of t is file track and location of t is not missing value then set f to "true"
             end try
-            return {name of t, kind of t, c, f}
+            return n & (character id 31) & k & (character id 31) & c & (character id 31) & f
         end tell
-        """)
+        """
 
-    private static func compile(_ source: String) -> NSAppleScript? {
-        let s = NSAppleScript(source: source)
-        var err: NSDictionary?
-        s?.compileAndReturnError(&err)
-        if let err { print("[Exclusive Mode] AppleScript compile: \(err)") }
-        return s
+    private let timeout: TimeInterval
+    init(timeout: TimeInterval = 5) { self.timeout = timeout }
+
+    private func run(_ source: String) -> String? {
+        guard LocalTrack.isMusicRunning else { return nil }
+        switch OsascriptRunner.run(source, timeout: timeout) {
+        case .output(let text):
+            return text
+        case .failed(let message):
+            print("[Exclusive Mode] AppleScript: \(message)")
+            return nil
+        case .timedOut:
+            print("[Exclusive Mode] AppleScript: timed out after \(Int(timeout)) s")
+            return nil
+        }
     }
 
-    private func run(_ s: NSAppleScript?) -> NSAppleEventDescriptor? {
-        var err: NSDictionary?
-        let d = s?.executeAndReturnError(&err)
-        if let err { print("[Exclusive Mode] AppleScript: \(err)"); return nil }
-        return d
-    }
-
-    func pause() -> Bool { run(pauseScript) != nil }
+    func pause() -> Bool { run(Self.pauseSource) != nil }
     /// Pauses Music unless it is paused or stopped; returns the state it had when the script ran, read by
-    /// the same script just before the pause (nil: the script failed).
-    func pauseIfPlaying() -> String? { run(pauseIfPlayingScript)?.stringValue }
-    func play() -> Bool { run(playScript) != nil }
-    func position() -> Double? { run(positionScript)?.doubleValue }
-    func remaining() -> Double? { run(remainingScript)?.doubleValue }
-    func volume() -> Int? { run(volumeScript).map { Int($0.int32Value) } }
-    func playerState() -> String? { run(stateScript)?.stringValue }
-    func eqEnabled() -> Bool? { run(eqScript)?.booleanValue }
+    /// the same script just before the pause (nil: the script failed or Music is not running).
+    func pauseIfPlaying() -> String? { run(Self.pauseIfPlayingSource)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    func play() -> Bool { run(Self.playSource) != nil }
+    func position() -> Double? { run(Self.positionSource).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    func remaining() -> Double? { run(Self.remainingSource).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    func volume() -> Int? {
+        run(Self.volumeSource).flatMap { s in
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Int(t) ?? Double(t).map { Int($0.rounded()) }
+        }
+    }
+    func playerState() -> String? { run(Self.stateSource)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    func eqEnabled() -> Bool? {
+        switch run(Self.eqSource)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
+    }
     /// The current track's name and sample rate as Music reports them (rate nil: "missing value", as
     /// right at a track change).
     func trackRate() -> (name: String, rate: Double?)? {
-        guard let d = run(trackRateScript), d.numberOfItems >= 2 else { return nil }
-        let r = d.atIndex(2).map { $0.doubleValue } ?? 0
-        return (d.atIndex(1)?.stringValue ?? "", r > 0 ? r : nil)
+        guard let out = run(Self.trackRateSource) else { return nil }
+        let parts = out.split(separator: Character(Self.sep), maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        let r = Double(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        return (String(parts[0]), r > 0 ? r : nil)
     }
     /// The current track's name, kind ("AAC audio file", "Apple Lossless audio file", ...), cloud status
     /// ("uploaded", "matched", "subscription", ... or "" when there's none) and whether it's a file on disk.
     func trackSource() -> (name: String, kind: String, cloud: String, localFile: Bool)? {
-        guard let d = run(trackSourceScript), d.numberOfItems >= 4 else { return nil }
-        return (d.atIndex(1)?.stringValue ?? "", d.atIndex(2)?.stringValue ?? "", d.atIndex(3)?.stringValue ?? "", d.atIndex(4)?.booleanValue ?? false)
+        guard let out = run(Self.trackSourceSource) else { return nil }
+        let parts = out.split(separator: Character(Self.sep), maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        return (String(parts[0]), String(parts[1]), String(parts[2]), parts[3].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true")
     }
-    func setVolume(_ v: Int) -> Bool { run(Self.compile("tell application \"Music\" to set sound volume to \(v)")) != nil }
-    func setPosition(_ p: Double) -> Bool { run(Self.compile("tell application \"Music\" to set player position to \(p)")) != nil }
+    func setVolume(_ v: Int) -> Bool {
+        let clamped = max(0, min(100, v))
+        return run("tell application \"Music\" to set sound volume to \(clamped)") != nil
+    }
+    func setPosition(_ p: Double) -> Bool {
+        guard p.isFinite else { return false }
+        let clamped = max(0, p)
+        return run("tell application \"Music\" to set player position to \(String(format: "%.6f", clamped))") != nil
+    }
 }
 
 /// Engine log: ~/Library/Logs/Nativerate-Renderer.log, one "[seconds] message" line each,
 /// seconds since the engine started (the prototype's format, which its analysis scripts read).
 final class RendererLog {
+    private static let maxLogBytes = 10 * 1024 * 1024 // 10 MiB runtime rotation cap
     private var handle: FileHandle?
     private var t0 = Date()
+    private var bytesWritten = 0
     private let lock = NSLock()
 
     /// Keeps the two runs before this one as .1 and .2: on the coffee bench a relaunch would have
     /// overwritten the run that showed the failure.
     func start() {
         lock.lock(); defer { lock.unlock() }
+        rotateAndOpenLocked(resetClock: true)
+    }
+
+    private func rotateAndOpenLocked(resetClock: Bool) {
+        try? handle?.close()
+        handle = nil
         let fm = FileManager.default
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
         let url = logs.appendingPathComponent("Nativerate-ExclusiveMode.log")
@@ -749,21 +1120,35 @@ final class RendererLog {
         }
         fm.createFile(atPath: url.path, contents: nil)
         handle = try? FileHandle(forWritingTo: url)
-        t0 = Date()
-        let header = "[  0.000] log started \(Self.wallClock.string(from: t0)); \(appSummary); macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(LogExport.sysctl("hw.model"))\n"
-        handle?.write(header.data(using: .utf8)!)
+        bytesWritten = 0
+        if resetClock { t0 = Date() }
+        let header = "[  0.000] log \(resetClock ? "started" : "rotated") \(Self.wallClock.string(from: Date())); \(appSummary); macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(LogExport.sysctl("hw.model"))\n"
+        if let data = header.data(using: .utf8) {
+            try? handle?.write(contentsOf: data)
+            bytesWritten += data.count
+        }
     }
 
     static let wallClock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS ZZZZZ"; return f }()
 
     func write(_ s: String) {
-        let line = String(format: "[%7.3f] ", Date().timeIntervalSince(t0)) + s
+        lock.lock()
+        let elapsed = Date().timeIntervalSince(t0)
+        let line = String(format: "[%7.3f] ", elapsed) + s
+        if let data = (line + "\n").data(using: .utf8) {
+            if bytesWritten + data.count > Self.maxLogBytes {
+                rotateAndOpenLocked(resetClock: false)
+            }
+            if (try? handle?.write(contentsOf: data)) != nil {
+                bytesWritten += data.count
+            }
+        }
+        lock.unlock()
         print("[Exclusive Mode] \(line)")
-        lock.lock(); handle?.write((line + "\n").data(using: .utf8)!); lock.unlock()
     }
 
     func close() {
-        lock.lock(); try? handle?.close(); handle = nil; lock.unlock()
+        lock.lock(); try? handle?.close(); handle = nil; bytesWritten = 0; lock.unlock()
     }
 }
 
@@ -784,13 +1169,15 @@ final class RendererRecorder {
 
     static func fromDefaults() -> RendererRecorder? {
         guard let prefix = UserDefaults.standard.string(forKey: "RendererDebugRecord"), !prefix.isEmpty else { return nil }
-        let seconds = UserDefaults.standard.object(forKey: "RendererDebugRecordSeconds") as? Double ?? 330
+        let rawSeconds = UserDefaults.standard.object(forKey: "RendererDebugRecordSeconds") as? Double ?? 330
+        guard rawSeconds.isFinite, rawSeconds > 0 else { return nil }
+        let seconds = min(rawSeconds, 3600)
         return RendererRecorder(prefix: prefix, seconds: seconds)
     }
 
     private init(prefix: String, seconds: Double) {
         self.prefix = prefix
-        maxFrames = Int(seconds * 200_000)
+        maxFrames = max(1, Int(seconds * 200_000))
         tap = .allocate(capacity: maxFrames * 2); tap.initialize(repeating: 0, count: maxFrames * 2)
         out = .allocate(capacity: maxFrames * 2); out.initialize(repeating: 0, count: maxFrames * 2)
         cycFrames = .allocate(capacity: maxCycles)
@@ -798,25 +1185,33 @@ final class RendererRecorder {
         cycHost = .allocate(capacity: maxCycles)
     }
 
+    deinit {
+        tap.deallocate()
+        out.deallocate()
+        cycFrames.deallocate()
+        cycGen.deallocate()
+        cycHost.deallocate()
+    }
+
     func segment(frame: Int, rate: Float64) { segments.append("\(frame) \(rate)") }
 
     @inline(__always) func frame(_ k: Int, _ l: Float, _ r: Float, _ ol: Float, _ or: Float) {
-        guard k < maxFrames else { return }
+        guard k >= 0, k < maxFrames else { return }
         tap[k * 2] = l; tap[k * 2 + 1] = r; out[k * 2] = ol; out[k * 2 + 1] = or
     }
 
     @inline(__always) func cycle(_ i: Int, frames: Int, gen: Int32, host: UInt64) {
-        guard i < maxCycles else { return }
+        guard i >= 0, i < maxCycles else { return }
         cycFrames[i] = Int32(frames); cycGen[i] = gen; cycHost[i] = host
-        cycles = i + 1
+        cycles = max(cycles, i + 1)
     }
 
     func write(frames: Int) {
-        let nf = min(frames, maxFrames)
+        let nf = max(0, min(frames, maxFrames))
         FileManager.default.createFile(atPath: prefix + ".tap.f32", contents: Data(bytes: tap, count: nf * 8))
         FileManager.default.createFile(atPath: prefix + ".out.f32", contents: Data(bytes: out, count: nf * 8))
         var cyc = ""
-        for i in 0..<cycles { cyc += "0 \(cycFrames[i]) \(cycGen[i]) \(cycHost[i])\n" }
+        for i in 0..<min(cycles, maxCycles) { cyc += "0 \(cycFrames[i]) \(cycGen[i]) \(cycHost[i])\n" }
         try? cyc.write(toFile: prefix + ".cycles.txt", atomically: true, encoding: .utf8)
         try? (segments.joined(separator: "\n") + "\n").write(toFile: prefix + ".segments.txt", atomically: true, encoding: .utf8)
     }

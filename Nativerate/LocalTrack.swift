@@ -62,7 +62,7 @@ enum LocalTrack {
         }
 
         // file unreadable (e.g. privacy-protected folder); fall back to Music's metadata
-        if let output = runScript(sampleRateScript), let sampleRate = Double(output) {
+        if let output = runScript(sampleRateScript), let sampleRate = Double(output), sampleRate > 0, sampleRate.isFinite {
             print("[LocalTrack] \(path) -> AppleScript sample rate \(sampleRate)")
             return .local(CMPlayerStats(sampleRate: sampleRate, bitDepth: 24, date: Date(), priority: 100))
         }
@@ -79,16 +79,21 @@ enum LocalTrack {
     static func readFormat(url: URL) -> CMPlayerStats? {
         guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let asbd = file.fileFormat.streamDescription.pointee
-        guard asbd.mSampleRate > 0 else { return nil }
-        let pcm = asbd.mBitsPerChannel > 0
-        let lossless = asbd.mFormatID == kAudioFormatAppleLossless || asbd.mFormatID == kAudioFormatFLAC
-        let depth = bitDepth(of: asbd)
-        return CMPlayerStats(sampleRate: asbd.mSampleRate, bitDepth: depth, date: Date(), priority: 100,
-                             sourceBits: pcm || lossless ? depth : nil, lossy: !pcm && !lossless)
+        return stats(for: asbd)
     }
 
-    static func bitDepth(of asbd: AudioStreamBasicDescription) -> Int {
-        if asbd.mBitsPerChannel > 0 { // PCM: WAV, AIFF, CAF
+    static func stats(for asbd: AudioStreamBasicDescription, date: Date = Date()) -> CMPlayerStats? {
+        guard asbd.mSampleRate > 0, asbd.mSampleRate.isFinite else { return nil }
+        let pcm = asbd.mFormatID == kAudioFormatLinearPCM && asbd.mBitsPerChannel > 0
+        let lossless = asbd.mFormatID == kAudioFormatAppleLossless || asbd.mFormatID == kAudioFormatFLAC
+        let knownSource = knownSourceBits(of: asbd)
+        let depth = knownSource ?? 24 // preserve full precision for unflagged lossless and float-decoded lossy tracks
+        return CMPlayerStats(sampleRate: asbd.mSampleRate, bitDepth: depth, date: date, priority: 100,
+                             sourceBits: knownSource, lossy: !pcm && !lossless)
+    }
+
+    static func knownSourceBits(of asbd: AudioStreamBasicDescription) -> Int? {
+        if asbd.mFormatID == kAudioFormatLinearPCM && asbd.mBitsPerChannel > 0 { // PCM: WAV, AIFF, CAF
             return Int(asbd.mBitsPerChannel)
         }
         // lossless codecs store the source bit depth in the format flags
@@ -98,10 +103,14 @@ enum LocalTrack {
             case kAppleLosslessFormatFlag_20BitSourceData: return 20
             case kAppleLosslessFormatFlag_24BitSourceData: return 24
             case kAppleLosslessFormatFlag_32BitSourceData: return 32
-            default: break
+            default: return nil
             }
         }
-        return 16 // lossy
+        return nil
+    }
+
+    static func bitDepth(of asbd: AudioStreamBasicDescription) -> Int {
+        knownSourceBits(of: asbd) ?? 24
     }
 
     /// nil on error; "" when the script succeeded without returning text (e.g. "pause").

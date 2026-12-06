@@ -162,5 +162,47 @@ other.trackStarted(at: t0.addingTimeInterval(1))
 other.record(scaled, at: t0.addingTimeInterval(60))
 check("a later scaled line of another item does not scale the playing track", other.changesSamples() == false, true)
 
+// MARK: - #98 MusicSoundCheckPref consistent parsing
+check("#98 SoundCheckPref absent -> .absent & enabled", MusicSoundCheckPref.parse(nil) == .absent && MusicSoundCheckPref.parse(nil).isEnabled, true)
+check("#98 SoundCheckPref Int 0 -> .off & disabled", MusicSoundCheckPref.parse(0) == .off && !MusicSoundCheckPref.parse(0).isEnabled, true)
+check("#98 SoundCheckPref Bool false -> .off & disabled", MusicSoundCheckPref.parse(false) == .off && !MusicSoundCheckPref.parse(false).isEnabled, true)
+check("#98 SoundCheckPref Int 1 -> .on & enabled", MusicSoundCheckPref.parse(1) == .on && MusicSoundCheckPref.parse(1).isEnabled, true)
+check("#98 SoundCheckPref Bool true -> .on & enabled", MusicSoundCheckPref.parse(true) == .on && MusicSoundCheckPref.parse(true).isEnabled, true)
+
+// MARK: - #96 / #98 DecoderInputFormat exact FourCC parsing (no broad 'lac' match)
+do {
+    let alac = DecoderInputFormat.parse("ACAppleLosslessDecoder.cpp:123 Input format: 2 ch, 96000 Hz, 'alac' (0x00000000) from 24-bit source, 4096 frames/packet")
+    check("#98 alac parses lossless 96k/24-bit", alac == DecoderInputFormat(rate: 96000, bits: 24, lossless: true), true)
+
+    let qlac = DecoderInputFormat.parse("Input format: 2 ch, 44100 Hz, 'qlac' (0x00000000)")
+    check("#98 qlac parses lossless 44.1k nil-bits", qlac == DecoderInputFormat(rate: 44100, bits: nil, lossless: true), true)
+
+    let flac = DecoderInputFormat.parse("Input format: 2 ch, 192000 Hz, 'flac' from 24-bit source")
+    check("#98 flac parses lossless 192k/24-bit", flac == DecoderInputFormat(rate: 192000, bits: 24, lossless: true), true)
+
+    let lpcm = DecoderInputFormat.parse("Input format: 2 ch, 44100 Hz, 'lpcm' (0x0000000C) 16-bit little-endian signed integer")
+    check("#96/#98 lpcm parses lossless 44.1k/16-bit", lpcm == DecoderInputFormat(rate: 44100, bits: 16, lossless: true), true)
+
+    // Regression: words like "playback", "black", "place" must NOT make AAC count as lossless
+    let aacPlayback = DecoderInputFormat.parse("playback black place Input format: 2 ch, 44100 Hz, 'aac ' (0x00000000) 0 bits/channel, 1024 frames/packet")
+    check("#98 aac with 'playback'/'black'/'place' is NOT lossless", aacPlayback == DecoderInputFormat(rate: 44100, bits: nil, lossless: false), true)
+
+    check("#98 zero Hz rejected", DecoderInputFormat.parse("Input format: 2 ch, 0 Hz, 'alac'") == nil, true)
+}
+
+// MARK: - #103 SoundCheckLine scalar ordering & rapid-skip post-start precedence
+do {
+    let weird = "scalar 0.123 something, Sound Check off, flags 0x0, err 0, scalar 1.000"
+    check("#103 SoundCheckLine parses scalar AFTER Sound Check on/off", SoundCheckLine.parse(weird) == SoundCheckLine(on: false, scalar: 1.0), true)
+
+    var rapid = SoundCheckHistory()
+    rapid.record(unity, at: t0)
+    rapid.trackStarted(at: t0.addingTimeInterval(1))
+    rapid.record(scaled, at: t0.addingTimeInterval(3)) // late line in Track A's grace window
+    rapid.trackStarted(at: t0.addingTimeInterval(4))   // rapid skip to Track B
+    rapid.record(unity, at: t0.addingTimeInterval(5))  // Track B's own post-start unity line
+    check("#103 rapid skip: Track B's own post-start unity line beats Track A's ambiguous late scaled line", rapid.changesSamples() == false, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

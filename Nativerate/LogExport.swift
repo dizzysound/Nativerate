@@ -17,13 +17,16 @@ import Foundation
 final class LogExport: ObservableObject {
     static let shared = LogExport()
     @Published private(set) var busy = false
+    private var panelOpen = false
 
     /// Hours of unified log to search (the coffee failure needed 40 min of context; the overnight
     /// clock problem, hours).
     static let hours = 4
 
     func export() {
-        guard !busy else { return }
+        guard !busy, !panelOpen else { return }
+        panelOpen = true
+        defer { panelOpen = false }
         let stamp = Self.fileStamp.string(from: Date())
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Nativerate-Logs-\(stamp).zip"
@@ -33,6 +36,7 @@ final class LogExport: ObservableObject {
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         export(to: dest, stamp: stamp) { error in
             if let error {
+                NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "Export logs failed"
                 alert.informativeText = "\(error)"
@@ -56,17 +60,27 @@ final class LogExport: ObservableObject {
         }
     }
 
-    static let fileStamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; return f }()
+    static let fileStamp: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f
+    }()
+
+    private static let maxUnifiedLogBytes = 25 * 1024 * 1024
+    private static let maxCommandOutputBytes = 8 * 1024 * 1024
 
     private static func build(to dest: URL, stamp: String) throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("Nativerate-Logs-\(stamp)")
+        let root = fm.temporaryDirectory.appendingPathComponent("Nativerate-Logs-\(stamp)-\(UUID().uuidString.prefix(8))")
         try? fm.removeItem(at: root)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
-        func write(_ name: String, _ text: String) { try? text.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        func write(_ name: String, _ text: String) throws {
+            try text.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
 
-        // the slow part first, in parallel: the unified log
+        // Stream unified-log queries directly to staging files, capped at 2 concurrent jobs and 25 MiB each.
         let me = ProcessInfo.processInfo.processName
         let queries: [(String, String)] = [
             ("unified-hal-client.log", "process == \"\(me)\" AND (eventMessage CONTAINS \"PauseIO\" OR eventMessage CONTAINS \"ResumeIO\" OR eventMessage CONTAINS \"IOThread\" OR eventMessage CONTAINS \"StartAndWait\" OR eventMessage CONTAINS \"StartIO\" OR eventMessage CONTAINS \"StopIO\" OR eventMessage CONTAINS \"IOWorkLoop\" OR eventMessage CONTAINS \"setPlayState\" OR eventMessage CONTAINS \"HALDefaultDevice\" OR messageType == error OR messageType == fault)"),
@@ -75,40 +89,63 @@ final class LogExport: ObservableObject {
             ("unified-audio-errors.log", "(process == \"coreaudiod\" OR process == \"kernel\" OR subsystem BEGINSWITH \"com.apple.coreaudio\" OR subsystem BEGINSWITH \"com.apple.audio\") AND (messageType == error OR messageType == fault)"),
         ]
         let group = DispatchGroup()
+        let concurrencyLimit = DispatchSemaphore(value: 2)
         for (name, predicate) in queries {
             group.enter()
             DispatchQueue.global(qos: .userInitiated).async {
-                let out = run("/usr/bin/log", ["show", "--last", "\(hours)h", "--info", "--style", "compact", "--predicate", predicate], timeout: 180)
-                write(name, out)
-                group.leave()
+                concurrencyLimit.wait()
+                defer { concurrencyLimit.signal(); group.leave() }
+                let fileURL = root.appendingPathComponent(name)
+                runToFile("/usr/bin/log", ["show", "--last", "\(hours)h", "--info", "--style", "compact", "--predicate", predicate], to: fileURL, timeout: 180, maxBytes: maxUnifiedLogBytes)
             }
         }
 
-        write("README.txt", readme())
-        write("audio-devices.txt", AudioSnapshot.text())
-        write("settings.txt", settings())
-        write("system.txt", system())
+        try write("README.txt", readme())
+        try write("audio-devices.txt", AudioSnapshot.text())
+        try write("settings.txt", settings())
+        try write("system.txt", system())
 
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
         for f in (try? fm.contentsOfDirectory(atPath: logs.path)) ?? [] where f.hasPrefix("Nativerate-") && f.hasSuffix(".log") {
             try? fm.copyItem(at: logs.appendingPathComponent(f), to: root.appendingPathComponent(f))
         }
-        let reports = logs.appendingPathComponent("DiagnosticReports")
-        let recent = ((try? fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        // Collect crash reports from both user and system DiagnosticReports (_coreaudiod crashes live in /Library/Logs/DiagnosticReports).
+        let reportDirs = [
+            logs.appendingPathComponent("DiagnosticReports"),
+            URL(fileURLWithPath: "/Library/Logs/DiagnosticReports")
+        ]
+        let recent = reportDirs.flatMap { dir in
+            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        }
             .filter { $0.lastPathComponent.hasPrefix("Nativerate") || $0.lastPathComponent.hasPrefix("coreaudiod") }
             .compactMap { u -> (URL, Date)? in (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { (u, $0) } }
             .filter { Date().timeIntervalSince($0.1) < 14 * 86400 }
-            .sorted { $0.1 > $1.1 }.prefix(5)
+            .sorted { $0.1 > $1.1 }.prefix(10)
         if !recent.isEmpty {
             let dir = root.appendingPathComponent("DiagnosticReports")
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            for (u, _) in recent { try? fm.copyItem(at: u, to: dir.appendingPathComponent(u.lastPathComponent)) }
+            for (u, _) in recent {
+                let destURL = dir.appendingPathComponent(u.lastPathComponent)
+                if !fm.fileExists(atPath: destURL.path) {
+                    try? fm.copyItem(at: u, to: destURL)
+                }
+            }
         }
 
         group.wait()
-        try? fm.removeItem(at: dest)
-        let zip = run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, dest.path], timeout: 120)
-        guard fm.fileExists(atPath: dest.path) else { throw NSError(domain: "LogExport", code: 1, userInfo: [NSLocalizedDescriptionKey: "ditto: \(zip)"]) }
+
+        // Stage the zip to a temporary file and atomically replace `dest` only after `ditto` succeeds.
+        let tempZip = dest.deletingLastPathComponent().appendingPathComponent(".Nativerate-Logs-\(UUID().uuidString).zip")
+        defer { try? fm.removeItem(at: tempZip) }
+        let (zipStatus, zipOut) = runWithStatus("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, tempZip.path], timeout: 120)
+        guard zipStatus == 0, fm.fileExists(atPath: tempZip.path) else {
+            throw NSError(domain: "LogExport", code: 1, userInfo: [NSLocalizedDescriptionKey: "ditto (exit \(zipStatus)): \(zipOut)"])
+        }
+        if fm.fileExists(atPath: dest.path) {
+            _ = try fm.replaceItemAt(dest, withItemAt: tempZip)
+        } else {
+            try fm.moveItem(at: tempZip, to: dest)
+        }
     }
 
     private static func readme() -> String {
@@ -136,7 +173,9 @@ final class LogExport: ObservableObject {
     private static func settings() -> String {
         var s = "== \(Bundle.main.bundleIdentifier ?? "?") settings\n"
         let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
-        for k in domain.keys.sorted() { s += "\(k) = \(domain[k]!)\n" }
+        for k in domain.keys.sorted() {
+            if let v = domain[k] { s += "\(k) = \(v)\n" }
+        }
         s += "\n== Music settings (preferences)\n"
         let app = "com.apple.Music" as CFString
         CFPreferencesAppSynchronize(app)
@@ -182,24 +221,94 @@ final class LogExport: ObservableObject {
         return s + "\n"
     }
 
-    /// Runs a tool and returns its output (stdout and stderr), or why it couldn't.
+    /// Streams a tool's combined stdout+stderr directly to `fileURL`, enforcing a byte cap, bounded timeout,
+    /// `SIGTERM -> 2 s -> SIGKILL` escalation, and clean process reaping.
     @discardableResult
-    static func run(_ exe: String, _ args: [String], timeout: TimeInterval) -> String {
+    private static func runToFile(_ exe: String, _ args: [String], to fileURL: URL, timeout: TimeInterval, maxBytes: Int) -> Int32 {
+        let fm = FileManager.default
+        fm.createFile(atPath: fileURL.path, contents: nil)
+        guard let fh = try? FileHandle(forWritingTo: fileURL) else { return -1 }
+        defer { try? fh.close() }
+
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = args
+        p.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
+        do {
+            try p.run()
+        } catch {
+            try? pipe.fileHandleForReading.close()
+            try? pipe.fileHandleForWriting.close()
+            let msg = "(\(exe) failed to start: \(error))\n"
+            try? fh.write(contentsOf: Data(msg.utf8))
+            return -1
+        }
+        try? pipe.fileHandleForWriting.close()
+
+        let drained = DispatchGroup()
+        let truncatedLock = NSLock()
+        var wasTruncated = false
+        drained.enter()
+        DispatchQueue.global(qos: .utility).async {
+            defer {
+                try? pipe.fileHandleForReading.close()
+                drained.leave()
+            }
+            let r = pipe.fileHandleForReading
+            var written = 0
+            while true {
+                guard let chunk = try? r.read(upToCount: 65536), !chunk.isEmpty else { break }
+                if written < maxBytes {
+                    let take = min(chunk.count, maxBytes - written)
+                    try? fh.write(contentsOf: chunk.prefix(take))
+                    written += take
+                    if take < chunk.count {
+                        truncatedLock.lock(); wasTruncated = true; truncatedLock.unlock()
+                    }
+                } else {
+                    truncatedLock.lock(); wasTruncated = true; truncatedLock.unlock()
+                }
+            }
+        }
+
+        var timedOut = false
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
+            timedOut = true
+            if p.isRunning { p.terminate() }
+            if exited.wait(timeout: .now() + 2) == .timedOut {
+                let pid = p.processIdentifier
+                if p.isRunning && pid > 0 { kill(pid, SIGKILL) }
+                _ = exited.wait(timeout: .now() + 1)
+            }
+        }
+        if !p.isRunning { p.waitUntilExit() }
+        if drained.wait(timeout: .now() + 2) == .timedOut {
+            try? pipe.fileHandleForReading.close()
+        }
+        truncatedLock.lock(); let trunc = wasTruncated; truncatedLock.unlock()
+        if trunc { try? fh.write(contentsOf: Data("\n(truncated at \(maxBytes / (1024 * 1024)) MiB)\n".utf8)) }
+        if timedOut { try? fh.write(contentsOf: Data("\n(stopped after \(Int(timeout)) s)\n".utf8)) }
+        return timedOut ? -2 : p.terminationStatus
+    }
+
+    private static func runWithStatus(_ exe: String, _ args: [String], timeout: TimeInterval, maxBytes: Int = maxCommandOutputBytes) -> (Int32, String) {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("lsx-\(UUID().uuidString).txt")
-        FileManager.default.createFile(atPath: out.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: out) }
-        guard let h = try? FileHandle(forWritingTo: out) else { return "(no temp file)\n" }
-        p.standardOutput = h; p.standardError = h
-        do { try p.run() } catch { return "(\(exe) failed to start: \(error))\n" }
-        let end = Date().addingTimeInterval(timeout)
-        while p.isRunning && Date() < end { Thread.sleep(forTimeInterval: 0.1) }
-        var note = ""
-        if p.isRunning { p.terminate(); note = "\n(stopped after \(Int(timeout)) s)\n" }
-        try? h.close()
-        return ((try? String(contentsOf: out, encoding: .utf8)) ?? "") + note
+        let status = runToFile(exe, args, to: out, timeout: timeout, maxBytes: maxBytes)
+        let data = (try? Data(contentsOf: out)) ?? Data()
+        return (status, String(decoding: data, as: UTF8.self))
+    }
+
+    /// Runs a tool and returns its output (stdout and stderr), or why it couldn't.
+    @discardableResult
+    static func run(_ exe: String, _ args: [String], timeout: TimeInterval) -> String {
+        runWithStatus(exe, args, timeout: timeout).1
     }
 
     static func sysctl(_ name: String) -> String {
@@ -283,13 +392,17 @@ enum AudioSnapshot {
         var a = CA.addr(sel, scope)
         var z = UInt32(MemoryLayout<T>.size)
         guard AudioObjectHasProperty(obj, &a) else { return initial }
-        AudioObjectGetPropertyData(obj, &a, 0, nil, &z, &v)
+        _ = withUnsafeMutableBytes(of: &v) { ptr in
+            guard let base = ptr.baseAddress else { return OSStatus(kAudioHardwareBadObjectError) }
+            return AudioObjectGetPropertyData(obj, &a, 0, nil, &z, base)
+        }
         return v
     }
 
     private static func fourCC(_ v: UInt32) -> String {
         let b = [24, 16, 8, 0].map { UInt8((v >> UInt32($0)) & 0xFF) }
-        return b.allSatisfy({ $0 >= 32 && $0 < 127 }) ? String(bytes: b, encoding: .ascii)! : "\(v)"
+        if b.allSatisfy({ $0 >= 32 && $0 < 127 }), let s = String(bytes: b, encoding: .ascii) { return s }
+        return "\(v)"
     }
 }
 
@@ -300,7 +413,9 @@ final class ExportLogsCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let fm = FileManager.default
         let given = (evaluatedArguments?["destination"] as? String).map { ($0 as NSString).expandingTildeInPath }
-        var dest = URL(fileURLWithPath: given ?? fm.urls(for: .desktopDirectory, in: .userDomainMask).first!.path)
+        let defaultDir = fm.urls(for: .desktopDirectory, in: .userDomainMask).first?.path
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
+        var dest = URL(fileURLWithPath: given ?? defaultDir)
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: dest.path, isDirectory: &isDir), isDir.boolValue {
             dest.appendPathComponent("Nativerate-Logs-\(LogExport.fileStamp.string(from: Date())).zip")
