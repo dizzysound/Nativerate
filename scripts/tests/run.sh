@@ -11,3 +11,5 @@ xcrun swiftc -o "$out/engine_slot" ../../Nativerate/EngineSlot.swift engine_slot
 "$out/engine_slot"
 xcrun swiftc -o "$out/osascript_runner" ../../Nativerate/OsascriptRunner.swift osascript_runner/main.swift
 "$out/osascript_runner"
+xcrun swiftc -o "$out/output_format" ../../Nativerate/OutputFormat.swift output_format/main.swift
+"$out/output_format"

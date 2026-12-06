@@ -10,6 +10,8 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <dispatch/dispatch.h>
 
 static int gFail = 0;
@@ -42,6 +44,23 @@ int main(int argc, char** argv)
     CHECK(drv != NULL, "driver ref");
     AudioServerPlugInDriverInterface* I = *drv;
     CHECK(I->Initialize(drv, &gHost) == 0, "Initialize");
+
+    // ---- #81 regression: short buffer on kAudioBoxPropertyDeviceList must not leak gPlugIn_StateMutex
+    {
+        enum { kBox = 2 };
+        AudioObjectPropertyAddress ba = { kAudioBoxPropertyDeviceList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        AudioObjectID dev = 0; UInt32 bsz = 0;
+        OSStatus stShort = I->GetPropertyData(drv, kBox, 0, &ba, 0, NULL, 0, &bsz, &dev);
+        CHECK(stShort == kAudioHardwareBadPropertySizeError, "#81 short buffer on BoxDeviceList returns BadPropertySizeError (%d)", (int)stShort);
+        // If gPlugIn_StateMutex leaked, this next locked property call will deadlock permanently.
+        AudioObjectPropertyAddress acq = { kAudioBoxPropertyAcquired, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        UInt32 acquired = 99; UInt32 asz = sizeof acquired;
+        OSStatus stNext = I->GetPropertyData(drv, kBox, 0, &acq, 0, NULL, asz, &asz, &acquired);
+        CHECK(stNext == 0 && acquired == 1, "#81 subsequent state-locked BoxAcquired succeeds without deadlock (st=%d, acq=%u)", (int)stNext, acquired);
+        bsz = sizeof dev;
+        OSStatus stFull = I->GetPropertyData(drv, kBox, 0, &ba, 0, NULL, bsz, &bsz, &dev);
+        CHECK(stFull == 0 && bsz == sizeof(AudioObjectID) && dev == kDev, "#81 valid BoxDeviceList returns kDev (%u)", dev);
+    }
 
     AudioObjectPropertyAddress a = { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
     CFStringRef name = NULL; UInt32 sz = sizeof(name);
@@ -266,8 +285,90 @@ int main(int argc, char** argv)
         int bad0 = 0; for(UInt32 i = 0; i < frames * 2; i++) if(w[i] != wCopy[i] || f[i] != fCopy[i]) { bad0++; break; }
         for(UInt32 i = 0; i < frames; i++) if(memcmp(&in[i * 4], &mix[i * 2], 8) != 0 || in[i * 4 + 2] != 0 || in[i * 4 + 3] != 0) { bad0++; break; }
         CHECK(bad0 == 0, "'LSmx' = 0: the whole mix on ch 1-2, ch 3-4 silent, buffers untouched");
+        // ---- #82 regression: lazy generation invalidation clears unread gOthers slots across LSmx toggles without memset
+        {
+            SETMX(500);
+            FILL(); cyc.mOutputTime.mSampleTime = 60000;
+            I->DoIOOperation(drv, kDev, kOut, 12, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, w, NULL);
+            // Toggle LSmx 500 -> 0 -> 500 without reading 60000
+            SETMX(0);
+            SETMX(500);
+            // Write unrelated ranges before and after 60000 in the new generation
+            FILL(); cyc.mOutputTime.mSampleTime = 52000;
+            I->DoIOOperation(drv, kDev, kOut, 12, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, w, NULL);
+            FILL(); cyc.mOutputTime.mSampleTime = 68000;
+            I->DoIOOperation(drv, kDev, kOut, 12, kAudioServerPlugInIOOperationProcessOutput, frames, &cyc, w, NULL);
+            // Reading 60000 must return exact silence on ch 3-4 (no stale data from prior generation)
+            cyc.mInputTime.mSampleTime = 60000; memset(in, 0xff, sizeof in);
+            I->DoIOOperation(drv, kDev, kIn, 1, kAudioServerPlugInIOOperationReadInput, frames, &cyc, in, NULL);
+            int staleGen = 0; for(UInt32 i = 0; i < frames; i++) if(in[i * 4 + 2] != 0.0f || in[i * 4 + 3] != 0.0f) { staleGen++; break; }
+            CHECK(staleGen == 0, "#82 lazy gOthers_Gen invalidation zeros unread stale slots across LSmx toggle");
+            SETMX(0);
+        }
         SETMX(-1); CHECK(mxs != 0, "negative pid refused");
         I->RemoveDeviceClient(drv, kDev, &music); I->RemoveDeviceClient(drv, kDev, &music2); I->RemoveDeviceClient(drv, kDev, &web); I->RemoveDeviceClient(drv, kDev, &fb);
+    }
+
+    // ---- #82 regression: concurrent lock-free RT GetZeroTimeStamp + DoIOOperation under heavy non-RT churn
+    {
+        AudioServerPlugInClientInfo stableMusic = { 501, 5500, false, NULL };
+        AudioServerPlugInClientInfo stableOther = { 502, 5600, false, NULL };
+        I->AddDeviceClient(drv, kDev, &stableMusic);
+        I->AddDeviceClient(drv, kDev, &stableOther);
+        AudioObjectPropertyAddress ma = { 'LSmx', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        SInt32 mpid = 5500; CFNumberRef mn = CFNumberCreate(NULL, kCFNumberSInt32Type, &mpid);
+        I->SetPropertyData(drv, kDev, 0, &ma, 0, NULL, sizeof mn, &mn); CFRelease(mn);
+
+        __block atomic_int stopStress = 0;
+        dispatch_semaphore_t stressDone = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            AudioObjectPropertyAddress rsa = { 'LSrs', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+            AudioObjectPropertyAddress sta = { 'LSst', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+            int iter = 0;
+            while(!atomic_load(&stopStress)) {
+                AudioServerPlugInClientInfo tmp = { (UInt32)(600 + (iter % 16)), (pid_t)(7000 + (iter % 16)), false, NULL };
+                I->AddDeviceClient(drv, kDev, &tmp);
+                double scv = 1.0 + ((iter % 5) - 2) * 0.0001;
+                CFNumberRef sn = CFNumberCreate(NULL, kCFNumberFloat64Type, &scv);
+                I->SetPropertyData(drv, kDev, 0, &rsa, 0, NULL, sizeof sn, &sn);
+                CFRelease(sn);
+                CFPropertyListRef stDict = NULL; UInt32 stSz = sizeof stDict;
+                if(I->GetPropertyData(drv, kDev, 0, &sta, 0, NULL, stSz, &stSz, &stDict) == 0 && stDict) CFRelease(stDict);
+                I->RemoveDeviceClient(drv, kDev, &tmp);
+                iter++;
+            }
+            dispatch_semaphore_signal(stressDone);
+        });
+
+        int rtErrors = 0;
+        Float64 prevS = -1.0;
+        UInt64 prevSeed = 0;
+        float mBuf[512 * 2], oBuf[512 * 2];
+        for(int k = 0; k < 2000; k++) {
+            Float64 s = 0; UInt64 h = 0, sd = 0;
+            I->GetZeroTimeStamp(drv, kDev, 1, &s, &h, &sd);
+            if(prevS >= 0 && sd == prevSeed && s < prevS) { rtErrors++; break; }
+            if(h == 0) { rtErrors++; break; }
+            prevS = s; prevSeed = sd;
+
+            for(int i = 0; i < 512 * 2; i++) { mBuf[i] = 0.25f; oBuf[i] = 0.5f; }
+            cyc.mOutputTime.mSampleTime = 100000.0 + k * 512.0;
+            I->DoIOOperation(drv, kDev, kOut, 501, kAudioServerPlugInIOOperationProcessOutput, 512, &cyc, mBuf, NULL);
+            I->DoIOOperation(drv, kDev, kOut, 502, kAudioServerPlugInIOOperationProcessOutput, 512, &cyc, oBuf, NULL);
+            // Stable Music client must NEVER be misclassified/zeroed during concurrent add/remove of other clients
+            if(mBuf[0] != 0.25f || oBuf[0] != 0.0f) { rtErrors++; break; }
+        }
+        atomic_store(&stopStress, 1);
+        dispatch_semaphore_wait(stressDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        // Restore scalar to 1.0005 and clear LSmx
+        double scReset = 1.0005; CFNumberRef srn = CFNumberCreate(NULL, kCFNumberFloat64Type, &scReset);
+        AudioObjectPropertyAddress rsa = { 'LSrs', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        I->SetPropertyData(drv, kDev, 0, &rsa, 0, NULL, sizeof srn, &srn); CFRelease(srn);
+        mpid = 0; mn = CFNumberCreate(NULL, kCFNumberSInt32Type, &mpid);
+        I->SetPropertyData(drv, kDev, 0, &ma, 0, NULL, sizeof mn, &mn); CFRelease(mn);
+        I->RemoveDeviceClient(drv, kDev, &stableMusic);
+        I->RemoveDeviceClient(drv, kDev, &stableOther);
+        CHECK(rtErrors == 0, "#82 lock-free RT GetZeroTimeStamp + DoIOOperation stress test passed (errors %d)", rtErrors);
     }
 
     // ---- holds

@@ -84,12 +84,40 @@ final class VirtualDeviceEngine {
         let saved = UserDefaults.standard.string(forKey: dacUIDKey).flatMap { uid in CA.devices().first { CA.string($0, kAudioDevicePropertyDeviceUID) == uid } }
         guard let dac = saved ?? ls.flatMap({ fallbackOutput(excluding: $0) }) else { return }
         var msg = "[Exclusive Mode] recovering the output after \(unclean ? "an unclean exit" : "a default left on the virtual device"): DAC \(CA.string(dac, kAudioObjectPropertyName))"
-        if CA.hogOwner(dac) == -1 { msg += ", mixable \(CA.setMixable(dac))" }
-        if current != dac { msg += ", default output (was \(CA.string(current, kAudioObjectPropertyName))) \(CA.setDefaultOutput(dac))" }
+        let res = OutputRecovery.recover(
+            myPID: getpid(),
+            currentDefault: current,
+            dac: dac,
+            hogOwner: { CA.hogOwner(dac) },
+            releaseHog: { CA.releaseHog(dac) },
+            setMixable: { CA.setMixable(dac) },
+            setDefault: { CA.setDefaultOutput($0) }
+        )
+        if res.releasedHog, let st = res.hogReleaseStatus {
+            msg += ", hog released \(st) (owner \(res.finalHogOwner))"
+        }
+        if let st = res.mixableStatus {
+            msg += ", mixable \(st)"
+        } else {
+            msg += ", DAC still hogged by pid \(res.finalHogOwner) (skipped mixable)"
+        }
+        if let st = res.defaultStatus {
+            msg += ", default output (was \(CA.string(current, kAudioObjectPropertyName))) \(st)"
+        } else if !res.shouldClearOwnsOutput, let ls, current == ls {
+            // Do not point the system at a still-hogged/non-mixable DAC, and try another output if stuck on LSOutput.
+            if let alt = fallbackOutput(excluding: ls, and: dac) {
+                msg += ", fallback default output -> \(CA.string(alt, kAudioObjectPropertyName)) \(CA.setDefaultOutput(alt))"
+            }
+        }
+        if !res.shouldClearOwnsOutput {
+            msg += "; keeping \(ownsOutputKey) for retry"
+        }
         if let volumeNote { msg += "; " + volumeNote }
         print(msg)
         UserDefaults.standard.set(msg, forKey: recoveryNoteKey) // the next engine run logs it
-        UserDefaults.standard.removeObject(forKey: ownsOutputKey)
+        if res.shouldClearOwnsOutput {
+            UserDefaults.standard.removeObject(forKey: ownsOutputKey)
+        }
     }
 
     /// Puts the alert-sound device back where it was before the engine moved it, if it is still where
@@ -117,8 +145,8 @@ final class VirtualDeviceEngine {
     }
 
     /// The device the system would pick: built-in output first, else any other output.
-    static func fallbackOutput(excluding ls: AudioObjectID) -> AudioObjectID? {
-        let outs = CA.devices().filter { $0 != ls && CA.hasOutput($0) && CA.string($0, kAudioDevicePropertyDeviceUID) != deviceUID && !isPrivateAggregate(CA.string($0, kAudioObjectPropertyName)) }
+    static func fallbackOutput(excluding ls: AudioObjectID, and extra: AudioObjectID = 0) -> AudioObjectID? {
+        let outs = CA.devices().filter { $0 != ls && $0 != extra && CA.hasOutput($0) && CA.string($0, kAudioDevicePropertyDeviceUID) != deviceUID && !isPrivateAggregate(CA.string($0, kAudioObjectPropertyName)) }
         return outs.first { CA.transport($0) == kAudioDeviceTransportTypeBuiltIn } ?? outs.first
     }
 
@@ -164,6 +192,9 @@ final class VirtualDeviceEngine {
     private var dacUID = ""
     private var defaultBefore = AudioObjectID(0) // the default output before the engine took it; restored on stop
     private var dacOut = AudioStreamID(0)
+    private var dacStreamStart = 0
+    private var dacStreamChCount = 0
+    private var dacStereo = (0, 1)
     private var procA: AudioDeviceIOProcID?
     private var procB: AudioDeviceIOProcID?
     private var hogged = false
@@ -689,13 +720,16 @@ final class VirtualDeviceEngine {
     // MARK: - Setup and teardown
 
     private func setUp() -> Bool {
+        let prev = inRoutine
+        inRoutine = true
+        defer { inRoutine = prev }
         guard let l = Self.findDevice() else { log("virtual device not found"); return false }
         ls = l
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
         let wasPlaying = musicPlaying()
         if wasPlaying {
             _ = scripts.pause()
-            _ = wait(1) { !self.playing }
+            _ = wait(1) { !self.playing || self.shouldStop }
         }
         // a play while the DAC comes up (up to 12 s) waits at the gate
         playing = false
@@ -758,9 +792,12 @@ final class VirtualDeviceEngine {
         dac = d
         dacUID = CA.string(d, kAudioDevicePropertyDeviceUID)
         UserDefaults.standard.set(dacUID, forKey: Self.dacUIDKey)
-        guard let s = CA.streams(d, kAudioObjectPropertyScopeOutput).first else { log("DAC has no output stream"); return false }
-        dacOut = s
-        log("DAC \(CA.string(d, kAudioObjectPropertyName)) (\(dacUID)) @ \(CA.nominal(d)) Hz, hog owner \(CA.hogOwner(d)), my pid \(getpid())")
+        guard let selected = CA.selectPreferredOutputStream(d) else { log("DAC has no output stream"); return false }
+        dacOut = selected.stream
+        dacStreamStart = selected.startChannel
+        dacStreamChCount = selected.channelCount
+        dacStereo = (selected.left, selected.right)
+        log("DAC \(CA.string(d, kAudioObjectPropertyName)) (\(dacUID)) @ \(CA.nominal(d)) Hz, stream \(dacOut) (ch \(dacStreamStart + 1)-\(dacStreamStart + dacStreamChCount), stereo \(dacStereo.0 + 1)/\(dacStereo.1 + 1)), hog owner \(CA.hogOwner(d)), my pid \(getpid())")
         // Coffee bench (DragonFly Black): taken right after Music had played to it directly (the
         // idle step-aside's resume), start B blocked 7.3 s and failed (35), every time. Let another
         // client's IO wind down first.
@@ -800,7 +837,7 @@ final class VirtualDeviceEngine {
         procB = proc
         log("B: DAC inputs off: \(CA.streamUsageOff(d, proc, kAudioObjectPropertyScopeInput))")
         bPlaying = false
-        outFormat.store(0, ordering: .releasing) // muted until the format is confirmed
+        muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
         if bst == noErr, let target = dacFormat(curRate) {
@@ -866,27 +903,31 @@ final class VirtualDeviceEngine {
     private func dacFormat(_ rate: Float64) -> AudioStreamBasicDescription? { dacFormat(rate, want: wantBits) }
 
     private func dacFormat(_ rate: Float64, want: Int?) -> AudioStreamBasicDescription? {
-        let all = CA.availablePhysicalFormats(dacOut).filter {
-            $0.mFormat.mFormatID == kAudioFormatLinearPCM && ($0.mFormat.mSampleRate == rate || ($0.mSampleRateRange.mMinimum <= rate && rate <= $0.mSampleRateRange.mMaximum))
-        }.map { r -> AudioStreamBasicDescription in var f = r.mFormat; f.mSampleRate = rate; return f }
-        let usable = hogged ? all : all.filter { $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
-        if hogged, let w = want, let f = usable.first(where: {
-            $0.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 && $0.mFormatFlags & kAudioFormatFlagIsFloat == 0 && Int($0.mBitsPerChannel) == w
-        }) { return f }
-        return usable.max { a, b in
-            let na = a.mFormatFlags & kAudioFormatFlagIsNonMixable != 0, nb = b.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
-            if na != nb { return !na }
-            return a.mBitsPerChannel < b.mBitsPerChannel
+        DACFormatPolicy.selectFormat(from: CA.availablePhysicalFormats(dacOut), rate: rate, hogged: hogged, wantBits: want)
+    }
+
+    /// Mutes B while preserving `bytes` and confirmed stream bounds so `renderB` keeps exact frame counts.
+    private func muteOutFormat() {
+        let cur = outFormat.load(ordering: .acquiring)
+        if cur != 0 {
+            let f = OutFormat(packed: cur)
+            if f.bytes > 0 {
+                outFormat.store(f.asMuted.packed, ordering: .releasing)
+                return
+            }
         }
+        let bps = dacOut != 0 ? DACFormatPolicy.bytesPerSample(CA.physicalAndVirtual(dacOut).1) : 4
+        let muted = OutFormat.muted(bytes: bps > 0 ? bps : 4, streamStart: dacStreamStart, streamChCount: dacStreamChCount)
+        outFormat.store(muted.packed, ordering: .releasing)
     }
 
     /// What B writes: the IOProc sees the stream's virtual format. Right after a physical format
     /// change the virtual format can still be the old one (in the first build it read float32 while
     /// the MT 48 already ran int32 non-mixable, and B wrote float bits into an integer stream), so B
-    /// stays muted (outFormat 0) until the virtual format agrees with the physical one: equal when
+    /// stays muted until the virtual format agrees with the physical one: equal when
     /// non-mixable, float32 at the same rate when mixable.
     private func updateOutFormat() {
-        outFormat.store(0, ordering: .releasing)
+        muteOutFormat()
         formatDirty.store(0, ordering: .releasing)
         var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription()
         let end = Date().addingTimeInterval(3)
@@ -894,27 +935,49 @@ final class VirtualDeviceEngine {
         while Date() < end {
             (pf, vf) = CA.physicalAndVirtual(dacOut)
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
-            confirmed = pf.mSampleRate == vf.mSampleRate && pf.mSampleRate == curRate && (nm
-                ? vf.mFormatFlags == pf.mFormatFlags && vf.mBitsPerChannel == pf.mBitsPerChannel && vf.mBytesPerFrame == pf.mBytesPerFrame
-                : vf.mFormatFlags & kAudioFormatFlagIsFloat != 0 && vf.mBitsPerChannel == 32)
+            confirmed = pf.mSampleRate == vf.mSampleRate
+                && pf.mSampleRate == curRate
+                && DACFormatPolicy.isSupportedFormat(vf)
+                && (nm
+                    ? vf.mFormatFlags == pf.mFormatFlags && vf.mBitsPerChannel == pf.mBitsPerChannel && vf.mBytesPerFrame == pf.mBytesPerFrame
+                    : vf.mFormatFlags & kAudioFormatFlagIsFloat != 0 && vf.mBitsPerChannel == 32)
             if confirmed { break }
             Thread.sleep(forTimeInterval: 0.01)
         }
         guard confirmed else {
+            let bps = DACFormatPolicy.bytesPerSample(vf)
+            if bps > 0 {
+                outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
+            }
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
-        var ch = [UInt32](repeating: 0, count: 2)
-        var a = CA.addr(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
-        var z = UInt32(8)
-        let stereo = AudioObjectGetPropertyData(dac, &a, 0, nil, &z, &ch) == noErr && ch[0] >= 1 && ch[1] >= 1 ? (Int(ch[0]) - 1, Int(ch[1]) - 1) : (0, 1)
-        let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1)
+        let chCount = Int(vf.mChannelsPerFrame)
+        let streamEnd = dacStreamStart + chCount
+        var stereo = dacStereo
+        if let sel = CA.selectPreferredOutputStream(dac), sel.stream == dacOut {
+            dacStreamStart = sel.startChannel
+            dacStreamChCount = chCount
+            stereo = (sel.left, sel.right)
+        }
+        if stereo.0 < dacStreamStart || stereo.0 >= streamEnd || stereo.1 < dacStreamStart || stereo.1 >= streamEnd {
+            stereo = (dacStreamStart, dacStreamStart + (chCount >= 2 ? 1 : 0))
+        }
+        dacStereo = stereo
+        dacStreamChCount = chCount
+        let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1, streamStart: dacStreamStart, streamChCount: chCount)
+        guard !f.isMuted else {
+            outFormat.store(f.asMuted.packed, ordering: .releasing)
+            log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
+            return
+        }
         writtenFormat = vf
         outFormat.store(f.packed, ordering: .releasing)
         let bits = f.isFloat ? 32 : f.bits
         let hasInt = CA.availablePhysicalFormats(dacOut).contains {
-            $0.mFormat.mFormatID == kAudioFormatLinearPCM
-                && $0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 && $0.mFormat.mFormatFlags & kAudioFormatFlagIsFloat == 0
+            DACFormatPolicy.isSupportedFormat($0.mFormat)
+                && $0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
+                && $0.mFormat.mFormatFlags & kAudioFormatFlagIsFloat == 0
         }
         DispatchQueue.main.async { TPDFDither.shared.dacBits = bits; TPDFDither.shared.dacHasInt = hasInt }
         log("B writes \(f) (virtual format \(CA.fmt(vf)))")
@@ -927,13 +990,20 @@ final class VirtualDeviceEngine {
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self else { return }
             let cur = self.outFormat.load(ordering: .acquiring)
-            guard cur != 0 else { return } // already muted
             let now = OutFormat(packed: cur)
             let (pf, vf) = CA.physicalAndVirtual(stream)
-            let fresh = OutFormat(asbd: vf, left: now.left, right: now.right)
+            let fresh = OutFormat(asbd: vf, left: now.left, right: now.right, streamStart: now.streamStart, streamChCount: now.streamChCount)
+            if now.isMuted {
+                // Keep bytes/sample accurate even while muted if the virtual format transitions.
+                if fresh.bytes > 0 && fresh.bytes != now.bytes {
+                    self.outFormat.store(fresh.asMuted.packed, ordering: .releasing)
+                }
+                return
+            }
             // B's format still describes the buffers (and the physical side agrees): nothing to do
             if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate { return }
-            self.outFormat.store(0, ordering: .releasing)
+            let mutedPacked = fresh.bytes > 0 ? fresh.asMuted.packed : now.asMuted.packed
+            self.outFormat.store(mutedPacked, ordering: .releasing)
             self.formatDirty.store(1, ordering: .releasing)
         }
         formatListener = block
@@ -960,14 +1030,14 @@ final class VirtualDeviceEngine {
         let changed = formatDirty.load(ordering: .acquiring) != 0 || !CA.same(vf, writtenFormat)
         guard changed else { return }
         log("DAC format changed (virt \(CA.fmt(vf))); B muted, re-confirming")
-        outFormat.store(0, ordering: .releasing)
+        muteOutFormat()
         curRate = CA.nominal(dac)
         updateOutFormat()
     }
 
     private func tearDownDAC(keepOthers: Bool = false) {
         if !keepOthers { stopOthers() }
-        outFormat.store(0, ordering: .releasing) // B silent before the volume forwarder lets go
+        muteOutFormat() // B silent before the volume forwarder lets go
         volume.stop()
         removeFormatListener()
         DispatchQueue.main.async { TPDFDither.shared.dacBits = nil }
@@ -981,9 +1051,7 @@ final class VirtualDeviceEngine {
             nonMixable = false
         }
         if hogged {
-            var none = pid_t(-1)
-            var a = CA.addr(kAudioDevicePropertyHogMode)
-            let st = AudioObjectSetPropertyData(dac, &a, 0, nil, 4, &none)
+            let st = CA.releaseHog(dac)
             log("hog released: \(st), owner \(CA.hogOwner(dac))")
             hogged = false
         }
@@ -992,6 +1060,9 @@ final class VirtualDeviceEngine {
 
     /// Every exit path: IO stopped, DAC mixable and released, scalar reset, default output restored.
     private func tearDown(restoreDefault: Bool, resumeMusic: Bool) {
+        let prev = inRoutine
+        inRoutine = true
+        defer { inRoutine = prev }
         // a switch's pause is resumed only while Music is still paused: stopped or quit since means the listener ended it
         let pausedBySwitch = pausedBySwitchAtStop && musicRunning() && scripts.playerState() == "paused"
         let playingAtEntry = musicPlaying()
@@ -999,7 +1070,7 @@ final class VirtualDeviceEngine {
         // Music was already paused here, only the switch's pause is ours: re-check right before the play
         let resumeOnlyIfPaused = !playingAtEntry && pausedBySwitch
         pausedBySwitchAtStop = false
-        if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing } }
+        if wasPlaying { _ = scripts.pause(); _ = waitPlain(1) { !self.musicPlaying() } }
         if let p = procA {
             AudioDeviceStop(ls, p)
             AudioDeviceDestroyIOProcID(ls, p)
@@ -1046,7 +1117,7 @@ final class VirtualDeviceEngine {
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden
             if resumeOnlyIfPaused, !(musicRunning() && scripts.playerState() == "paused") {
                 log("Music was stopped during the teardown; not playing it again")
-            } else { playChecked(onlyIfPaused: resumeOnlyIfPaused) }
+            } else { playChecked(onlyIfPaused: resumeOnlyIfPaused, pumpEvents: false) }
         }
     }
 
@@ -1079,7 +1150,7 @@ final class VirtualDeviceEngine {
     /// Asks Music, not the notices: they can arrive seconds late and in a burst (Executor,
     /// 2026-10-03), so `playing` still read false after Music had started, the retries went on, and
     /// the next one undid the listener's pause.
-    private func playChecked(onlyIfPaused: Bool = false) {
+    private func playChecked(onlyIfPaused: Bool = false, pumpEvents: Bool = true) {
         for attempt in 1...4 {
             // a retry must not override a listener Stop or quit that came during the wait
             if onlyIfPaused, attempt > 1, !(musicRunning() && scripts.playerState() == "paused") {
@@ -1087,7 +1158,10 @@ final class VirtualDeviceEngine {
                 return
             }
             _ = scripts.play()
-            if wait(2, until: { self.scripts.playerState() == "playing" }) { return }
+            let started = pumpEvents
+                ? wait(2, until: { self.scripts.playerState() == "playing" })
+                : waitPlain(2) { self.scripts.playerState() == "playing" }
+            if started { return }
             log("play attempt \(attempt): Music isn't playing")
         }
     }
@@ -1304,6 +1378,7 @@ final class VirtualDeviceEngine {
     // MARK: - Music events
 
     private func handleInfo(_ info: [AnyHashable: Any], at: Date) {
+        guard !shouldStop else { return }
         lastInfoAt = at
         let state = info["Player State"] as? String ?? "?"
         let name = info["Name"] as? String ?? ""
@@ -2179,8 +2254,10 @@ final class VirtualDeviceEngine {
 
     /// `pausedAt`: when Music was paused, if a caller paused it already (resume from idle).
     private func switchRate(_ r: Float64, name: String, tPlay: Date, pausedAt: Date? = nil, newTrack: Bool = false) {
+        guard !shouldStop else { return }
+        let prev = inRoutine
         inRoutine = true
-        defer { inRoutine = false }
+        defer { inRoutine = prev }
         switches += 1
         let t = Date()
         let pauseTime = pausedAt ?? t // Music's position stops here; what it played is measured to here
@@ -2209,7 +2286,7 @@ final class VirtualDeviceEngine {
         let change = r != curRate || CA.nominal(dac) != r || formatDiffers(r, want: wantBits)
         log("switch \(switches): \(name) \(change ? "needs \(Int(r)) Hz (DAC \(Int(curRate)))" : "restarts at \(Int(r)) Hz (no rate change)"); \(how); paused; boundary \(reached ? "reached" : "NOT reached") \(ms(t))")
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
-        if change { outFormat.store(0, ordering: .releasing); applyRate(r) }
+        if change { muteOutFormat(); applyRate(r) }
         recorder?.segmentIn(inFrames.load(ordering: .acquiring), r)
         let td = Date()
         if change {
@@ -2413,8 +2490,11 @@ final class VirtualDeviceEngine {
 
     /// Plays to `d` from now on: pause, give the old DAC back, set up the new one, play.
     private func follow(_ d: AudioObjectID) {
+        let prev = inRoutine
+        inRoutine = true
+        defer { inRoutine = prev }
         let wasPlaying = musicPlaying()
-        if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing } }
+        if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing || self.shouldStop } }
         tearDownDAC()
         if setUpDAC(d) {
             log("default output -> virtual device: \(CA.setDefaultOutput(ls))")
@@ -2616,9 +2696,12 @@ final class VirtualDeviceEngine {
         stampB.put(t.mSampleTime, Double(t.mHostTime), t.mRateScalar)
         let outs = UnsafeMutableAudioBufferListPointer(outOutput)
         let fmt = OutFormat(packed: outFormat.load(ordering: .acquiring))
-        let muted = fmt.bytes == 0 // format not confirmed: run the ring as usual, write zeros
-        guard let b0 = outs.first, b0.mNumberChannels > 0 else { return }
-        let n = min(Int(b0.mDataByteSize) / (muted ? 4 : fmt.bytes) / Int(b0.mNumberChannels), Self.maxFrames)
+        let muted = fmt.isMuted // format not confirmed: run the ring as usual, write zeros
+        let n = fmt.frameCount(in: outs, maxFrames: Self.maxFrames)
+        guard n > 0 else {
+            for b in outs { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
+            return
+        }
         switch command.exchange(0, ordering: .acquiringAndReleasing) {
         case 1: // go on past the marker
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
@@ -2713,134 +2796,8 @@ final class SoftwareVolume: @unchecked Sendable {
     var effectiveGain: Float { silent.load(ordering: .relaxed) != 0 ? 0 : Float(bitPattern: gainBits.load(ordering: .relaxed)) }
 }
 
-/// How B writes a stereo float frame into the DAC's buffers, packed into one Int for the IO thread.
-/// Settings > Exclusive Mode > Inter-sample overshoot protection: a fixed -3.0 dB (x0.7079) on Exclusive Mode's output
-/// to the DAC, for loud masters whose reconstructed waveform peaks above full scale between samples
-/// (clipping in the DAC's filter). Off by default; when on, the output is no longer bit-perfect.
-/// Off, nothing is multiplied. Read by both engines' IO threads.
-final class OvershootProtection: @unchecked Sendable {
-    static let shared = OvershootProtection()
-    static let gain: Float = 0.70794578 // 10^(-3/20)
-    private let on = Atomic<Int>(0)
-    var isOn: Bool { on.load(ordering: .relaxed) != 0 }
-    func set(_ value: Bool) { on.store(value ? 1 : 0, ordering: .relaxed) }
-}
-
-/// Settings > Exclusive Mode > TPDF dither: triangular (±1 LSB) dither when B requantizes to an integer DAC under 32
-/// bits. Only a buffer that can't be written exactly gets it (the overshoot gain is on, or the source
-/// has more bits than the DAC), so bit-perfect output and digital silence stay untouched. Off by
-/// default. Exclusive Mode only: the process-tap engine writes float and the HAL converts.
-/// `dacBits` (main thread) is the integer depth B writes, 32 for float, nil while no DAC is confirmed.
-final class TPDFDither: ObservableObject, @unchecked Sendable {
-    static let shared = TPDFDither()
-    private let on = Atomic<Int>(0)
-    var isOn: Bool { on.load(ordering: .relaxed) != 0 }
-    func set(_ value: Bool) { on.store(value ? 1 : 0, ordering: .relaxed) }
-    @Published var dacBits: Int?
-    /// The last confirmed DAC offers at least one integer non-mixable format (Integer Mode is shown);
-    /// nil until a DAC is confirmed. Kept while the DAC is released.
-    @Published var dacHasInt: Bool?
-
-    /// One TPDF sample in LSBs: the difference of two uniforms in [0, 1), range (-1, 1).
-    @inline(__always)
-    static func noise(_ state: inout UInt32) -> Double {
-        (Double(next(&state)) - Double(next(&state))) / 4294967296.0
-    }
-
-    @inline(__always)
-    private static func next(_ x: inout UInt32) -> UInt32 { // xorshift32
-        x ^= x << 13; x ^= x >> 17; x ^= x << 5
-        return x
-    }
-}
-
-struct OutFormat: CustomStringConvertible {
-    var isFloat = true
-    var bytes = 4          // per sample
-    var bits = 32
-    var alignedHigh = false
-    var nonInterleaved = false
-    var left = 0, right = 1
-
-    init(asbd f: AudioStreamBasicDescription, left: Int, right: Int) {
-        isFloat = f.mFormatFlags & kAudioFormatFlagIsFloat != 0
-        nonInterleaved = f.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
-        let ch = max(Int(f.mChannelsPerFrame), 1)
-        bytes = nonInterleaved ? Int(f.mBytesPerFrame) : Int(f.mBytesPerFrame) / ch
-        if bytes <= 0 { bytes = isFloat ? 4 : max(Int(f.mBitsPerChannel) / 8, 2) }
-        bits = f.mBitsPerChannel > 0 ? Int(f.mBitsPerChannel) : bytes * 8
-        alignedHigh = f.mFormatFlags & kAudioFormatFlagIsAlignedHigh != 0
-        self.left = left; self.right = right
-    }
-
-    init(packed p: Int) {
-        isFloat = p & 1 != 0
-        nonInterleaved = p & 2 != 0
-        alignedHigh = p & 4 != 0
-        bytes = (p >> 4) & 0xF
-        bits = (p >> 8) & 0x3F
-        left = (p >> 16) & 0xFF
-        right = (p >> 24) & 0xFF
-    }
-
-    var packed: Int {
-        (isFloat ? 1 : 0) | (nonInterleaved ? 2 : 0) | (alignedHigh ? 4 : 0) | (bytes << 4) | (bits << 8) | (left << 16) | (right << 24)
-    }
-
-    var description: String { "\(isFloat ? "float" : "int")\(bits) in \(bytes) bytes\(nonInterleaved ? " non-interleaved" : ""), channels \(left + 1)/\(right + 1)" }
-
-    @inline(__always)
-    func write(_ outs: UnsafeMutableAudioBufferListPointer, _ src: UnsafePointer<Float>, _ n: Int, _ rng: inout UInt32, scaled: Bool = false) {
-        let scale = isFloat || bits < 2 ? 1 : Double(Int64(1) << (bits - 1))
-        let lo = -scale, hi = scale - 1
-        let reduce = OvershootProtection.shared.isOn, gain = OvershootProtection.gain
-        let shift = alignedHigh ? bytes * 8 - bits : 0
-        // dither the whole buffer if any sample lands between the DAC's steps
-        var dither = false
-        if !isFloat, bits < 32, TPDFDither.shared.isOn || scaled {
-            dither = reduce
-            if !dither {
-                for i in 0..<(n * 2) {
-                    let y = Double(src[i]) * scale
-                    if y != y.rounded() { dither = true; break }
-                }
-            }
-        }
-        var base = 0
-        for buf in outs {
-            guard let d = buf.mData else { continue }
-            memset(d, 0, Int(buf.mDataByteSize))
-            let ch = Int(buf.mNumberChannels)
-            let frames = min(n, Int(buf.mDataByteSize) / bytes / max(ch, 1))
-            for c in 0..<ch {
-                let g = base + c
-                guard g == left || g == right else { continue }
-                let s = g == left ? 0 : 1
-                if isFloat {
-                    let o = d.assumingMemoryBound(to: Float.self)
-                    if reduce { for k in 0..<frames { o[k * ch + c] = src[k * 2 + s] * gain } }
-                    else { for k in 0..<frames { o[k * ch + c] = src[k * 2 + s] } }
-                } else {
-                    for k in 0..<frames {
-                        let x = reduce ? src[k * 2 + s] * gain : src[k * 2 + s]
-                        let y = dither ? Double(x) * scale + TPDFDither.noise(&rng) : Double(x) * scale
-                        let v = Int64(min(hi, max(lo, y.rounded()))) << shift
-                        let at = d + (k * ch + c) * bytes
-                        switch bytes {
-                        case 2: at.storeBytes(of: Int16(truncatingIfNeeded: v), as: Int16.self)
-                        case 3:
-                            at.storeBytes(of: UInt8(truncatingIfNeeded: v), as: UInt8.self)
-                            (at + 1).storeBytes(of: UInt8(truncatingIfNeeded: v >> 8), as: UInt8.self)
-                            (at + 2).storeBytes(of: UInt8(truncatingIfNeeded: v >> 16), as: UInt8.self)
-                        default: at.storeBytes(of: Int32(truncatingIfNeeded: v), as: Int32.self)
-                        }
-                    }
-                }
-            }
-            base += ch
-        }
-    }
-}
+// OutFormat, OvershootProtection, TPDFDither, DACFormatPolicy, DACStreamSelection, and OutputRecovery
+// live in OutputFormat.swift so pure-logic tests compile them directly.
 
 // MARK: - Other apps on the built-in speakers
 
@@ -3246,6 +3203,28 @@ enum CA {
         AudioObjectGetPropertyData(d, &a, 0, nil, &z, &h); return h
     }
 
+    static func releaseHog(_ d: AudioObjectID) -> OSStatus {
+        var none = pid_t(-1); var a = addr(kAudioDevicePropertyHogMode)
+        return AudioObjectSetPropertyData(d, &a, 0, nil, 4, &none)
+    }
+
+    /// Selects the output stream owning `kAudioDevicePropertyPreferredChannelsForStereo`.
+    static func selectPreferredOutputStream(_ d: AudioObjectID) -> DACStreamSelection.SelectedStream? {
+        let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
+        guard !outStreams.isEmpty else { return nil }
+        let infos: [DACStreamSelection.StreamInfo] = outStreams.map { s in
+            let start = uint32(s, kAudioStreamPropertyStartingChannel, kAudioObjectPropertyScopeGlobal)
+            let vch = channels(s)
+            let ch = vch > 0 ? vch : physicalAndVirtual(s).0.mChannelsPerFrame
+            return DACStreamSelection.StreamInfo(id: s, startingChannel: start, channelCount: ch)
+        }
+        var pref = [UInt32](repeating: 0, count: 2)
+        var a = addr(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
+        var z = UInt32(8)
+        let stereo: (UInt32, UInt32)? = AudioObjectGetPropertyData(d, &a, 0, nil, &z, &pref) == noErr && pref[0] >= 1 && pref[1] >= 1 ? (pref[0], pref[1]) : nil
+        return DACStreamSelection.select(streams: infos, preferredStereo: stereo)
+    }
+
     /// Some process (Music, stepped aside) still has IO running on the device.
     static func runningSomewhere(_ d: AudioObjectID) -> Bool {
         var v = UInt32(0); var a = addr(kAudioDevicePropertyDeviceIsRunningSomewhere); var z = UInt32(4)
@@ -3279,15 +3258,25 @@ enum CA {
             && a.mBytesPerFrame == b.mBytesPerFrame && a.mChannelsPerFrame == b.mChannelsPerFrame && a.mFormatID == b.mFormatID
     }
 
-    /// The mixable twin of the output stream's current physical format (never a saved struct: it carries a rate).
+    /// The mixable twin of each non-mixable output stream's current physical format (never a saved struct: it carries a rate).
     static func setMixable(_ d: AudioObjectID) -> OSStatus {
-        guard let s = streams(d, kAudioObjectPropertyScopeOutput).first else { return -1 }
-        var f = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var a = addr(kAudioStreamPropertyPhysicalFormat)
-        AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f)
-        guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { return noErr }
-        f.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
-        return AudioObjectSetPropertyData(s, &a, 0, nil, z, &f)
+        let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
+        guard !outStreams.isEmpty else { return -1 }
+        var firstErr: OSStatus = noErr
+        for s in outStreams {
+            var f = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+            var a = addr(kAudioStreamPropertyPhysicalFormat)
+            let gst = AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f)
+            if gst != noErr {
+                if firstErr == noErr { firstErr = gst }
+                continue
+            }
+            guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { continue }
+            f.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
+            let sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &f)
+            if sst != noErr, firstErr == noErr { firstErr = sst }
+        }
+        return firstErr
     }
 
     static func setCFNumber(_ d: AudioObjectID, _ sel: AudioObjectPropertySelector, _ n: NSNumber) -> OSStatus {
