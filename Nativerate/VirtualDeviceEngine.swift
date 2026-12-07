@@ -223,6 +223,9 @@ final class VirtualDeviceEngine {
     private let curRateA = Atomic<Int>(44100)
     private var playing = false
     private var lastTrackID: Int64?
+    /// The track Music last announced (any state, also during a switch) and when it first did: a skip can start it
+    /// well before the Playing the engine decides on.
+    private var announcedTrack: (pid: Int64, at: MonotonicInstant)?
     private typealias DecoderLine = (date: MonotonicInstant, rate: Float64, bits: Int?, lossless: Bool)
     private var decoderRates: [DecoderLine] = []
     private var decoderLineLog = DecoderLineLog() // #125: which decoder lines go to the log
@@ -1783,6 +1786,7 @@ final class VirtualDeviceEngine {
         log("playerInfo: \(state) \(name)")
         playing = state == "Playing"
         noticeTap?.append((playing, at))
+        if let pid, announcedTrack?.pid != pid { announcedTrack = (pid, at) }
         if inRoutine {
             // Do not lose a skip to a different track while switchRate or resumeFromIdle is running (#111/#112).
             if playing, let pid {
@@ -1885,8 +1889,12 @@ final class VirtualDeviceEngine {
             let newest = decoderRates.last(where: { prev == nil || $0.date > prev! })
             // not a line from the previous track's own window: that's its setup or lossless upgrade
             // (coffee: Little Martha took the line of the track before, 203 s old, as its own 24 bit)
-            let own = decoderRates.last(where: { (prev == nil || $0.date > prev!) && (prevOwnUntil == nil || $0.date > prevOwnUntil!) && $0.rate == r })
+            let announced = announcedTrack.flatMap { $0.pid == pid ? $0.at : nil }
+            let own = decoderRates.last(where: { $0.rate == r && SourceInference.canBeOwnLine($0.date, previousTrackAt: prev, previousOwnUntil: prevOwnUntil, announcedAt: announced) })
             if let n = newest, n.rate != r { log("new track \(name): the newest decoder line says \(Int(n.rate)) Hz, Music says \(Int(r)) Hz for the track; Music's decides") }
+            if let o = own, let until = prevOwnUntil, o.date <= until {
+                log("new track \(name): its line at \(Int(r)) Hz came \(String(format: "%.3f", at.timeIntervalSince(o.date))) s before its Playing, inside the previous track's window but after Music announced it")
+            }
             let lib = own == nil ? librarySource(name: name) : (lossy: false, streamed: false, filePath: nil)
             let libLossy = lib.lossy
             // Local lossless file with no decoder line (e.g., WAV on macOS 27.2.1): read bit depth directly

@@ -451,5 +451,22 @@ do {
     check("late upgrade: nothing to do for a lossless label", SourceInference.lateLineRelabelsLossless(sourceLossy: false, lossless: true, atTrackRate: true, left: 200), false)
 }
 
+do {
+    // pastor Mac, 2026-12-07, rapid next: the new track starts inside the previous track's own window. Times in s.
+    let t0 = MonotonicInstant.now
+    func at(_ s: Double) -> MonotonicInstant { t0.addingTimeInterval(s) }
+    func own(_ line: Double, prev: Double, until: Double, announced: Double?) -> Bool {
+        SourceInference.canBeOwnLine(at(line), previousTrackAt: at(prev), previousOwnUntil: at(until), announcedAt: announced.map(at))
+    }
+    // Remember, O Thou Man: announced (Paused) at 1804.117, its 44.1k line 1804.464, previous window to 1805.708
+    check("skip: a line after the track was announced is its own", own(1804.464, prev: 1802.708, until: 1805.708, announced: 1804.117), true)
+    // Sweetwater Stride: announced 2752.095, its line 2752.457, previous window to 2753.590
+    check("skip: the same for Sweetwater Stride", own(2752.457, prev: 2750.590, until: 2753.590, announced: 2752.095), true)
+    check("skip: a line before the announcement stays the previous track's", own(1803.853, prev: 1802.708, until: 1805.708, announced: 1804.117), false)
+    check("no earlier announcement: the previous window still holds", own(1804.464, prev: 1802.708, until: 1805.708, announced: nil), false)
+    check("after the previous window", own(1806.0, prev: 1802.708, until: 1805.708, announced: nil), true)
+    check("a line from before the previous track began is never its own", own(1802.0, prev: 1802.708, until: 1805.708, announced: 1801.0), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

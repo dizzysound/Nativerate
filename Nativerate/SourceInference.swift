@@ -85,6 +85,18 @@ enum SourceInference {
         !lossless && holdingForStream
     }
 
+    /// Whether a decoder line at `line` can be a new track's own: after the previous track began, and not in that
+    /// track's own window (its setup or lossless upgrade). Unless Music had already announced the new track
+    /// (`announcedAt`) when the line came: a rapid skip starts a track inside the previous one's window, Music logs
+    /// its decoder at once and never again, and the line was thrown away (pastor, 2026-12-07: Remember, O Thou Man
+    /// and Sweetwater Stride, 3 s of silence at the gate before Music's rate decided).
+    static func canBeOwnLine(_ line: MonotonicInstant, previousTrackAt: MonotonicInstant?, previousOwnUntil: MonotonicInstant?,
+                             announcedAt: MonotonicInstant?) -> Bool {
+        if let p = previousTrackAt, line <= p { return false }
+        guard let until = previousOwnUntil else { return true }
+        return line > until || announcedAt.map { line >= $0 } ?? false
+    }
+
     /// How long before a track's Playing a decoder line can be its own setup and still verify Music's rate for it
     /// (the depth test in the engine, depthTrusted, uses the same 3 s).
     static let ownLineGrace: TimeInterval = 3
