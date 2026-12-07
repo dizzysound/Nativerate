@@ -266,8 +266,8 @@ class OutputDevices: ObservableObject {
         }
         else if force || suitableFormat.mSampleRate != prev { // bit depth disabled
             if device.nominalSampleRate != suitableFormat.mSampleRate || force {
-                _ = device.setNominalSampleRate(suitableFormat.mSampleRate)
-                applied = (device.nominalSampleRate == suitableFormat.mSampleRate) || (CA.nominal(device.id) == suitableFormat.mSampleRate)
+                applied = device.setNominalSampleRate(suitableFormat.mSampleRate)
+                    && DACFormatPolicy.waitUntil { CA.nominal(device.id) == suitableFormat.mSampleRate }
             }
         }
         guard applied else { return }
@@ -297,11 +297,10 @@ class OutputDevices: ObservableObject {
         guard let device, let format else { return false }
         guard let stream = preferredOutputStream(for: device) else { return false }
         if let current = CA.physicalFormat(stream), DACFormatPolicy.same(current, format) { return false }
-        _ = CA.setPhysicalFormat(stream, format)
-        if let updated = CA.physicalFormat(stream) {
-            return updated.mSampleRate == format.mSampleRate
+        guard CA.setPhysicalFormat(stream, format) == noErr else { return false }
+        return DACFormatPolicy.waitUntil {
+            (CA.physicalFormat(stream)?.mSampleRate ?? CA.nominal(device.id)) == format.mSampleRate
         }
-        return CA.nominal(device.id) == format.mSampleRate
     }
     
     func updateSampleRate(_ sampleRate: Float64, bitDepth: Int?) {

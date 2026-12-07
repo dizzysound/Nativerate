@@ -45,6 +45,18 @@ final class TPDFDither: ObservableObject, @unchecked Sendable {
 
 /// Pure validation and selection policy for DAC linear PCM formats.
 enum DACFormatPolicy {
+    /// Polls `reached` for about `timeout` seconds. CoreAudio applies a rate or format change after
+    /// the setter returns (MT 48: still the old rate at once, the new one 0.13 s later).
+    static func waitUntil(timeout: Double = 3, step: Double = 0.01,
+                          sleep: (Double) -> Void = { Thread.sleep(forTimeInterval: $0) },
+                          _ reached: () -> Bool) -> Bool {
+        for _ in 0..<Int((timeout / step).rounded()) {
+            if reached() { return true }
+            sleep(step)
+        }
+        return reached()
+    }
+
     /// Full structural comparison of two linear-PCM format descriptions (replaces the broken
     /// retroactive `AudioStreamBasicDescription: Equatable` that compared only rate and bit depth).
     static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {

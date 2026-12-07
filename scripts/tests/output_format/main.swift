@@ -588,5 +588,19 @@ do {
     }
 }
 
+// Standard mode: CoreAudio applies a rate change after the setter returns (MT 48: old rate at once,
+// new one 0.13 s later), so reading back at once called a good switch failed.
+do {
+    var reads = 0, slept = 0.0
+    let late = DACFormatPolicy.waitUntil(sleep: { slept += $0 }) { reads += 1; return reads > 13 }
+    checkTrue("read-back: a rate that arrives 0.13 s later counts as reached", late && abs(slept - 0.13) < 0.001)
+    slept = 0
+    let atOnce = DACFormatPolicy.waitUntil(sleep: { slept += $0 }) { true }
+    checkTrue("read-back: no wait when already there", atOnce && slept == 0)
+    slept = 0
+    let never = DACFormatPolicy.waitUntil(sleep: { slept += $0 }) { false }
+    checkTrue("read-back: gives up after about 3 s", !never && abs(slept - 3) < 0.05)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
