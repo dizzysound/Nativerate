@@ -326,6 +326,11 @@ do {
     check("#123 same track: rewind to the take-back position minus 0.1", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: false), 3.910), true)
     check("#123 take-back position unreadable: the old formula", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 5.764, played: 0.051, newTrack: false), 5.613), true)
     check("#123 new track: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: true), 0.001), true)
+    // torture 2026-12-06: Retrieval started, the listener sought to 91.9 while the switch held Music paused, and the
+    // switch rewound to 0.001 (it logged "was 91.930, played ~-1.289 s")
+    check("a seek during a new track's switch is kept", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 91.930, played: -1.289, newTrack: true), 91.930), true)
+    check("a missed pause's few seconds are still rewound", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 7.0, played: 0.051, newTrack: true), 0.001), true)
+    check("a new track's own position, not the take-back's, tells a seek", near(StallPolicy.resumePosition(positionAtTakeBack: 120, current: 0.2, played: 0.051, newTrack: true), 0.001), true)
     check("#123 under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 1.5, current: 5.764, played: 0.051, newTrack: false), 0.001), true)
     check("#123 old formula under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 1.9, played: 0.051, newTrack: false), 0.001), true)
     check("#123 both unreadable: not rewound", StallPolicy.resumePosition(positionAtTakeBack: nil, current: nil, played: 0.051, newTrack: false) == nil, true)

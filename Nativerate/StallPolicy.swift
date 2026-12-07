@@ -104,8 +104,12 @@ enum StallPolicy {
     /// never subtracted (bench: paused at 4.010, read 5.764 after the take-back, rewound to 5.613, 1.6 s skipped).
     /// That formula stays the fallback when the take-back position is unreadable and for every other switch.
     /// A new track restarts at 0.001 (a real seek when the position reads 0.000), and so does a resumed same
-    /// track within 2 s of its start (#112).
+    /// track within 2 s of its start (#112). A new track whose position is `seekMargin` past anything it can have
+    /// played was sought by the listener while the switch held Music paused, and stays there.
+    static let seekMargin: TimeInterval = 10 // well past a missed pause's run-on (1.6 s on the bench)
+
     static func resumePosition(positionAtTakeBack: Double?, current: Double?, played: TimeInterval, newTrack: Bool) -> Double? {
+        if newTrack, let c = current, c > max(played, 0) + seekMargin { return c }
         let s: Double
         if let p = positionAtTakeBack {
             s = p - 0.1
