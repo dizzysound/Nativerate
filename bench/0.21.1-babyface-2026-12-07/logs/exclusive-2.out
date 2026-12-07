@@ -1,0 +1,891 @@
+10:03:47.037 === PHASE local
+10:03:47.386 S paused|Age of Anxiety I|131.8|96000 | dac 96000, hog 88356
+10:03:48.718 S paused|Age of Anxiety I|131.8|96000 | dac 96000, hog 88356
+10:03:50.027 S paused|Age of Anxiety I|131.8|96000 | dac 96000, hog 88356
+10:03:50.275 playlist zz-nativerate-bench-local has 12 of 12
+10:03:50.275 PLAY playlist
+10:03:51.405 S paused|2012-01-06|0.0|48000 | dac 96000, hog 88356
+10:03:52.789 S paused|2012-01-06|0.0|48000 | dac 48000, hog 88356
+10:03:54.169 S playing|2012-01-06|1.2|48000 | dac 48000, hog 88356
+10:03:55.529 S playing|2012-01-06|2.6|48000 | dac 48000, hog 88356
+10:03:56.906 S playing|2012-01-06|3.9|48000 | dac 48000, hog 88356
+10:03:58.279 S playing|2012-01-06|5.3|48000 | dac 48000, hog 88356
+10:03:59.636 S playing|2012-01-06|6.7|48000 | dac 48000, hog 88356
+10:04:00.989 S playing|2012-01-06|8.0|48000 | dac 48000, hog 88356
+10:04:02.351 S playing|2012-01-06|9.4|48000 | dac 48000, hog 88356
+10:04:03.705 S playing|2012-01-06|10.7|48000 | dac 48000, hog 88356
+10:04:04.711 TRACK 1 ['2012-01-06'] jump near end
+10:04:05.049 S playing|2012-01-06|12.1|48000 | dac 48000, hog 88356
+10:04:06.417 S playing|2012-01-06|1059.5|48000 | dac 48000, hog 88356
+10:04:07.738 S playing|2012-01-06|1060.8|48000 | dac 48000, hog 88356
+10:04:09.123 S playing|2012-01-06|1062.2|48000 | dac 48000, hog 88356
+10:04:10.483 S playing|2012-01-06|1063.6|48000 | dac 48000, hog 88356
+10:04:11.844 S playing|2012-01-06|1064.9|48000 | dac 48000, hog 88356
+10:04:13.222 S playing|2012-01-06|1066.3|48000 | dac 48000, hog 88356
+10:04:14.603 S paused|Lent 5 (4-1-87) Jn 6-1-40|0.0|44100 | dac 44100, hog 88356
+10:04:15.963 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.6|44100 | dac 44100, hog 88356
+10:04:17.342 S playing|Lent 5 (4-1-87) Jn 6-1-40|2.0|44100 | dac 44100, hog 88356
+10:04:19.034 S playing|Lent 5 (4-1-87) Jn 6-1-40|3.6|44100 | dac 44100, hog 88356
+10:04:20.386 S playing|Lent 5 (4-1-87) Jn 6-1-40|5.1|44100 | dac 44100, hog 88356
+10:04:21.759 S playing|Lent 5 (4-1-87) Jn 6-1-40|6.4|44100 | dac 44100, hog 88356
+10:04:23.128 S playing|Lent 5 (4-1-87) Jn 6-1-40|7.8|44100 | dac 44100, hog 88356
+10:04:24.498 S playing|Lent 5 (4-1-87) Jn 6-1-40|9.2|44100 | dac 44100, hog 88356
+10:04:25.861 S playing|Lent 5 (4-1-87) Jn 6-1-40|10.5|44100 | dac 44100, hog 88356
+10:04:27.236 S playing|Lent 5 (4-1-87) Jn 6-1-40|11.9|44100 | dac 44100, hog 88356
+10:04:27.695 TRACK 2 ['Lent 5 (4-1-87) Jn 6-1-40'] jump near end
+10:04:28.611 S playing|Lent 5 (4-1-87) Jn 6-1-40|593.2|44100 | dac 44100, hog 88356
+10:04:29.902 S playing|Lent 5 (4-1-87) Jn 6-1-40|594.5|44100 | dac 44100, hog 88356
+10:04:31.180 S playing|Lent 5 (4-1-87) Jn 6-1-40|595.8|44100 | dac 44100, hog 88356
+10:04:32.548 S playing|Lent 5 (4-1-87) Jn 6-1-40|597.2|44100 | dac 44100, hog 88356
+10:04:33.935 S playing|Lent 5 (4-1-87) Jn 6-1-40|598.6|44100 | dac 44100, hog 88356
+10:04:35.300 S playing|Lent 5 (4-1-87) Jn 6-1-40|599.9|44100 | dac 44100, hog 88356
+10:04:36.869 S playing|2015-02-22 Lent 1|0.3|44100 | dac 44100, hog 88356
+10:04:38.218 S playing|2015-02-22 Lent 1|1.8|44100 | dac 44100, hog 88356
+10:04:39.604 S playing|2015-02-22 Lent 1|3.1|44100 | dac 44100, hog 88356
+10:04:40.984 S playing|2015-02-22 Lent 1|4.5|44100 | dac 44100, hog 88356
+10:04:42.310 S playing|2015-02-22 Lent 1|5.9|44100 | dac 44100, hog 88356
+10:04:43.672 S playing|2015-02-22 Lent 1|7.2|44100 | dac 44100, hog 88356
+10:04:45.035 S playing|2015-02-22 Lent 1|8.6|44100 | dac 44100, hog 88356
+10:04:46.394 S playing|2015-02-22 Lent 1|9.9|44100 | dac 44100, hog 88356
+10:04:47.747 S playing|2015-02-22 Lent 1|11.3|44100 | dac 44100, hog 88356
+10:04:49.123 S playing|2015-02-22 Lent 1|12.7|44100 | dac 44100, hog 88356
+10:04:50.489 S playing|2015-02-22 Lent 1|14.0|44100 | dac 44100, hog 88356
+10:04:51.706 TRACK 3 ['2015-02-22 Lent 1'] jump near end
+10:04:51.823 S playing|2015-02-22 Lent 1|15.4|44100 | dac 44100, hog 88356
+10:04:53.125 S playing|2015-02-22 Lent 1|884.2|44100 | dac 44100, hog 88356
+10:04:54.527 S playing|2015-02-22 Lent 1|885.6|44100 | dac 44100, hog 88356
+10:04:55.917 S playing|2015-02-22 Lent 1|887.0|44100 | dac 44100, hog 88356
+10:04:57.302 S playing|2015-02-22 Lent 1|888.4|44100 | dac 44100, hog 88356
+10:04:58.699 S playing|2015-02-22 Lent 1|889.7|44100 | dac 44100, hog 88356
+10:05:00.055 S playing|760 What God ordains is always good (Was Gott Tut)|1.3|44100 | dac 44100, hog 88356
+10:05:01.404 S playing|760 What God ordains is always good (Was Gott Tut)|2.7|44100 | dac 44100, hog 88356
+10:05:02.763 S playing|760 What God ordains is always good (Was Gott Tut)|4.0|44100 | dac 44100, hog 88356
+10:05:04.293 S playing|760 What God ordains is always good (Was Gott Tut)|5.5|44100 | dac 44100, hog 88356
+10:05:05.650 S playing|760 What God ordains is always good (Was Gott Tut)|6.9|44100 | dac 44100, hog 88356
+10:05:07.026 S playing|760 What God ordains is always good (Was Gott Tut)|8.3|44100 | dac 44100, hog 88356
+10:05:08.358 S playing|760 What God ordains is always good (Was Gott Tut)|9.6|44100 | dac 44100, hog 88356
+10:05:09.703 S playing|760 What God ordains is always good (Was Gott Tut)|10.9|44100 | dac 44100, hog 88356
+10:05:11.056 S playing|760 What God ordains is always good (Was Gott Tut)|12.3|44100 | dac 44100, hog 88356
+10:05:12.437 S playing|760 What God ordains is always good (Was Gott Tut)|13.7|44100 | dac 44100, hog 88356
+10:05:13.107 TRACK 4 ['760 What God ordains is always good (Was Gott Tut)'] jump near end
+10:05:13.761 S playing|760 What God ordains is always good (Was Gott Tut)|237.0|44100 | dac 44100, hog 88356
+10:05:15.156 S playing|760 What God ordains is always good (Was Gott Tut)|238.4|44100 | dac 44100, hog 88356
+10:05:16.497 S playing|760 What God ordains is always good (Was Gott Tut)|239.8|44100 | dac 44100, hog 88356
+10:05:17.855 S playing|760 What God ordains is always good (Was Gott Tut)|241.1|44100 | dac 44100, hog 88356
+10:05:19.206 S playing|760 What God ordains is always good (Was Gott Tut)|242.5|44100 | dac 44100, hog 88356
+10:05:20.505 S playing|760 What God ordains is always good (Was Gott Tut)|243.8|44100 | dac 44100, hog 88356
+10:05:21.886 S playing|2010-09-04|0.1|32000 | dac 44100, hog 88356
+10:05:23.251 S playing|2010-09-04|1.4|32000 | dac 44100, hog 88356
+10:05:24.610 S playing|2010-09-04|2.8|32000 | dac 44100, hog 88356
+10:05:25.982 S playing|2010-09-04|4.2|32000 | dac 44100, hog 88356
+10:05:27.307 S playing|2010-09-04|5.5|32000 | dac 44100, hog 88356
+10:05:28.670 S playing|2010-09-04|6.9|32000 | dac 44100, hog 88356
+10:05:30.041 S playing|2010-09-04|8.2|32000 | dac 44100, hog 88356
+10:05:31.397 S playing|2010-09-04|9.6|32000 | dac 44100, hog 88356
+10:05:32.745 S playing|2010-09-04|10.9|32000 | dac 44100, hog 88356
+10:05:34.130 S playing|2010-09-04|12.3|32000 | dac 44100, hog 88356
+10:05:35.496 S playing|2010-09-04|13.7|32000 | dac 44100, hog 88356
+10:05:36.815 TRACK 5 ['2010-09-04'] jump near end
+10:05:36.930 S playing|2010-09-04|15.1|32000 | dac 44100, hog 88356
+10:05:38.262 S playing|2010-09-04|969.5|32000 | dac 44100, hog 88356
+10:05:39.663 S playing|2010-09-04|970.9|32000 | dac 44100, hog 88356
+10:05:41.026 S playing|2010-09-04|972.3|32000 | dac 44100, hog 88356
+10:05:42.363 S playing|2010-09-04|973.6|32000 | dac 44100, hog 88356
+10:05:43.711 S playing|2010-09-04|975.0|32000 | dac 44100, hog 88356
+10:05:45.010 S playing|2010-09-04|976.3|32000 | dac 44100, hog 88356
+10:05:46.324 S playing|2010-08-08|0.8|22050 | dac 44100, hog 88356
+10:05:47.696 S playing|2010-08-08|2.1|22050 | dac 44100, hog 88356
+10:05:49.053 S playing|2010-08-08|3.5|22050 | dac 44100, hog 88356
+10:05:50.392 S playing|2010-08-08|4.8|22050 | dac 44100, hog 88356
+10:05:51.735 S playing|2010-08-08|6.2|22050 | dac 44100, hog 88356
+10:05:53.096 S playing|2010-08-08|7.5|22050 | dac 44100, hog 88356
+10:05:54.440 S playing|2010-08-08|8.9|22050 | dac 44100, hog 88356
+10:05:55.826 S playing|2010-08-08|10.3|22050 | dac 44100, hog 88356
+10:05:57.202 S playing|2010-08-08|11.6|22050 | dac 44100, hog 88356
+10:05:58.564 S playing|2010-08-08|13.0|22050 | dac 44100, hog 88356
+10:05:59.925 S playing|2010-08-08|14.4|22050 | dac 44100, hog 88356
+10:06:00.361 TRACK 6 ['2010-08-08'] jump near end
+10:06:01.314 S playing|2010-08-08|1051.6|22050 | dac 44100, hog 88356
+10:06:02.642 S playing|2010-08-08|1052.9|22050 | dac 44100, hog 88356
+10:06:03.943 S playing|2010-08-08|1054.2|22050 | dac 44100, hog 88356
+10:06:05.230 S playing|2010-08-08|1055.5|22050 | dac 44100, hog 88356
+10:06:06.601 S playing|2010-08-08|1056.9|22050 | dac 44100, hog 88356
+10:06:07.974 S playing|2010-08-08|1058.2|22050 | dac 44100, hog 88356
+10:06:09.296 S playing|2010-09-18|0.2|32000 | dac 44100, hog 88356
+10:06:10.644 S playing|2010-09-18|1.6|32000 | dac 44100, hog 88356
+10:06:12.009 S playing|2010-09-18|2.9|32000 | dac 44100, hog 88356
+10:06:13.391 S playing|2010-09-18|4.3|32000 | dac 44100, hog 88356
+10:06:14.709 S playing|2010-09-18|5.6|32000 | dac 44100, hog 88356
+10:06:16.078 S playing|2010-09-18|7.0|32000 | dac 44100, hog 88356
+10:06:17.450 S playing|2010-09-18|8.4|32000 | dac 44100, hog 88356
+10:06:18.810 S playing|2010-09-18|9.7|32000 | dac 44100, hog 88356
+10:06:20.171 S playing|2010-09-18|11.1|32000 | dac 44100, hog 88356
+10:06:21.534 S playing|2010-09-18|12.4|32000 | dac 44100, hog 88356
+10:06:22.896 S playing|2010-09-18|13.8|32000 | dac 44100, hog 88356
+10:06:23.798 TRACK 7 ['2010-09-18'] jump near end
+10:06:24.274 S playing|2010-09-18|999.9|32000 | dac 44100, hog 88356
+10:06:25.629 S playing|2010-09-18|1001.0|32000 | dac 44100, hog 88356
+10:06:26.999 S playing|2010-09-18|1002.4|32000 | dac 44100, hog 88356
+10:06:28.356 S playing|2010-09-18|1003.8|32000 | dac 44100, hog 88356
+10:06:29.652 S playing|2010-09-18|1005.1|32000 | dac 44100, hog 88356
+10:06:30.937 S playing|2010-09-18|1006.3|32000 | dac 44100, hog 88356
+10:06:32.262 S playing|2010-09-18|1007.7|32000 | dac 44100, hog 88356
+10:06:33.667 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:06:35.005 S playing|2012-01-22|0.6|48000 | dac 48000, hog 88356
+10:06:36.383 S playing|2012-01-22|2.0|48000 | dac 48000, hog 88356
+10:06:38.116 S playing|2012-01-22|3.7|48000 | dac 48000, hog 88356
+10:06:39.506 S playing|2012-01-22|5.1|48000 | dac 48000, hog 88356
+10:06:40.887 S playing|2012-01-22|6.5|48000 | dac 48000, hog 88356
+10:06:42.273 S playing|2012-01-22|7.9|48000 | dac 48000, hog 88356
+10:06:43.666 S playing|2012-01-22|9.3|48000 | dac 48000, hog 88356
+10:06:45.032 S playing|2012-01-22|10.6|48000 | dac 48000, hog 88356
+10:06:46.370 S playing|2012-01-22|12.0|48000 | dac 48000, hog 88356
+10:06:47.299 TRACK 8 ['2012-01-22'] jump near end
+10:06:47.677 S playing|2012-01-22|1269.3|48000 | dac 48000, hog 88356
+10:06:49.049 S playing|2012-01-22|1270.5|48000 | dac 48000, hog 88356
+10:06:50.417 S playing|2012-01-22|1271.8|48000 | dac 48000, hog 88356
+10:06:51.726 S playing|2012-01-22|1273.1|48000 | dac 48000, hog 88356
+10:06:53.014 S playing|2012-01-22|1274.4|48000 | dac 48000, hog 88356
+10:06:54.371 S playing|2012-01-22|1275.8|48000 | dac 48000, hog 88356
+10:06:55.750 S playing|2012-01-22|1277.2|48000 | dac 48000, hog 88356
+10:06:57.088 S stopped||| | dac 48000, hog 88356
+10:06:58.419 S stopped||| | dac 48000, hog 88356
+10:06:59.735 S stopped||| | dac 48000, hog 88356
+10:07:01.508 S stopped||| | dac 48000, hog 88356
+10:07:02.812 S stopped||| | dac 48000, hog 88356
+10:07:04.160 S stopped||| | dac 48000, hog 88356
+10:07:05.465 S stopped||| | dac 48000, hog 88356
+10:07:06.813 S stopped||| | dac 48000, hog 88356
+10:07:08.138 S stopped||| | dac 48000, hog 88356
+10:07:09.453 S stopped||| | dac 48000, hog 88356
+10:07:10.069 TRACK 9 [''] jump near end
+10:07:10.226 OSA ERROR 109:110: execution error: Music got an error: Can’t get duration of current track. (-1728) :: tell application "Music" to set player position to ((duration of current track) 
+10:07:10.729 S stopped||| | dac 48000, hog 88356
+10:07:12.000 S stopped||| | dac 48000, hog 88356
+10:07:13.362 S stopped||| | dac 48000, hog 88356
+10:07:14.670 S stopped||| | dac 48000, hog 88356
+10:07:16.002 S stopped||| | dac 48000, hog 88356
+10:07:17.327 S stopped||| | dac 48000, hog 88356
+10:07:18.627 S stopped||| | dac 48000, hog 88356
+10:07:19.914 S stopped||| | dac 48000, hog 88356
+10:07:21.173 S stopped||| | dac 48000, hog 88356
+10:07:22.432 S stopped||| | dac 48000, hog 88356
+10:07:23.756 S stopped||| | dac 48000, hog 88356
+10:07:25.080 S stopped||| | dac 48000, hog 88356
+10:07:26.395 S stopped||| | dac 48000, hog 88356
+10:07:27.714 S stopped||| | dac 48000, hog 88356
+10:07:28.995 S stopped||| | dac 48000, hog 88356
+10:07:30.270 S stopped||| | dac 48000, hog 88356
+10:07:31.593 S stopped||| | dac 48000, hog 88356
+10:07:32.931 S stopped||| | dac 48000, hog 88356
+10:07:34.250 S stopped||| | dac 48000, hog 88356
+10:07:35.563 S stopped||| | dac 48000, hog 88356
+10:07:36.923 S stopped||| | dac 48000, hog 88356
+10:07:38.256 S stopped||| | dac 48000, hog 88356
+10:07:39.571 S stopped||| | dac 48000, hog 88356
+10:07:40.871 S stopped||| | dac 48000, hog 88356
+10:07:42.197 S stopped||| | dac 48000, hog 88356
+10:07:43.518 S stopped||| | dac 48000, hog 88356
+10:07:44.841 S stopped||| | dac 48000, hog 88356
+10:07:46.140 S stopped||| | dac 48000, hog 88356
+10:07:47.443 S stopped||| | dac 48000, hog 88356
+10:07:48.743 S stopped||| | dac 48000, hog 88356
+10:07:49.652 TRACK 10 [''] jump near end
+10:07:49.815 OSA ERROR 109:110: execution error: Music got an error: Can’t get duration of current track. (-1728) :: tell application "Music" to set player position to ((duration of current track) 
+10:07:50.017 S stopped||| | dac 48000, hog 88356
+10:07:51.342 S stopped||| | dac 48000, hog 88356
+10:07:52.648 S stopped||| | dac 48000, hog 88356
+10:07:53.945 S stopped||| | dac 48000, hog 88356
+10:07:55.204 S stopped||| | dac 48000, hog 88356
+10:07:56.895 S stopped||| | dac 48000, hog -1
+10:07:58.169 S stopped||| | dac 48000, hog -1
+10:07:59.478 S stopped||| | dac 48000, hog -1
+10:08:00.839 S stopped||| | dac 48000, hog -1
+10:08:02.167 S stopped||| | dac 48000, hog -1
+10:08:03.471 S stopped||| | dac 48000, hog -1
+10:08:04.772 S stopped||| | dac 48000, hog -1
+10:08:06.019 S stopped||| | dac 48000, hog -1
+10:08:07.292 S stopped||| | dac 48000, hog -1
+10:08:08.617 S stopped||| | dac 48000, hog -1
+10:08:09.923 S stopped||| | dac 48000, hog -1
+10:08:11.248 S stopped||| | dac 48000, hog -1
+10:08:12.547 S stopped||| | dac 48000, hog -1
+10:08:13.832 S stopped||| | dac 48000, hog -1
+10:08:15.088 S stopped||| | dac 48000, hog -1
+10:08:16.394 S stopped||| | dac 48000, hog -1
+10:08:17.712 S stopped||| | dac 48000, hog -1
+10:08:19.028 S stopped||| | dac 48000, hog -1
+10:08:20.348 S stopped||| | dac 48000, hog -1
+10:08:21.666 S stopped||| | dac 48000, hog -1
+10:08:22.973 S stopped||| | dac 48000, hog -1
+10:08:24.284 S stopped||| | dac 48000, hog -1
+10:08:25.596 S stopped||| | dac 48000, hog -1
+10:08:26.967 S stopped||| | dac 48000, hog -1
+10:08:28.288 S stopped||| | dac 48000, hog -1
+10:08:29.525 TRACK 11 [''] jump near end
+10:08:29.645 S stopped||| | dac 48000, hog -1
+10:08:29.695 OSA ERROR 109:110: execution error: Music got an error: Can’t get duration of current track. (-1728) :: tell application "Music" to set player position to ((duration of current track) 
+10:08:30.918 S stopped||| | dac 48000, hog -1
+10:08:32.189 S stopped||| | dac 48000, hog -1
+10:08:33.537 S stopped||| | dac 48000, hog -1
+10:08:34.848 S stopped||| | dac 48000, hog -1
+10:08:36.167 S stopped||| | dac 48000, hog -1
+10:08:37.479 S stopped||| | dac 48000, hog -1
+10:08:38.775 S stopped||| | dac 48000, hog -1
+10:08:40.025 S stopped||| | dac 48000, hog -1
+10:08:41.292 S stopped||| | dac 48000, hog -1
+10:08:42.631 S stopped||| | dac 48000, hog -1
+10:08:43.935 S stopped||| | dac 48000, hog -1
+10:08:45.255 S stopped||| | dac 48000, hog -1
+10:08:46.559 S stopped||| | dac 48000, hog -1
+10:08:47.860 S stopped||| | dac 48000, hog -1
+10:08:49.108 S stopped||| | dac 48000, hog -1
+10:08:50.375 S stopped||| | dac 48000, hog -1
+10:08:51.704 S stopped||| | dac 48000, hog -1
+10:08:53.020 S stopped||| | dac 48000, hog -1
+10:08:54.323 S stopped||| | dac 48000, hog -1
+10:08:55.636 S stopped||| | dac 48000, hog -1
+10:08:56.944 S stopped||| | dac 48000, hog -1
+10:08:58.254 S stopped||| | dac 48000, hog -1
+10:08:59.561 S stopped||| | dac 48000, hog -1
+10:09:00.868 S stopped||| | dac 48000, hog -1
+10:09:02.161 S stopped||| | dac 48000, hog -1
+10:09:03.478 S stopped||| | dac 48000, hog -1
+10:09:04.784 S stopped||| | dac 48000, hog -1
+10:09:06.087 S stopped||| | dac 48000, hog -1
+10:09:07.394 S stopped||| | dac 48000, hog -1
+10:09:08.697 S stopped||| | dac 48000, hog -1
+10:09:09.083 TRACK 12 [''] jump near end
+10:09:09.229 OSA ERROR 109:110: execution error: Music got an error: Can’t get duration of current track. (-1728) :: tell application "Music" to set player position to ((duration of current track) 
+10:09:09.987 S stopped||| | dac 48000, hog -1
+10:09:11.306 S stopped||| | dac 48000, hog -1
+10:09:12.608 S stopped||| | dac 48000, hog -1
+10:09:13.924 S stopped||| | dac 48000, hog -1
+10:09:15.235 S stopped||| | dac 48000, hog -1
+10:09:16.543 S stopped||| | dac 48000, hog -1
+10:09:17.868 S stopped||| | dac 48000, hog -1
+10:09:19.186 S stopped||| | dac 48000, hog -1
+10:09:20.486 S stopped||| | dac 48000, hog -1
+10:09:21.437 === END local
+10:09:21.744 S stopped||| | dac 48000, hog -1
+10:09:23.056 S stopped||| | dac 48000, hog -1
+10:09:24.375 S stopped||| | dac 48000, hog -1
+10:09:24.447 === PHASE idle
+10:09:25.633 S stopped||| | dac 48000, hog -1
+10:09:26.932 S stopped||| | dac 48000, hog -1
+10:09:27.341 playlist zz-nativerate-bench-local has 12 of 12
+10:09:27.342 PLAY before idle 056434419D8F744E
+10:09:28.359 S paused|Independence Day|0.0|44100 | dac 48000, hog 88356
+10:09:29.776 S paused|Independence Day|0.0|96000 | dac 96000, hog 88356
+10:09:31.144 S playing|Independence Day|0.1|96000 | dac 96000, hog 88356
+10:09:32.499 S playing|Independence Day|1.5|96000 | dac 96000, hog 88356
+10:09:33.870 S playing|Independence Day|2.8|96000 | dac 96000, hog 88356
+10:09:35.214 S playing|Independence Day|4.2|96000 | dac 96000, hog 88356
+10:09:36.604 S playing|Independence Day|5.5|96000 | dac 96000, hog 88356
+10:09:37.967 S playing|Independence Day|6.9|96000 | dac 96000, hog 88356
+10:09:39.322 S playing|Independence Day|8.3|96000 | dac 96000, hog 88356
+10:09:40.677 S playing|Independence Day|9.6|96000 | dac 96000, hog 88356
+10:09:42.044 S playing|Independence Day|11.0|96000 | dac 96000, hog 88356
+10:09:43.405 S playing|Independence Day|12.4|96000 | dac 96000, hog 88356
+10:09:44.762 S playing|Independence Day|13.7|96000 | dac 96000, hog 88356
+10:09:46.113 S playing|Independence Day|15.1|96000 | dac 96000, hog 88356
+10:09:47.484 S playing|Independence Day|16.4|96000 | dac 96000, hog 88356
+10:09:47.976 PAUSED, idle 80 s at paused|Independence Day|16.7|96000
+10:09:48.879 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:50.235 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:51.595 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:52.955 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:54.325 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:55.679 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:57.021 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:58.387 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:09:59.754 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:01.122 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:02.479 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:03.834 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:05.185 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:06.546 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:07.927 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:09.306 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:10.675 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:12.036 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:13.395 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:14.755 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:16.118 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:17.478 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:18.839 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:20.195 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:21.553 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:22.914 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:24.280 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:25.655 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:26.994 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:28.362 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:29.725 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:31.085 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:32.404 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:33.775 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:35.100 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:36.494 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:37.854 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:39.220 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:40.593 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:41.947 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:43.305 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:44.670 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:46.038 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:47.409 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:10:48.950 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:50.317 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:51.670 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:53.030 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:54.392 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:55.754 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:57.119 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:58.477 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:10:59.835 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:01.195 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:02.535 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:03.900 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:05.245 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:06.607 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:07.961 S paused|Independence Day|16.7|96000 | dac 96000, hog -1
+10:11:07.985 RESUME
+10:11:09.346 S paused|Independence Day|16.7|96000 | dac 96000, hog 88356
+10:11:10.703 S playing|Independence Day|17.0|96000 | dac 96000, hog 88356
+10:11:12.067 S playing|Independence Day|18.3|96000 | dac 96000, hog 88356
+10:11:13.423 S playing|Independence Day|19.7|96000 | dac 96000, hog 88356
+10:11:14.774 S playing|Independence Day|21.1|96000 | dac 96000, hog 88356
+10:11:16.155 S playing|Independence Day|22.4|96000 | dac 96000, hog 88356
+10:11:17.511 S playing|Independence Day|23.8|96000 | dac 96000, hog 88356
+10:11:18.871 S playing|Independence Day|25.1|96000 | dac 96000, hog 88356
+10:11:20.237 S playing|Independence Day|26.5|96000 | dac 96000, hog 88356
+10:11:21.599 S playing|Independence Day|27.9|96000 | dac 96000, hog 88356
+10:11:22.944 S playing|Independence Day|29.2|96000 | dac 96000, hog 88356
+10:11:23.137 PLAY before idle 7D2C3F4CD1329BA5
+10:11:24.290 S playing|Oh, Blest Is He That Came|0.5|96000 | dac 96000, hog 88356
+10:11:25.648 S playing|Oh, Blest Is He That Came|1.8|96000 | dac 96000, hog 88356
+10:11:26.995 S playing|Oh, Blest Is He That Came|3.2|96000 | dac 96000, hog 88356
+10:11:28.349 S playing|Oh, Blest Is He That Came|4.5|96000 | dac 96000, hog 88356
+10:11:29.726 S playing|Oh, Blest Is He That Came|5.9|96000 | dac 96000, hog 88356
+10:11:31.080 S playing|Oh, Blest Is He That Came|7.2|96000 | dac 96000, hog 88356
+10:11:32.429 S playing|Oh, Blest Is He That Came|8.6|96000 | dac 96000, hog 88356
+10:11:33.786 S playing|Oh, Blest Is He That Came|10.0|96000 | dac 96000, hog 88356
+10:11:35.148 S playing|Oh, Blest Is He That Came|11.3|96000 | dac 96000, hog 88356
+10:11:36.507 S playing|Oh, Blest Is He That Came|12.7|96000 | dac 96000, hog 88356
+10:11:37.850 S playing|Oh, Blest Is He That Came|14.0|96000 | dac 96000, hog 88356
+10:11:39.205 S playing|Oh, Blest Is He That Came|15.4|96000 | dac 96000, hog 88356
+10:11:40.551 S playing|Oh, Blest Is He That Came|16.7|96000 | dac 96000, hog 88356
+10:11:41.902 S playing|Oh, Blest Is He That Came|18.1|96000 | dac 96000, hog 88356
+10:11:43.262 S playing|Oh, Blest Is He That Came|19.4|96000 | dac 96000, hog 88356
+10:11:43.680 PAUSED, idle 80 s at paused|Oh, Blest Is He That Came|19.7|96000
+10:11:44.615 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:45.980 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:47.346 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:48.695 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:50.042 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:51.388 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:52.731 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:54.072 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:55.417 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:56.766 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:58.120 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:11:59.485 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:00.792 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:02.126 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:03.461 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:04.811 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:06.129 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:07.474 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:08.802 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:10.118 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:11.552 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:12.979 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:14.335 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:15.687 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:17.028 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:18.373 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:19.730 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:21.075 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:22.419 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:23.772 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:25.120 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:26.483 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:27.833 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:29.179 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:30.535 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:31.890 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:33.210 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:34.553 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:35.902 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:37.252 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:38.603 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:39.938 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:41.290 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:42.647 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:12:44.058 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:45.399 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:46.741 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:48.089 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:49.443 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:50.780 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:52.127 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:53.481 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:54.838 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:56.149 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:57.499 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:12:58.841 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:13:00.194 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:13:01.536 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:13:02.880 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog -1
+10:13:03.689 RESUME
+10:13:04.467 S paused|Oh, Blest Is He That Came|19.7|96000 | dac 96000, hog 88356
+10:13:05.817 S playing|Oh, Blest Is He That Came|19.9|96000 | dac 96000, hog 88356
+10:13:07.206 S playing|Oh, Blest Is He That Came|21.3|96000 | dac 96000, hog 88356
+10:13:08.550 S playing|Oh, Blest Is He That Came|22.6|96000 | dac 96000, hog 88356
+10:13:09.916 S playing|Oh, Blest Is He That Came|24.0|96000 | dac 96000, hog 88356
+10:13:11.274 S playing|Oh, Blest Is He That Came|25.4|96000 | dac 96000, hog 88356
+10:13:12.629 S playing|Oh, Blest Is He That Came|26.7|96000 | dac 96000, hog 88356
+10:13:13.980 S playing|Oh, Blest Is He That Came|28.1|96000 | dac 96000, hog 88356
+10:13:15.377 S playing|Oh, Blest Is He That Came|29.5|96000 | dac 96000, hog 88356
+10:13:16.722 S playing|Oh, Blest Is He That Came|30.8|96000 | dac 96000, hog 88356
+10:13:18.075 S playing|Oh, Blest Is He That Came|32.2|96000 | dac 96000, hog 88356
+10:13:19.109 === END idle
+10:13:19.387 S paused|Oh, Blest Is He That Came|33.3|96000 | dac 96000, hog 88356
+10:13:20.722 S paused|Oh, Blest Is He That Came|33.3|96000 | dac 96000, hog 88356
+10:13:22.072 S paused|Oh, Blest Is He That Came|33.3|96000 | dac 96000, hog 88356
+10:13:22.110 === PHASE burst_local
+10:13:23.354 S paused|Oh, Blest Is He That Came|33.3|96000 | dac 96000, hog 88356
+10:13:24.638 S paused|Oh, Blest Is He That Came|33.3|96000 | dac 96000, hog 88356
+10:13:24.951 playlist zz-nativerate-bench-local has 12 of 12
+10:13:24.951 ROUND 1 zz-nativerate-bench-local
+10:13:26.003 S paused|2010-08-08|0.0|22050 | dac 96000, hog 88356
+10:13:27.395 S paused|2010-08-08|0.0|22050 | dac 44100, hog 88356
+10:13:28.767 S playing|2010-08-08|1.2|22050 | dac 44100, hog 88356
+10:13:30.150 S playing|2010-08-08|2.5|22050 | dac 44100, hog 88356
+10:13:31.522 S playing|2010-08-08|3.9|22050 | dac 44100, hog 88356
+10:13:32.857 S playing|2010-08-08|5.3|22050 | dac 44100, hog 88356
+10:13:33.108 NEXT
+10:13:33.399 NEXT
+10:13:33.696 NEXT
+10:13:34.296 S playing|760 What God ordains is always good (Was Gott Tut)|0.0|44100 | dac 44100, hog 88356
+10:13:34.363 NEXT
+10:13:34.724 NEXT
+10:13:34.955 NEXT
+10:13:35.937 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:13:37.180 NEXT
+10:13:37.301 S playing|2012-01-22|0.5|48000 | dac 48000, hog 88356
+10:13:38.785 S paused|2010-09-18|0.3|32000 | dac 44100, hog 88356
+10:13:40.132 S playing|2010-09-18|0.5|32000 | dac 44100, hog 88356
+10:13:41.522 S playing|2010-09-18|1.9|32000 | dac 44100, hog 88356
+10:13:42.874 S playing|2010-09-18|3.3|32000 | dac 44100, hog 88356
+10:13:44.264 S playing|2010-09-18|4.7|32000 | dac 44100, hog 88356
+10:13:45.631 S playing|2010-09-18|6.0|32000 | dac 44100, hog 88356
+10:13:47.001 S playing|2010-09-18|7.4|32000 | dac 44100, hog 88356
+10:13:48.357 S playing|2010-09-18|8.8|32000 | dac 44100, hog 88356
+10:13:49.725 S playing|2010-09-18|10.1|32000 | dac 44100, hog 88356
+10:13:51.074 S playing|2010-09-18|11.5|32000 | dac 44100, hog 88356
+10:13:52.442 S playing|2010-09-18|12.9|32000 | dac 44100, hog 88356
+10:13:53.800 S playing|2010-09-18|14.2|32000 | dac 44100, hog 88356
+10:13:54.714 RESULT round 1 playing|2010-09-18|15.1|32000 | dac 44100, hog 88356
+10:13:54.714 ROUND 2 zz-nativerate-bench-local
+10:13:55.100 S stopped||| | dac 44100, hog 88356
+10:13:56.428 S playing|Lent 5 (4-1-87) Jn 6-1-40|1.1|44100 | dac 44100, hog 88356
+10:13:57.769 S playing|Lent 5 (4-1-87) Jn 6-1-40|2.4|44100 | dac 44100, hog 88356
+10:13:59.144 S playing|Lent 5 (4-1-87) Jn 6-1-40|3.8|44100 | dac 44100, hog 88356
+10:14:00.979 S playing|Lent 5 (4-1-87) Jn 6-1-40|5.5|44100 | dac 44100, hog 88356
+10:14:02.333 S playing|Lent 5 (4-1-87) Jn 6-1-40|7.0|44100 | dac 44100, hog 88356
+10:14:02.892 NEXT
+10:14:03.319 NEXT
+10:14:03.933 S paused|2012-01-06|0.0|48000 | dac 44100, hog 88356
+10:14:05.336 S playing|2010-09-18|0.0|32000 | dac 48000, hog 88356
+10:14:05.543 NEXT
+10:14:05.940 NEXT
+10:14:06.169 NEXT
+10:14:06.669 S playing|2012-01-22|0.1|48000 | dac 48000, hog 88356
+10:14:08.013 S playing|2012-01-22|1.5|48000 | dac 48000, hog 88356
+10:14:09.387 S playing|2012-01-22|2.8|48000 | dac 48000, hog 88356
+10:14:10.756 S playing|2012-01-22|4.2|48000 | dac 48000, hog 88356
+10:14:12.128 S playing|2012-01-22|5.6|48000 | dac 48000, hog 88356
+10:14:13.506 S playing|2012-01-22|6.9|48000 | dac 48000, hog 88356
+10:14:14.874 S playing|2012-01-22|8.3|48000 | dac 48000, hog 88356
+10:14:16.258 S playing|2012-01-22|9.7|48000 | dac 48000, hog 88356
+10:14:17.624 S playing|2012-01-22|11.1|48000 | dac 48000, hog 88356
+10:14:18.979 S playing|2012-01-22|12.4|48000 | dac 48000, hog 88356
+10:14:20.354 S playing|2012-01-22|13.8|48000 | dac 48000, hog 88356
+10:14:21.698 S playing|2012-01-22|15.1|48000 | dac 48000, hog 88356
+10:14:23.070 S playing|2012-01-22|16.5|48000 | dac 48000, hog 88356
+10:14:23.777 RESULT round 2 playing|2012-01-22|17.2|48000 | dac 48000, hog 88356
+10:14:23.778 ROUND 3 zz-nativerate-bench-local
+10:14:24.447 S playing|2010-09-04|0.0|32000 | dac 48000, hog 88356
+10:14:25.856 S paused|2010-09-04|0.3|32000 | dac 44100, hog 88356
+10:14:27.254 S playing|2010-09-04|1.1|32000 | dac 44100, hog 88356
+10:14:28.617 S playing|2010-09-04|2.4|32000 | dac 44100, hog 88356
+10:14:29.955 S playing|2010-09-04|3.8|32000 | dac 44100, hog 88356
+10:14:31.345 S playing|2010-09-04|5.2|32000 | dac 44100, hog 88356
+10:14:31.949 NEXT
+10:14:32.203 NEXT
+10:14:32.725 S paused|2012-01-06|0.0|48000 | dac 44100, hog 88356
+10:14:33.458 NEXT
+10:14:34.150 S paused|Lent 5 (4-1-87) Jn 6-1-40|0.0|44100 | dac 48000, hog 88356
+10:14:35.561 S paused|Lent 5 (4-1-87) Jn 6-1-40|1.0|44100 | dac 48000, hog 88356
+10:14:36.988 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.2|44100 | dac 44100, hog 88356
+10:14:38.350 S playing|Lent 5 (4-1-87) Jn 6-1-40|1.5|44100 | dac 44100, hog 88356
+10:14:39.726 S playing|Lent 5 (4-1-87) Jn 6-1-40|2.9|44100 | dac 44100, hog 88356
+10:14:41.088 S playing|Lent 5 (4-1-87) Jn 6-1-40|4.3|44100 | dac 44100, hog 88356
+10:14:42.456 S playing|Lent 5 (4-1-87) Jn 6-1-40|5.6|44100 | dac 44100, hog 88356
+10:14:43.813 S playing|Lent 5 (4-1-87) Jn 6-1-40|7.0|44100 | dac 44100, hog 88356
+10:14:45.186 S playing|Lent 5 (4-1-87) Jn 6-1-40|8.4|44100 | dac 44100, hog 88356
+10:14:46.538 S playing|Lent 5 (4-1-87) Jn 6-1-40|9.7|44100 | dac 44100, hog 88356
+10:14:47.878 S playing|Lent 5 (4-1-87) Jn 6-1-40|11.1|44100 | dac 44100, hog 88356
+10:14:49.142 RESULT round 3 playing|Lent 5 (4-1-87) Jn 6-1-40|12.3|44100 | dac 44100, hog 88356
+10:14:49.142 ROUND 4 zz-nativerate-bench-local
+10:14:49.179 S playing|Lent 5 (4-1-87) Jn 6-1-40|12.4|44100 | dac 44100, hog 88356
+10:14:50.525 S playing|760 What God ordains is always good (Was Gott Tut)|0.8|44100 | dac 44100, hog 88356
+10:14:51.881 S playing|760 What God ordains is always good (Was Gott Tut)|2.1|44100 | dac 44100, hog 88356
+10:14:53.212 S playing|760 What God ordains is always good (Was Gott Tut)|3.4|44100 | dac 44100, hog 88356
+10:14:54.574 S playing|760 What God ordains is always good (Was Gott Tut)|4.8|44100 | dac 44100, hog 88356
+10:14:55.932 S playing|760 What God ordains is always good (Was Gott Tut)|6.2|44100 | dac 44100, hog 88356
+10:14:57.296 S playing|760 What God ordains is always good (Was Gott Tut)|7.5|44100 | dac 44100, hog 88356
+10:14:57.318 NEXT
+10:14:58.646 S playing|2010-09-18|0.7|32000 | dac 44100, hog 88356
+10:14:59.482 NEXT
+10:15:00.184 S playing|2010-09-18|0.0|32000 | dac 44100, hog 88356
+10:15:01.593 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:15:03.395 S playing|2012-01-22|1.4|48000 | dac 48000, hog 88356
+10:15:04.787 S playing|2012-01-22|2.9|48000 | dac 48000, hog 88356
+10:15:06.154 S playing|2012-01-22|4.2|48000 | dac 48000, hog 88356
+10:15:07.507 S playing|2012-01-22|5.6|48000 | dac 48000, hog 88356
+10:15:08.871 S playing|2012-01-22|6.9|48000 | dac 48000, hog 88356
+10:15:10.229 S playing|2012-01-22|8.3|48000 | dac 48000, hog 88356
+10:15:11.586 S playing|2012-01-22|9.7|48000 | dac 48000, hog 88356
+10:15:12.946 S playing|2012-01-22|11.0|48000 | dac 48000, hog 88356
+10:15:14.296 S playing|2012-01-22|12.4|48000 | dac 48000, hog 88356
+10:15:15.102 RESULT round 4 playing|2012-01-22|13.2|48000 | dac 48000, hog 88356
+10:15:15.102 ROUND 5 zz-nativerate-bench-local
+10:15:15.716 S playing||| | dac 48000, hog 88356
+10:15:17.114 S paused|2010-08-08|0.0|22050 | dac 44100, hog 88356
+10:15:18.489 S playing|2010-08-08|1.0|22050 | dac 44100, hog 88356
+10:15:19.836 S playing|2010-08-08|2.3|22050 | dac 44100, hog 88356
+10:15:21.404 S playing|2010-08-08|3.8|22050 | dac 44100, hog 88356
+10:15:22.762 S playing|2010-08-08|5.3|22050 | dac 44100, hog 88356
+10:15:23.274 NEXT
+10:15:24.007 NEXT
+10:15:24.099 S paused|2012-01-22|0.0|48000 | dac 44100, hog 88356
+10:15:24.365 NEXT
+10:15:24.634 NEXT
+10:15:25.087 NEXT
+10:15:25.790 S paused|2012-01-06|0.0|48000 | dac 48000, hog 88356
+10:15:26.349 NEXT
+10:15:27.121 S playing|2010-09-04|0.1|32000 | dac 48000, hog 88356
+10:15:27.591 NEXT
+10:15:28.742 S paused|2015-02-22 Lent 1|0.0|44100 | dac 44100, hog 88356
+10:15:30.111 S playing|2015-02-22 Lent 1|1.2|44100 | dac 44100, hog 88356
+10:15:31.457 S playing|2015-02-22 Lent 1|2.5|44100 | dac 44100, hog 88356
+10:15:32.783 S playing|2015-02-22 Lent 1|3.9|44100 | dac 44100, hog 88356
+10:15:34.161 S playing|2015-02-22 Lent 1|5.2|44100 | dac 44100, hog 88356
+10:15:35.511 S playing|2015-02-22 Lent 1|6.6|44100 | dac 44100, hog 88356
+10:15:36.906 S playing|2015-02-22 Lent 1|8.0|44100 | dac 44100, hog 88356
+10:15:38.274 S playing|2015-02-22 Lent 1|9.4|44100 | dac 44100, hog 88356
+10:15:39.656 S playing|2015-02-22 Lent 1|10.7|44100 | dac 44100, hog 88356
+10:15:41.029 S playing|2015-02-22 Lent 1|12.1|44100 | dac 44100, hog 88356
+10:15:42.404 S playing|2015-02-22 Lent 1|13.5|44100 | dac 44100, hog 88356
+10:15:43.774 S playing|2015-02-22 Lent 1|14.9|44100 | dac 44100, hog 88356
+10:15:45.188 RESULT round 5 playing|2015-02-22 Lent 1|16.2|44100 | dac 44100, hog 88356
+10:15:45.188 ROUND 6 zz-nativerate-bench-local
+10:15:45.190 S playing|2015-02-22 Lent 1|16.2|44100 | dac 44100, hog 88356
+10:15:46.541 S playing|760 What God ordains is always good (Was Gott Tut)|0.7|44100 | dac 44100, hog 88356
+10:15:47.881 S playing|760 What God ordains is always good (Was Gott Tut)|2.1|44100 | dac 44100, hog 88356
+10:15:49.222 S playing|760 What God ordains is always good (Was Gott Tut)|3.4|44100 | dac 44100, hog 88356
+10:15:50.586 S playing|760 What God ordains is always good (Was Gott Tut)|4.8|44100 | dac 44100, hog 88356
+10:15:51.959 S playing|760 What God ordains is always good (Was Gott Tut)|6.1|44100 | dac 44100, hog 88356
+10:15:53.283 S playing|760 What God ordains is always good (Was Gott Tut)|7.5|44100 | dac 44100, hog 88356
+10:15:53.353 NEXT
+10:15:54.643 S playing|2010-09-18|0.7|32000 | dac 44100, hog 88356
+10:15:55.511 NEXT
+10:15:55.921 NEXT
+10:15:56.147 S playing|2010-09-18|0.0|32000 | dac 44100, hog 88356
+10:15:56.326 NEXT
+10:15:57.510 S paused|Lent 5 (4-1-87) Jn 6-1-40|0.0|44100 | dac 48000, hog 88356
+10:15:58.858 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.8|44100 | dac 48000, hog 88356
+10:16:00.236 S paused|Lent 5 (4-1-87) Jn 6-1-40|1.3|44100 | dac 44100, hog 88356
+10:16:01.586 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.8|44100 | dac 44100, hog 88356
+10:16:02.938 S playing|Lent 5 (4-1-87) Jn 6-1-40|2.1|44100 | dac 44100, hog 88356
+10:16:04.310 S playing|Lent 5 (4-1-87) Jn 6-1-40|3.5|44100 | dac 44100, hog 88356
+10:16:05.686 S playing|Lent 5 (4-1-87) Jn 6-1-40|4.9|44100 | dac 44100, hog 88356
+10:16:07.092 S playing|Lent 5 (4-1-87) Jn 6-1-40|6.3|44100 | dac 44100, hog 88356
+10:16:08.458 S playing|Lent 5 (4-1-87) Jn 6-1-40|7.7|44100 | dac 44100, hog 88356
+10:16:09.837 S playing|Lent 5 (4-1-87) Jn 6-1-40|9.0|44100 | dac 44100, hog 88356
+10:16:11.206 S playing|Lent 5 (4-1-87) Jn 6-1-40|10.4|44100 | dac 44100, hog 88356
+10:16:11.888 RESULT round 6 playing|Lent 5 (4-1-87) Jn 6-1-40|11.1|44100 | dac 44100, hog 88356
+10:16:11.888 ROUND 7 zz-nativerate-bench-local
+10:16:12.518 S playing||| | dac 44100, hog 88356
+10:16:13.864 S playing|2010-09-18|1.3|32000 | dac 44100, hog 88356
+10:16:15.215 S playing|2010-09-18|2.7|32000 | dac 44100, hog 88356
+10:16:16.584 S playing|2010-09-18|4.1|32000 | dac 44100, hog 88356
+10:16:18.116 S playing|2010-09-18|5.5|32000 | dac 44100, hog 88356
+10:16:19.485 S playing|2010-09-18|7.0|32000 | dac 44100, hog 88356
+10:16:20.045 NEXT
+10:16:20.311 NEXT
+10:16:20.602 NEXT
+10:16:20.794 NEXT
+10:16:20.816 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.1|44100 | dac 44100, hog 88356
+10:16:22.043 NEXT
+10:16:22.173 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:16:23.229 NEXT
+10:16:23.890 S playing|2015-02-22 Lent 1|0.0|44100 | dac 48000, hog 88356
+10:16:25.266 S paused|2010-08-08|0.2|22050 | dac 44100, hog 88356
+10:16:26.626 S playing|2010-08-08|1.0|22050 | dac 44100, hog 88356
+10:16:27.990 S playing|2010-08-08|2.4|22050 | dac 44100, hog 88356
+10:16:29.369 S playing|2010-08-08|3.8|22050 | dac 44100, hog 88356
+10:16:30.736 S playing|2010-08-08|5.1|22050 | dac 44100, hog 88356
+10:16:32.082 S playing|2010-08-08|6.5|22050 | dac 44100, hog 88356
+10:16:33.450 S playing|2010-08-08|7.8|22050 | dac 44100, hog 88356
+10:16:34.974 S playing|2010-08-08|9.3|22050 | dac 44100, hog 88356
+10:16:36.569 S playing|2010-08-08|10.8|22050 | dac 44100, hog 88356
+10:16:37.964 S playing|2010-08-08|12.3|22050 | dac 44100, hog 88356
+10:16:39.399 S playing|2010-08-08|13.8|22050 | dac 44100, hog 88356
+10:16:39.709 RESULT round 7 playing|2010-08-08|14.1|22050 | dac 44100, hog 88356
+10:16:39.709 ROUND 8 zz-nativerate-bench-local
+10:16:40.759 S playing|2010-08-08|0.4|22050 | dac 44100, hog 88356
+10:16:42.218 S playing|2010-08-08|1.8|22050 | dac 44100, hog 88356
+10:16:43.575 S playing|2010-08-08|3.2|22050 | dac 44100, hog 88356
+10:16:44.917 S playing|2010-08-08|4.5|22050 | dac 44100, hog 88356
+10:16:46.305 S playing|2010-08-08|5.9|22050 | dac 44100, hog 88356
+10:16:47.652 S playing|2010-08-08|7.3|22050 | dac 44100, hog 88356
+10:16:47.882 NEXT
+10:16:49.001 S paused|2012-01-06|0.0|48000 | dac 44100, hog 88356
+10:16:49.132 NEXT
+10:16:50.384 S paused|2010-09-04|0.0|32000 | dac 48000, hog 88356
+10:16:52.122 S paused|2010-09-04|1.0|32000 | dac 44100, hog 88356
+10:16:53.483 S playing|2010-09-04|0.6|32000 | dac 44100, hog 88356
+10:16:54.849 S playing|2010-09-04|1.9|32000 | dac 44100, hog 88356
+10:16:56.235 S playing|2010-09-04|3.3|32000 | dac 44100, hog 88356
+10:16:57.609 S playing|2010-09-04|4.7|32000 | dac 44100, hog 88356
+10:16:58.991 S playing|2010-09-04|6.1|32000 | dac 44100, hog 88356
+10:17:00.351 S playing|2010-09-04|7.4|32000 | dac 44100, hog 88356
+10:17:01.716 S playing|2010-09-04|8.8|32000 | dac 44100, hog 88356
+10:17:03.081 S playing|2010-09-04|10.2|32000 | dac 44100, hog 88356
+10:17:04.449 S playing|2010-09-04|11.5|32000 | dac 44100, hog 88356
+10:17:05.203 RESULT round 8 playing|2010-09-04|12.3|32000 | dac 44100, hog 88356
+10:17:05.359 === END burst_local
+10:17:05.758 S paused|2010-09-04|12.5|32000 | dac 44100, hog 88356
+10:17:07.153 S paused|2010-09-04|12.5|32000 | dac 44100, hog 88356
+10:17:08.369 === PHASE burst_streams
+10:17:08.517 S paused|2010-09-04|12.5|32000 | dac 44100, hog 88356
+10:17:09.840 S paused|2010-09-04|12.5|32000 | dac 44100, hog 88356
+10:17:11.160 S paused|2010-09-04|12.5|32000 | dac 44100, hog 88356
+10:17:11.805 playlist zz-nativerate-bench-streams has 15 of 15
+10:17:11.805 ROUND 1 zz-nativerate-bench-streams
+10:17:12.528 S playing|Trade Winds|0.0|44100 | dac 44100, hog 88356
+10:17:13.880 S playing|Trade Winds|0.6|44100 | dac 44100, hog 88356
+10:17:15.254 S playing|Trade Winds|2.0|44100 | dac 44100, hog 88356
+10:17:16.612 S playing|Trade Winds|3.4|44100 | dac 44100, hog 88356
+10:17:17.963 S playing|Trade Winds|4.7|44100 | dac 44100, hog 88356
+10:17:19.342 S playing|Trade Winds|6.1|44100 | dac 44100, hog 88356
+10:17:19.975 NEXT
+10:17:20.244 NEXT
+10:17:20.478 NEXT
+10:17:20.646 S playing|Sweetwater Stride|0.2|44100 | dac 44100, hog 88356
+10:17:21.161 NEXT
+10:17:21.530 NEXT
+10:17:21.764 NEXT
+10:17:22.178 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.0|44100 | dac 44100, hog 88356
+10:17:23.891 S paused|Remember, O Thou Man|0.0|44100 | dac 48000, hog 88356
+10:17:23.973 NEXT
+10:17:25.373 S paused|The Revealing Science of God, Pt. 3 (Remix)|0.5|44100 | dac 48000, hog 88356
+10:17:27.155 S playing|The Revealing Science of God, Pt. 3 (Remix)|0.0|44100 | dac 44100, hog 88356
+10:17:28.516 S playing|The Revealing Science of God, Pt. 3 (Remix)|1.4|44100 | dac 44100, hog 88356
+10:17:29.880 S playing|The Revealing Science of God, Pt. 3 (Remix)|2.8|44100 | dac 44100, hog 88356
+10:17:31.253 S playing|The Revealing Science of God, Pt. 3 (Remix)|4.1|44100 | dac 44100, hog 88356
+10:17:32.568 S playing|The Revealing Science of God, Pt. 3 (Remix)|5.5|44100 | dac 44100, hog 88356
+10:17:33.915 S playing|The Revealing Science of God, Pt. 3 (Remix)|6.8|44100 | dac 44100, hog 88356
+10:17:35.283 S playing|The Revealing Science of God, Pt. 3 (Remix)|8.2|44100 | dac 44100, hog 88356
+10:17:36.633 S playing|The Revealing Science of God, Pt. 3 (Remix)|9.5|44100 | dac 44100, hog 88356
+10:17:38.007 S playing|The Revealing Science of God, Pt. 3 (Remix)|10.9|44100 | dac 44100, hog 88356
+10:17:39.368 S playing|The Revealing Science of God, Pt. 3 (Remix)|12.2|44100 | dac 44100, hog 88356
+10:17:40.730 S playing|The Revealing Science of God, Pt. 3 (Remix)|13.6|44100 | dac 44100, hog 88356
+10:17:41.519 RESULT round 1 playing|The Revealing Science of God, Pt. 3 (Remix)|14.4|44100 | dac 44100, hog 88356
+10:17:41.519 ROUND 2 zz-nativerate-bench-streams
+10:17:42.041 S playing|Lady Nina (2017 Remastered Version)|0.0|44100 | dac 44100, hog 88356
+10:17:43.363 S playing|Lady Nina (2017 Remastered Version)|0.9|44100 | dac 44100, hog 88356
+10:17:44.746 S playing|Lady Nina (2017 Remastered Version)|2.3|44100 | dac 44100, hog 88356
+10:17:46.107 S playing|Lady Nina (2017 Remastered Version)|3.6|44100 | dac 44100, hog 88356
+10:17:47.476 S playing|Lady Nina (2017 Remastered Version)|5.0|44100 | dac 44100, hog 88356
+10:17:48.826 S playing|Lady Nina (2017 Remastered Version)|6.3|44100 | dac 44100, hog 88356
+10:17:49.674 NEXT
+10:17:50.119 NEXT
+10:17:50.467 S playing|Lady Nina (2017 Remastered Version)|0.0|44100 | dac 44100, hog 88356
+10:17:51.805 S playing|Trade Winds|0.8|44100 | dac 44100, hog 88356
+10:17:52.305 NEXT
+10:17:52.715 NEXT
+10:17:53.051 NEXT
+10:17:53.226 S paused|Age of Anxiety I|0.0|44100 | dac 44100, hog 88356
+10:17:55.633 S paused|Retrieval|0.0|44100 | dac 96000, hog 88356
+10:17:57.095 S paused|Retrieval|0.8|44100 | dac 44100, hog 88356
+10:17:58.456 S playing|Retrieval|0.4|44100 | dac 44100, hog 88356
+10:17:59.817 S playing|Retrieval|1.8|44100 | dac 44100, hog 88356
+10:18:01.151 S playing|Retrieval|3.1|44100 | dac 44100, hog 88356
+10:18:02.525 S playing|Retrieval|4.5|44100 | dac 44100, hog 88356
+10:18:03.902 S playing|Retrieval|5.8|44100 | dac 44100, hog 88356
+10:18:05.269 S playing|Retrieval|7.2|44100 | dac 44100, hog 88356
+10:18:06.646 S playing|Retrieval|8.6|44100 | dac 44100, hog 88356
+10:18:08.023 S playing|Retrieval|10.0|44100 | dac 44100, hog 88356
+10:18:09.416 S playing|Retrieval|11.4|44100 | dac 44100, hog 88356
+10:18:10.608 RESULT round 2 playing|Retrieval|12.5|44100 | dac 44100, hog 88356
+10:18:10.608 ROUND 3 zz-nativerate-bench-streams
+10:18:10.722 S playing|Retrieval|12.7|44100 | dac 44100, hog 88356
+10:18:12.042 S playing|Down In It|0.4|44100 | dac 44100, hog 88356
+10:18:13.415 S playing|Down In It|1.8|44100 | dac 44100, hog 88356
+10:18:14.761 S playing|Down In It|3.1|44100 | dac 44100, hog 88356
+10:18:16.135 S playing|Down In It|4.5|44100 | dac 44100, hog 88356
+10:18:17.509 S playing|Down In It|5.8|44100 | dac 44100, hog 88356
+10:18:18.789 NEXT
+10:18:18.880 S playing|Down In It|7.2|44100 | dac 44100, hog 88356
+10:18:19.019 NEXT
+10:18:20.188 NEXT
+10:18:20.192 S playing|Cure for Pain|0.2|44100 | dac 44100, hog 88356
+10:18:21.635 S paused|One Slip (Remix 2019)|0.0|48000 | dac 48000, hog 88356
+10:18:22.992 S paused|One Slip (Remix 2019)|0.0|48000 | dac 48000, hog 88356
+10:18:24.611 S playing|One Slip (Remix 2019)|0.9|48000 | dac 48000, hog 88356
+10:18:25.986 S playing|One Slip (Remix 2019)|2.3|48000 | dac 48000, hog 88356
+10:18:27.377 S playing|One Slip (Remix 2019)|3.7|48000 | dac 48000, hog 88356
+10:18:28.754 S playing|One Slip (Remix 2019)|5.1|48000 | dac 48000, hog 88356
+10:18:30.109 S playing|One Slip (Remix 2019)|6.5|48000 | dac 48000, hog 88356
+10:18:31.464 S playing|One Slip (Remix 2019)|7.8|48000 | dac 48000, hog 88356
+10:18:32.790 S playing|One Slip (Remix 2019)|9.1|48000 | dac 48000, hog 88356
+10:18:34.168 S playing|One Slip (Remix 2019)|10.5|48000 | dac 48000, hog 88356
+10:18:35.541 S playing|One Slip (Remix 2019)|11.9|48000 | dac 48000, hog 88356
+10:18:35.673 RESULT round 3 playing|One Slip (Remix 2019)|12.0|48000 | dac 48000, hog 88356
+10:18:35.673 ROUND 4 zz-nativerate-bench-streams
+10:18:37.320 S paused|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:18:38.674 S playing|Cure for Pain|0.2|44100 | dac 44100, hog 88356
+10:18:40.054 S playing|Cure for Pain|1.6|44100 | dac 44100, hog 88356
+10:18:41.422 S playing|Cure for Pain|2.9|44100 | dac 44100, hog 88356
+10:18:42.765 S playing|Cure for Pain|4.3|44100 | dac 44100, hog 88356
+10:18:43.823 NEXT
+10:18:44.562 S playing|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:18:45.970 S paused|Independence Day|0.1|96000 | dac 96000, hog 88356
+10:18:45.998 NEXT
+10:18:47.311 S playing|Remember, O Thou Man|0.4|44100 | dac 96000, hog 88356
+10:18:48.717 S paused|Remember, O Thou Man|0.9|44100 | dac 44100, hog 88356
+10:18:50.068 S playing|Remember, O Thou Man|0.1|44100 | dac 44100, hog 88356
+10:18:51.432 S playing|Remember, O Thou Man|1.4|44100 | dac 44100, hog 88356
+10:18:52.789 S playing|Remember, O Thou Man|2.8|44100 | dac 44100, hog 88356
+10:18:54.157 S playing|Remember, O Thou Man|4.1|44100 | dac 44100, hog 88356
+10:18:55.564 S playing|Remember, O Thou Man|5.6|44100 | dac 44100, hog 88356
+10:18:56.956 S playing|Remember, O Thou Man|6.9|44100 | dac 44100, hog 88356
+10:18:58.349 S playing|Remember, O Thou Man|8.3|44100 | dac 44100, hog 88356
+10:18:59.728 S playing|Remember, O Thou Man|9.7|44100 | dac 44100, hog 88356
+10:19:01.098 S playing|Remember, O Thou Man|11.1|44100 | dac 44100, hog 88356
+10:19:01.960 RESULT round 4 playing|Remember, O Thou Man|12.0|44100 | dac 44100, hog 88356
+10:19:01.960 ROUND 5 zz-nativerate-bench-streams
+10:19:02.434 S playing|Trade Winds|0.0|44100 | dac 44100, hog 88356
+10:19:03.761 S playing|Trade Winds|0.8|44100 | dac 44100, hog 88356
+10:19:05.148 S playing|Trade Winds|2.2|44100 | dac 44100, hog 88356
+10:19:06.494 S playing|Trade Winds|3.5|44100 | dac 44100, hog 88356
+10:19:07.837 S playing|Trade Winds|4.9|44100 | dac 44100, hog 88356
+10:19:09.185 S playing|Trade Winds|6.2|44100 | dac 44100, hog 88356
+10:19:10.120 NEXT
+10:19:10.572 S playing|Trade Winds|7.6|44100 | dac 44100, hog 88356
+10:19:10.912 NEXT
+10:19:11.270 NEXT
+10:19:11.634 NEXT
+10:19:12.030 S paused|One Slip (Remix 2019)|0.0|44100 | dac 48000, hog 88356
+10:19:12.099 NEXT
+10:19:13.400 S playing|A Story Never Told|0.2|48000 | dac 48000, hog 88356
+10:19:13.503 NEXT
+10:19:14.649 NEXT
+10:19:15.054 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:19:16.404 S playing|Down In It|0.2|44100 | dac 44100, hog 88356
+10:19:17.755 S playing|Down In It|1.5|44100 | dac 44100, hog 88356
+10:19:19.128 S playing|Down In It|2.9|44100 | dac 44100, hog 88356
+10:19:20.496 S playing|Down In It|4.3|44100 | dac 44100, hog 88356
+10:19:21.869 S playing|Down In It|5.7|44100 | dac 44100, hog 88356
+10:19:23.234 S playing|Down In It|7.0|44100 | dac 44100, hog 88356
+10:19:24.617 S playing|Down In It|8.4|44100 | dac 44100, hog 88356
+10:19:26.036 S playing|Down In It|9.7|44100 | dac 44100, hog 88356
+10:19:27.403 S playing|Down In It|11.2|44100 | dac 44100, hog 88356
+10:19:28.747 S playing|Down In It|12.5|44100 | dac 44100, hog 88356
+10:19:30.119 S playing|Down In It|13.9|44100 | dac 44100, hog 88356
+10:19:31.495 S playing|Down In It|15.3|44100 | dac 44100, hog 88356
+10:19:32.207 RESULT round 5 playing|Down In It|16.0|44100 | dac 44100, hog 88356
+10:19:32.207 ROUND 6 zz-nativerate-bench-streams
+10:19:32.801 S playing|Sweetwater Stride|0.0|44100 | dac 44100, hog 88356
+10:19:34.168 S playing|Sweetwater Stride|0.9|44100 | dac 44100, hog 88356
+10:19:35.514 S playing|Sweetwater Stride|2.3|44100 | dac 44100, hog 88356
+10:19:36.899 S playing|Sweetwater Stride|3.6|44100 | dac 44100, hog 88356
+10:19:38.279 S playing|Sweetwater Stride|5.0|44100 | dac 44100, hog 88356
+10:19:39.623 S playing|Sweetwater Stride|6.4|44100 | dac 44100, hog 88356
+10:19:40.394 NEXT
+10:19:41.164 S playing|Kid A|0.1|44100 | dac 44100, hog 88356
+10:19:42.503 S playing|Kid A|1.5|44100 | dac 44100, hog 88356
+10:19:42.632 NEXT
+10:19:42.979 NEXT
+10:19:43.357 NEXT
+10:19:44.224 S paused|Trade Winds|0.0|44100 | dac 48000, hog 88356
+10:19:45.547 S playing|Remember, O Thou Man|0.1|44100 | dac 48000, hog 88356
+10:19:46.922 S playing|Remember, O Thou Man|1.4|44100 | dac 48000, hog 88356
+10:19:48.280 S playing|Remember, O Thou Man|2.8|44100 | dac 48000, hog 88356
+10:19:50.068 S paused|Remember, O Thou Man|3.9|44100 | dac 44100, hog 88356
+10:19:51.444 S playing|Remember, O Thou Man|0.6|44100 | dac 44100, hog 88356
+10:19:52.805 S playing|Remember, O Thou Man|1.9|44100 | dac 44100, hog 88356
+10:19:54.155 S playing|Remember, O Thou Man|3.3|44100 | dac 44100, hog 88356
+10:19:55.533 S playing|Remember, O Thou Man|4.7|44100 | dac 44100, hog 88356
+10:19:56.897 S playing|Remember, O Thou Man|6.0|44100 | dac 44100, hog 88356
+10:19:58.301 S playing|Remember, O Thou Man|7.4|44100 | dac 44100, hog 88356
+10:19:58.965 RESULT round 6 playing|Remember, O Thou Man|8.1|44100 | dac 44100, hog 88356
+10:19:58.965 ROUND 7 zz-nativerate-bench-streams
+10:19:59.621 S playing|The Revealing Science of God, Pt. 3 (Remix)|0.0|44100 | dac 44100, hog 88356
+10:20:00.961 S playing|The Revealing Science of God, Pt. 3 (Remix)|1.0|44100 | dac 44100, hog 88356
+10:20:02.309 S playing|The Revealing Science of God, Pt. 3 (Remix)|2.4|44100 | dac 44100, hog 88356
+10:20:03.681 S playing|The Revealing Science of God, Pt. 3 (Remix)|3.7|44100 | dac 44100, hog 88356
+10:20:05.498 S playing|The Revealing Science of God, Pt. 3 (Remix)|5.5|44100 | dac 44100, hog 88356
+10:20:06.926 S playing|The Revealing Science of God, Pt. 3 (Remix)|7.0|44100 | dac 44100, hog 88356
+10:20:07.132 NEXT
+10:20:07.395 NEXT
+10:20:07.615 NEXT
+10:20:07.810 NEXT
+10:20:08.237 S playing|Lady Nina (2017 Remastered Version)|0.6|44100 | dac 44100, hog 88356
+10:20:08.948 NEXT
+10:20:09.526 S playing|Remember, O Thou Man|0.0|44100 | dac 44100, hog 88356
+10:20:10.183 NEXT
+10:20:10.867 S playing|Down In It|0.1|44100 | dac 44100, hog 88356
+10:20:12.207 S playing|Down In It|1.4|44100 | dac 44100, hog 88356
+10:20:13.579 S playing|Down In It|2.8|44100 | dac 44100, hog 88356
+10:20:14.932 S playing|Down In It|4.2|44100 | dac 44100, hog 88356
+10:20:16.303 S playing|Down In It|5.5|44100 | dac 44100, hog 88356
+10:20:17.667 S playing|Down In It|6.9|44100 | dac 44100, hog 88356
+10:20:19.023 S playing|Down In It|8.3|44100 | dac 44100, hog 88356
+10:20:20.385 S playing|Down In It|9.6|44100 | dac 44100, hog 88356
+10:20:21.740 S playing|Down In It|11.0|44100 | dac 44100, hog 88356
+10:20:23.123 S playing|Down In It|12.3|44100 | dac 44100, hog 88356
+10:20:24.481 S playing|Down In It|13.7|44100 | dac 44100, hog 88356
+10:20:25.855 S playing|Down In It|15.1|44100 | dac 44100, hog 88356
+10:20:26.711 RESULT round 7 playing|Down In It|15.9|44100 | dac 44100, hog 88356
+10:20:26.711 ROUND 8 zz-nativerate-bench-streams
+10:20:27.218 S playing|Sweetwater Stride|0.0|44100 | dac 44100, hog 88356
+10:20:28.559 S playing|Sweetwater Stride|0.9|44100 | dac 44100, hog 88356
+10:20:29.903 S playing|Sweetwater Stride|2.2|44100 | dac 44100, hog 88356
+10:20:31.267 S playing|Sweetwater Stride|3.6|44100 | dac 44100, hog 88356
+10:20:32.582 S playing|Sweetwater Stride|4.9|44100 | dac 44100, hog 88356
+10:20:33.946 S playing|Sweetwater Stride|6.2|44100 | dac 44100, hog 88356
+10:20:34.875 NEXT
+10:20:35.653 S playing|Sweetwater Stride|0.0|44100 | dac 44100, hog 88356
+10:20:36.130 NEXT
+10:20:36.993 S playing|Down In It|0.2|44100 | dac 44100, hog 88356
+10:20:38.355 S playing|Down In It|1.6|44100 | dac 44100, hog 88356
+10:20:39.696 S playing|Down In It|2.9|44100 | dac 44100, hog 88356
+10:20:41.074 S playing|Down In It|4.3|44100 | dac 44100, hog 88356
+10:20:42.430 S playing|Down In It|5.7|44100 | dac 44100, hog 88356
+10:20:43.801 S playing|Down In It|7.0|44100 | dac 44100, hog 88356
+10:20:45.152 S playing|Down In It|8.4|44100 | dac 44100, hog 88356
+10:20:46.521 S playing|Down In It|9.8|44100 | dac 44100, hog 88356
+10:20:47.878 S playing|Down In It|11.1|44100 | dac 44100, hog 88356
+10:20:49.264 S playing|Down In It|12.5|44100 | dac 44100, hog 88356
+10:20:50.632 S playing|Down In It|13.9|44100 | dac 44100, hog 88356
+10:20:52.009 S playing|Down In It|15.2|44100 | dac 44100, hog 88356
+10:20:52.167 RESULT round 8 playing|Down In It|15.4|44100 | dac 44100, hog 88356
+10:20:52.315 === END burst_streams
+10:20:53.395 S paused|Down In It|15.6|44100 | dac 44100, hog 88356
+10:20:54.761 S paused|Down In It|15.6|44100 | dac 44100, hog 88356

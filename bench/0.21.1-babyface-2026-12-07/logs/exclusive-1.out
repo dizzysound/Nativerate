@@ -1,0 +1,404 @@
+09:54:55.950 === PHASE streams
+09:54:55.951 PLAY stream 54E956695602B3D2
+09:54:56.231 S stopped||| | dac 44100, hog -1
+09:54:57.637 S paused|Age of Anxiety I|0.0|44100 | dac 44100, hog 88356
+09:54:58.999 S playing|Age of Anxiety I|0.4|96000 | dac 44100, hog 88356
+09:55:00.438 S paused|Age of Anxiety I|0.8|96000 | dac 96000, hog 88356
+09:55:01.813 S playing|Age of Anxiety I|0.6|96000 | dac 96000, hog 88356
+09:55:03.228 S playing|Age of Anxiety I|2.0|96000 | dac 96000, hog 88356
+09:55:04.581 S playing|Age of Anxiety I|3.3|96000 | dac 96000, hog 88356
+09:55:05.940 S playing|Age of Anxiety I|4.7|96000 | dac 96000, hog 88356
+09:55:07.301 S playing|Age of Anxiety I|6.1|96000 | dac 96000, hog 88356
+09:55:08.633 S playing|Age of Anxiety I|7.4|96000 | dac 96000, hog 88356
+09:55:09.954 S playing|Age of Anxiety I|8.7|96000 | dac 96000, hog 88356
+09:55:11.273 S playing|Age of Anxiety I|10.0|96000 | dac 96000, hog 88356
+09:55:12.591 S playing|Age of Anxiety I|11.4|96000 | dac 96000, hog 88356
+09:55:13.920 S playing|Age of Anxiety I|12.7|96000 | dac 96000, hog 88356
+09:55:15.252 S playing|Age of Anxiety I|14.0|96000 | dac 96000, hog 88356
+09:55:16.590 S playing|Age of Anxiety I|15.4|96000 | dac 96000, hog 88356
+09:55:17.922 S playing|Age of Anxiety I|16.7|96000 | dac 96000, hog 88356
+09:55:19.273 S playing|Age of Anxiety I|18.0|96000 | dac 96000, hog 88356
+09:55:20.613 S playing|Age of Anxiety I|19.4|96000 | dac 96000, hog 88356
+09:55:21.181 PLAY stream 710ED1BDED8D2F2D
+09:55:21.980 S playing|Trade Winds|0.0|44100 | dac 96000, hog 88356
+09:55:23.385 S paused|Trade Winds|0.0|44100 | dac 44100, hog 88356
+09:55:24.741 S playing|Trade Winds|0.8|44100 | dac 44100, hog 88356
+09:55:26.061 S playing|Trade Winds|2.1|44100 | dac 44100, hog 88356
+09:55:27.415 S playing|Trade Winds|3.5|44100 | dac 44100, hog 88356
+09:55:28.748 S playing|Trade Winds|4.8|44100 | dac 44100, hog 88356
+09:55:30.070 S playing|Trade Winds|6.1|44100 | dac 44100, hog 88356
+09:55:31.434 S playing|Trade Winds|7.5|44100 | dac 44100, hog 88356
+09:55:32.762 S playing|Trade Winds|8.8|44100 | dac 44100, hog 88356
+09:55:34.124 S playing|Trade Winds|10.2|44100 | dac 44100, hog 88356
+09:55:35.480 S playing|Trade Winds|11.5|44100 | dac 44100, hog 88356
+09:55:36.860 S playing|Trade Winds|12.9|44100 | dac 44100, hog 88356
+09:55:38.180 S playing|Trade Winds|14.2|44100 | dac 44100, hog 88356
+09:55:39.552 S playing|Trade Winds|15.6|44100 | dac 44100, hog 88356
+09:55:40.878 S playing|Trade Winds|16.9|44100 | dac 44100, hog 88356
+09:55:42.199 S playing|Trade Winds|18.3|44100 | dac 44100, hog 88356
+09:55:43.528 S playing|Trade Winds|19.6|44100 | dac 44100, hog 88356
+09:55:44.872 S playing|Trade Winds|20.9|44100 | dac 44100, hog 88356
+09:55:46.223 S playing|Trade Winds|22.3|44100 | dac 44100, hog 88356
+09:55:46.445 PLAY stream 056434419D8F744E
+09:55:48.116 S paused|Independence Day|0.1|96000 | dac 96000, hog 88356
+09:55:49.482 S playing|Independence Day|0.5|96000 | dac 96000, hog 88356
+09:55:50.845 S playing|Independence Day|1.9|96000 | dac 96000, hog 88356
+09:55:52.216 S playing|Independence Day|3.2|96000 | dac 96000, hog 88356
+09:55:53.735 S playing|Independence Day|4.7|96000 | dac 96000, hog 88356
+09:55:55.099 S playing|Independence Day|6.1|96000 | dac 96000, hog 88356
+09:55:56.460 S playing|Independence Day|7.5|96000 | dac 96000, hog 88356
+09:55:57.821 S playing|Independence Day|8.8|96000 | dac 96000, hog 88356
+09:55:59.192 S playing|Independence Day|10.2|96000 | dac 96000, hog 88356
+09:56:00.561 S playing|Independence Day|11.6|96000 | dac 96000, hog 88356
+09:56:01.924 S playing|Independence Day|12.9|96000 | dac 96000, hog 88356
+09:56:03.303 S playing|Independence Day|14.3|96000 | dac 96000, hog 88356
+09:56:04.648 S playing|Independence Day|15.7|96000 | dac 96000, hog 88356
+09:56:06.016 S playing|Independence Day|17.0|96000 | dac 96000, hog 88356
+09:56:07.397 S playing|Independence Day|18.4|96000 | dac 96000, hog 88356
+09:56:08.754 S playing|Independence Day|19.8|96000 | dac 96000, hog 88356
+09:56:10.123 S playing|Independence Day|21.1|96000 | dac 96000, hog 88356
+09:56:11.495 S playing|Independence Day|22.5|96000 | dac 96000, hog 88356
+09:56:11.631 PLAY stream 406C2182D41D8D72
+09:56:12.968 S playing|Independence Day|24.0|96000 | dac 96000, hog 88356
+09:56:14.317 S playing|Independence Day|25.3|96000 | dac 96000, hog 88356
+09:56:15.688 S playing|Independence Day|26.7|96000 | dac 96000, hog 88356
+09:56:17.066 S playing|Independence Day|28.1|96000 | dac 96000, hog 88356
+09:56:18.441 S playing|Independence Day|29.5|96000 | dac 96000, hog 88356
+09:56:19.797 S playing|Independence Day|30.8|96000 | dac 96000, hog 88356
+09:56:21.146 S playing|Independence Day|32.2|96000 | dac 96000, hog 88356
+09:56:22.530 S playing|Independence Day|33.5|96000 | dac 96000, hog 88356
+09:56:23.891 S playing|Independence Day|34.9|96000 | dac 96000, hog 88356
+09:56:25.248 S playing|Independence Day|36.3|96000 | dac 96000, hog 88356
+09:56:26.617 S playing|Independence Day|37.6|96000 | dac 96000, hog 88356
+09:56:27.963 S playing|Independence Day|39.0|96000 | dac 96000, hog 88356
+09:56:29.307 S playing|Independence Day|40.3|96000 | dac 96000, hog 88356
+09:56:30.682 S playing|Independence Day|41.7|96000 | dac 96000, hog 88356
+09:56:32.009 S playing|Independence Day|43.0|96000 | dac 96000, hog 88356
+09:56:33.366 S playing|Independence Day|44.4|96000 | dac 96000, hog 88356
+09:56:34.714 S playing|Independence Day|45.7|96000 | dac 96000, hog 88356
+09:56:36.069 S playing|Independence Day|47.1|96000 | dac 96000, hog 88356
+09:56:37.453 S playing|Independence Day|48.5|96000 | dac 96000, hog 88356
+09:56:38.810 S playing|Independence Day|49.8|96000 | dac 96000, hog 88356
+09:56:40.227 S playing|Independence Day|51.2|96000 | dac 96000, hog 88356
+09:56:41.581 S playing|Independence Day|52.6|96000 | dac 96000, hog 88356
+09:56:42.948 S playing|Independence Day|54.0|96000 | dac 96000, hog 88356
+09:56:44.641 S playing|Independence Day|55.6|96000 | dac 96000, hog 88356
+09:56:45.993 S playing|Independence Day|57.0|96000 | dac 96000, hog 88356
+09:56:47.323 S playing|Independence Day|58.3|96000 | dac 96000, hog 88356
+09:56:48.656 S playing|Independence Day|59.7|96000 | dac 96000, hog 88356
+09:56:49.990 S playing|Independence Day|61.0|96000 | dac 96000, hog 88356
+09:56:51.339 S playing|Independence Day|62.4|96000 | dac 96000, hog 88356
+09:56:52.682 S playing|Independence Day|63.7|96000 | dac 96000, hog 88356
+09:56:54.006 S playing|Independence Day|65.0|96000 | dac 96000, hog 88356
+09:56:55.510 S playing|Independence Day|66.4|96000 | dac 96000, hog 88356
+09:56:56.888 S playing|Independence Day|67.9|96000 | dac 96000, hog 88356
+09:56:58.250 S playing|Independence Day|69.3|96000 | dac 96000, hog 88356
+09:56:59.605 S playing|Independence Day|70.6|96000 | dac 96000, hog 88356
+09:57:01.080 S playing|Independence Day|72.1|96000 | dac 96000, hog 88356
+09:57:02.487 S playing|Independence Day|73.5|96000 | dac 96000, hog 88356
+09:57:03.871 S playing|Independence Day|74.9|96000 | dac 96000, hog 88356
+09:57:05.249 S playing|Independence Day|76.2|96000 | dac 96000, hog 88356
+09:57:06.623 S playing|Independence Day|77.6|96000 | dac 96000, hog 88356
+09:57:07.984 S playing|Independence Day|79.0|96000 | dac 96000, hog 88356
+09:57:09.335 PLAY stream A89FEDBA400A59C7
+09:57:09.348 S playing|Independence Day|80.4|96000 | dac 96000, hog 88356
+09:57:10.705 S playing|Retrieval|0.0|44100 | dac 96000, hog 88356
+09:57:12.473 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+09:57:13.805 S playing|Retrieval|0.6|44100 | dac 44100, hog 88356
+09:57:15.185 S playing|Retrieval|2.0|44100 | dac 44100, hog 88356
+09:57:16.576 S playing|Retrieval|3.4|44100 | dac 44100, hog 88356
+09:57:18.116 S playing|Retrieval|4.9|44100 | dac 44100, hog 88356
+09:57:19.522 S playing|Retrieval|6.3|44100 | dac 44100, hog 88356
+09:57:20.889 S playing|Retrieval|7.7|44100 | dac 44100, hog 88356
+09:57:22.239 S playing|Retrieval|9.0|44100 | dac 44100, hog 88356
+09:57:23.606 S playing|Retrieval|10.4|44100 | dac 44100, hog 88356
+09:57:24.974 S playing|Retrieval|11.8|44100 | dac 44100, hog 88356
+09:57:26.350 S playing|Retrieval|13.2|44100 | dac 44100, hog 88356
+09:57:27.725 S playing|Retrieval|14.5|44100 | dac 44100, hog 88356
+09:57:29.095 S playing|Retrieval|15.9|44100 | dac 44100, hog 88356
+09:57:30.475 S playing|Retrieval|17.3|44100 | dac 44100, hog 88356
+09:57:31.856 S playing|Retrieval|18.7|44100 | dac 44100, hog 88356
+09:57:33.243 S playing|Retrieval|20.0|44100 | dac 44100, hog 88356
+09:57:34.515 PLAY stream 937722EC126BB97E
+09:57:34.617 S playing|Retrieval|21.4|44100 | dac 44100, hog 88356
+09:57:36.168 S playing|Lady Nina (2017 Remastered Version)|0.4|44100 | dac 44100, hog 88356
+09:57:37.568 S playing|Lady Nina (2017 Remastered Version)|2.0|44100 | dac 44100, hog 88356
+09:57:38.905 S playing|Lady Nina (2017 Remastered Version)|3.4|44100 | dac 44100, hog 88356
+09:57:40.274 S playing|Lady Nina (2017 Remastered Version)|4.7|44100 | dac 44100, hog 88356
+09:57:41.650 S playing|Lady Nina (2017 Remastered Version)|6.1|44100 | dac 44100, hog 88356
+09:57:42.985 S playing|Lady Nina (2017 Remastered Version)|7.5|44100 | dac 44100, hog 88356
+09:57:44.352 S playing|Lady Nina (2017 Remastered Version)|8.8|44100 | dac 44100, hog 88356
+09:57:45.700 S playing|Lady Nina (2017 Remastered Version)|10.2|44100 | dac 44100, hog 88356
+09:57:47.068 S playing|Lady Nina (2017 Remastered Version)|11.5|44100 | dac 44100, hog 88356
+09:57:48.403 S playing|Lady Nina (2017 Remastered Version)|12.9|44100 | dac 44100, hog 88356
+09:57:49.788 S playing|Lady Nina (2017 Remastered Version)|14.3|44100 | dac 44100, hog 88356
+09:57:51.138 S playing|Lady Nina (2017 Remastered Version)|15.6|44100 | dac 44100, hog 88356
+09:57:52.497 S playing|Lady Nina (2017 Remastered Version)|17.0|44100 | dac 44100, hog 88356
+09:57:53.852 S playing|Lady Nina (2017 Remastered Version)|18.3|44100 | dac 44100, hog 88356
+09:57:55.203 S playing|Lady Nina (2017 Remastered Version)|19.7|44100 | dac 44100, hog 88356
+09:57:56.559 S playing|Lady Nina (2017 Remastered Version)|21.0|44100 | dac 44100, hog 88356
+09:57:57.949 S playing|Lady Nina (2017 Remastered Version)|22.4|44100 | dac 44100, hog 88356
+09:57:59.318 S playing|Lady Nina (2017 Remastered Version)|23.8|44100 | dac 44100, hog 88356
+09:57:59.706 PLAY stream 3BAD9B7CB24C1537
+09:58:00.661 S playing|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+09:58:02.033 S playing|Cure for Pain|1.2|44100 | dac 44100, hog 88356
+09:58:03.383 S playing|Cure for Pain|2.6|44100 | dac 44100, hog 88356
+09:58:04.760 S playing|Cure for Pain|4.0|44100 | dac 44100, hog 88356
+09:58:06.514 S playing|Cure for Pain|5.7|44100 | dac 44100, hog 88356
+09:58:07.880 S playing|Cure for Pain|7.1|44100 | dac 44100, hog 88356
+09:58:09.225 S playing|Cure for Pain|8.4|44100 | dac 44100, hog 88356
+09:58:10.563 S playing|Cure for Pain|9.8|44100 | dac 44100, hog 88356
+09:58:11.908 S playing|Cure for Pain|11.1|44100 | dac 44100, hog 88356
+09:58:13.268 S playing|Cure for Pain|12.5|44100 | dac 44100, hog 88356
+09:58:14.623 S playing|Cure for Pain|13.8|44100 | dac 44100, hog 88356
+09:58:15.970 S playing|Cure for Pain|15.2|44100 | dac 44100, hog 88356
+09:58:17.318 S playing|Cure for Pain|16.5|44100 | dac 44100, hog 88356
+09:58:18.664 S playing|Cure for Pain|17.9|44100 | dac 44100, hog 88356
+09:58:20.199 S playing|Cure for Pain|19.2|44100 | dac 44100, hog 88356
+09:58:21.552 S playing|Cure for Pain|20.8|44100 | dac 44100, hog 88356
+09:58:22.885 S playing|Cure for Pain|22.1|44100 | dac 44100, hog 88356
+09:58:24.254 S playing|Cure for Pain|23.5|44100 | dac 44100, hog 88356
+09:58:24.944 PLAY stream 735C09728F5445A9
+09:58:25.560 S playing|Down In It|0.0|44100 | dac 44100, hog 88356
+09:58:26.960 S playing|Down In It|0.9|44100 | dac 44100, hog 88356
+09:58:28.315 S playing|Down In It|2.3|44100 | dac 44100, hog 88356
+09:58:29.678 S playing|Down In It|3.7|44100 | dac 44100, hog 88356
+09:58:31.727 S playing|Down In It|5.7|44100 | dac 44100, hog 88356
+09:58:33.056 S playing|Down In It|7.0|44100 | dac 44100, hog 88356
+09:58:34.416 S playing|Down In It|8.4|44100 | dac 44100, hog 88356
+09:58:35.777 S playing|Down In It|9.8|44100 | dac 44100, hog 88356
+09:58:37.125 S playing|Down In It|11.1|44100 | dac 44100, hog 88356
+09:58:38.463 S playing|Down In It|12.5|44100 | dac 44100, hog 88356
+09:58:39.824 S playing|Down In It|13.8|44100 | dac 44100, hog 88356
+09:58:41.207 S playing|Down In It|15.2|44100 | dac 44100, hog 88356
+09:58:42.564 S playing|Down In It|16.6|44100 | dac 44100, hog 88356
+09:58:44.055 S playing|Down In It|18.0|44100 | dac 44100, hog 88356
+09:58:45.438 S playing|Down In It|19.4|44100 | dac 44100, hog 88356
+09:58:46.784 S playing|Down In It|20.8|44100 | dac 44100, hog 88356
+09:58:48.150 S playing|Down In It|22.1|44100 | dac 44100, hog 88356
+09:58:49.499 S playing|Down In It|23.5|44100 | dac 44100, hog 88356
+09:58:50.170 PLAY stream 5EBA6AEE69FF88C6
+09:58:50.791 S playing|A Story Never Told|0.0|44100 | dac 44100, hog 88356
+09:58:52.171 S paused|A Story Never Told|0.0|48000 | dac 48000, hog 88356
+09:58:53.530 S playing|A Story Never Told|0.6|48000 | dac 48000, hog 88356
+09:58:54.910 S playing|A Story Never Told|1.9|48000 | dac 48000, hog 88356
+09:58:56.242 S playing|A Story Never Told|3.3|48000 | dac 48000, hog 88356
+09:58:57.558 S playing|A Story Never Told|4.6|48000 | dac 48000, hog 88356
+09:58:58.919 S playing|A Story Never Told|5.9|48000 | dac 48000, hog 88356
+09:59:00.277 S playing|A Story Never Told|7.3|48000 | dac 48000, hog 88356
+09:59:01.638 S playing|A Story Never Told|8.7|48000 | dac 48000, hog 88356
+09:59:02.992 S playing|A Story Never Told|10.0|48000 | dac 48000, hog 88356
+09:59:04.351 S playing|A Story Never Told|11.4|48000 | dac 48000, hog 88356
+09:59:05.700 S playing|A Story Never Told|12.7|48000 | dac 48000, hog 88356
+09:59:07.072 S playing|A Story Never Told|14.1|48000 | dac 48000, hog 88356
+09:59:08.428 S playing|A Story Never Told|15.5|48000 | dac 48000, hog 88356
+09:59:09.808 S playing|A Story Never Told|16.8|48000 | dac 48000, hog 88356
+09:59:11.168 S playing|A Story Never Told|18.2|48000 | dac 48000, hog 88356
+09:59:12.534 S playing|A Story Never Told|19.6|48000 | dac 48000, hog 88356
+09:59:13.901 S playing|A Story Never Told|20.9|48000 | dac 48000, hog 88356
+09:59:15.291 S playing|A Story Never Told|22.3|48000 | dac 48000, hog 88356
+09:59:15.397 PLAY stream 7129CA1961CF4CE9
+09:59:16.691 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.2|48000 | dac 48000, hog 88356
+09:59:18.051 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|1.6|48000 | dac 48000, hog 88356
+09:59:19.400 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|2.9|48000 | dac 48000, hog 88356
+09:59:20.760 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|4.3|48000 | dac 48000, hog 88356
+09:59:22.126 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|5.6|48000 | dac 48000, hog 88356
+09:59:23.472 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|7.0|48000 | dac 48000, hog 88356
+09:59:24.838 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|8.4|48000 | dac 48000, hog 88356
+09:59:26.186 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|9.7|48000 | dac 48000, hog 88356
+09:59:27.565 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|11.1|48000 | dac 48000, hog 88356
+09:59:28.955 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|12.5|48000 | dac 48000, hog 88356
+09:59:30.301 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|13.8|48000 | dac 48000, hog 88356
+09:59:31.651 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|15.2|48000 | dac 48000, hog 88356
+09:59:32.997 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|16.5|48000 | dac 48000, hog 88356
+09:59:34.345 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|17.9|48000 | dac 48000, hog 88356
+09:59:35.699 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|19.2|48000 | dac 48000, hog 88356
+09:59:37.064 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|20.6|48000 | dac 48000, hog 88356
+09:59:38.410 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|21.9|48000 | dac 48000, hog 88356
+09:59:39.759 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|23.3|48000 | dac 48000, hog 88356
+09:59:40.556 PLAY stream 1B52884E08B543D9
+09:59:41.101 S playing|One Slip (Remix 2019)|0.0|44100 | dac 48000, hog 88356
+09:59:42.445 S playing|One Slip (Remix 2019)|0.8|48000 | dac 48000, hog 88356
+09:59:43.790 S playing|One Slip (Remix 2019)|2.1|48000 | dac 48000, hog 88356
+09:59:45.111 S playing|One Slip (Remix 2019)|3.4|48000 | dac 48000, hog 88356
+09:59:46.500 S playing|One Slip (Remix 2019)|4.8|48000 | dac 48000, hog 88356
+09:59:47.879 S playing|One Slip (Remix 2019)|6.2|48000 | dac 48000, hog 88356
+09:59:49.229 S playing|One Slip (Remix 2019)|7.6|48000 | dac 48000, hog 88356
+09:59:50.601 S playing|One Slip (Remix 2019)|8.9|48000 | dac 48000, hog 88356
+09:59:52.006 S playing|One Slip (Remix 2019)|10.3|48000 | dac 48000, hog 88356
+09:59:53.405 S playing|One Slip (Remix 2019)|11.7|48000 | dac 48000, hog 88356
+09:59:55.215 S playing|One Slip (Remix 2019)|13.3|48000 | dac 48000, hog 88356
+09:59:56.655 S playing|One Slip (Remix 2019)|15.0|48000 | dac 48000, hog 88356
+09:59:58.112 S playing|One Slip (Remix 2019)|16.4|48000 | dac 48000, hog 88356
+09:59:59.564 S playing|One Slip (Remix 2019)|17.9|48000 | dac 48000, hog 88356
+10:00:01.003 S playing|One Slip (Remix 2019)|19.3|48000 | dac 48000, hog 88356
+10:00:02.477 S playing|One Slip (Remix 2019)|20.8|48000 | dac 48000, hog 88356
+10:00:03.900 S playing|One Slip (Remix 2019)|22.2|48000 | dac 48000, hog 88356
+10:00:05.312 S playing|One Slip (Remix 2019)|23.6|48000 | dac 48000, hog 88356
+10:00:05.811 PLAY stream 444D49D6678EB566
+10:00:07.037 S playing|Kid A|0.0|44100 | dac 48000, hog 88356
+10:00:08.791 S playing|Kid A|0.0|44100 | dac 44100, hog 88356
+10:00:10.198 S playing|Kid A|1.4|44100 | dac 44100, hog 88356
+10:00:11.622 S playing|Kid A|2.9|44100 | dac 44100, hog 88356
+10:00:12.994 S playing|Kid A|4.2|44100 | dac 44100, hog 88356
+10:00:14.531 S playing|Kid A|5.7|44100 | dac 44100, hog 88356
+10:00:15.964 S playing|Kid A|7.2|44100 | dac 44100, hog 88356
+10:00:17.406 S playing|Kid A|8.7|44100 | dac 44100, hog 88356
+10:00:18.848 S playing|Kid A|10.1|44100 | dac 44100, hog 88356
+10:00:20.264 S playing|Kid A|11.5|44100 | dac 44100, hog 88356
+10:00:21.708 S playing|Kid A|12.9|44100 | dac 44100, hog 88356
+10:00:23.066 S playing|Kid A|14.3|44100 | dac 44100, hog 88356
+10:00:24.475 S playing|Kid A|15.7|44100 | dac 44100, hog 88356
+10:00:25.889 S playing|Kid A|17.1|44100 | dac 44100, hog 88356
+10:00:27.308 S playing|Kid A|18.5|44100 | dac 44100, hog 88356
+10:00:28.658 S playing|Kid A|19.9|44100 | dac 44100, hog 88356
+10:00:30.013 S playing|Kid A|21.3|44100 | dac 44100, hog 88356
+10:00:31.092 PLAY stream DD16BFF101459C44
+10:00:31.475 S playing|Kid A|22.6|44100 | dac 44100, hog 88356
+10:00:32.843 S playing|Sweetwater Stride|0.7|44100 | dac 44100, hog 88356
+10:00:34.176 S playing|Sweetwater Stride|2.0|44100 | dac 44100, hog 88356
+10:00:35.562 S playing|Sweetwater Stride|3.4|44100 | dac 44100, hog 88356
+10:00:36.980 S playing|Sweetwater Stride|4.8|44100 | dac 44100, hog 88356
+10:00:38.310 S playing|Sweetwater Stride|6.2|44100 | dac 44100, hog 88356
+10:00:39.662 S playing|Sweetwater Stride|7.5|44100 | dac 44100, hog 88356
+10:00:41.054 S playing|Sweetwater Stride|8.9|44100 | dac 44100, hog 88356
+10:00:42.422 S playing|Sweetwater Stride|10.3|44100 | dac 44100, hog 88356
+10:00:43.870 S playing|Sweetwater Stride|11.6|44100 | dac 44100, hog 88356
+10:00:45.261 S playing|Sweetwater Stride|13.1|44100 | dac 44100, hog 88356
+10:00:46.618 S playing|Sweetwater Stride|14.5|44100 | dac 44100, hog 88356
+10:00:47.967 S playing|Sweetwater Stride|15.8|44100 | dac 44100, hog 88356
+10:00:49.350 S playing|Sweetwater Stride|17.2|44100 | dac 44100, hog 88356
+10:00:50.723 S playing|Sweetwater Stride|18.6|44100 | dac 44100, hog 88356
+10:00:52.092 S playing|Sweetwater Stride|19.9|44100 | dac 44100, hog 88356
+10:00:53.469 S playing|Sweetwater Stride|21.3|44100 | dac 44100, hog 88356
+10:00:54.828 S playing|Sweetwater Stride|22.7|44100 | dac 44100, hog 88356
+10:00:56.214 S playing|Sweetwater Stride|24.1|44100 | dac 44100, hog 88356
+10:00:56.269 PLAY stream 9EAF57490CD25ACB
+10:00:57.570 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|0.3|44100 | dac 44100, hog 88356
+10:00:58.942 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|1.6|44100 | dac 44100, hog 88356
+10:01:00.290 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|3.0|44100 | dac 44100, hog 88356
+10:01:01.656 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|4.3|44100 | dac 44100, hog 88356
+10:01:02.982 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|5.7|44100 | dac 44100, hog 88356
+10:01:04.340 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|7.0|44100 | dac 44100, hog 88356
+10:01:05.683 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|8.4|44100 | dac 44100, hog 88356
+10:01:07.066 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|9.8|44100 | dac 44100, hog 88356
+10:01:08.408 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|11.1|44100 | dac 44100, hog 88356
+10:01:09.749 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|12.4|44100 | dac 44100, hog 88356
+10:01:11.122 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|13.8|44100 | dac 44100, hog 88356
+10:01:12.477 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|15.2|44100 | dac 44100, hog 88356
+10:01:13.839 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|16.5|44100 | dac 44100, hog 88356
+10:01:15.220 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|17.9|44100 | dac 44100, hog 88356
+10:01:16.565 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|19.3|44100 | dac 44100, hog 88356
+10:01:17.930 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|20.6|44100 | dac 44100, hog 88356
+10:01:19.311 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|22.0|44100 | dac 44100, hog 88356
+10:01:20.657 S playing|PERSONAL SHOPPER (Nile Rodgers Remix)|23.4|44100 | dac 44100, hog 88356
+10:01:21.441 PLAY stream 5200783CC7E34CE4
+10:01:21.950 S playing|The Revealing Science of God, Pt. 3 (Remix)|0.0|44100 | dac 44100, hog 88356
+10:01:23.261 S playing|The Revealing Science of God, Pt. 3 (Remix)|0.8|44100 | dac 44100, hog 88356
+10:01:24.620 S playing|The Revealing Science of God, Pt. 3 (Remix)|2.1|44100 | dac 44100, hog 88356
+10:01:25.970 S playing|The Revealing Science of God, Pt. 3 (Remix)|3.5|44100 | dac 44100, hog 88356
+10:01:27.340 S playing|The Revealing Science of God, Pt. 3 (Remix)|4.8|44100 | dac 44100, hog 88356
+10:01:28.693 S playing|The Revealing Science of God, Pt. 3 (Remix)|6.2|44100 | dac 44100, hog 88356
+10:01:30.043 S playing|The Revealing Science of God, Pt. 3 (Remix)|7.5|44100 | dac 44100, hog 88356
+10:01:31.409 S playing|The Revealing Science of God, Pt. 3 (Remix)|8.9|44100 | dac 44100, hog 88356
+10:01:32.730 S playing|The Revealing Science of God, Pt. 3 (Remix)|10.2|44100 | dac 44100, hog 88356
+10:01:34.079 S playing|The Revealing Science of God, Pt. 3 (Remix)|11.6|44100 | dac 44100, hog 88356
+10:01:35.467 S playing|The Revealing Science of God, Pt. 3 (Remix)|13.0|44100 | dac 44100, hog 88356
+10:01:36.818 S playing|The Revealing Science of God, Pt. 3 (Remix)|14.3|44100 | dac 44100, hog 88356
+10:01:38.193 S playing|The Revealing Science of God, Pt. 3 (Remix)|15.7|44100 | dac 44100, hog 88356
+10:01:39.565 S playing|The Revealing Science of God, Pt. 3 (Remix)|17.1|44100 | dac 44100, hog 88356
+10:01:40.932 S playing|The Revealing Science of God, Pt. 3 (Remix)|18.4|44100 | dac 44100, hog 88356
+10:01:42.290 S playing|The Revealing Science of God, Pt. 3 (Remix)|19.8|44100 | dac 44100, hog 88356
+10:01:43.651 S playing|The Revealing Science of God, Pt. 3 (Remix)|21.1|44100 | dac 44100, hog 88356
+10:01:45.024 S playing|The Revealing Science of God, Pt. 3 (Remix)|22.5|44100 | dac 44100, hog 88356
+10:01:46.371 S playing|The Revealing Science of God, Pt. 3 (Remix)|23.9|44100 | dac 44100, hog 88356
+10:01:46.654 PLAY stream CB15A92B2165445B
+10:01:47.743 S playing|Remember, O Thou Man|0.0|44100 | dac 44100, hog 88356
+10:01:49.079 S playing|Remember, O Thou Man|1.4|44100 | dac 44100, hog 88356
+10:01:50.418 S playing|Remember, O Thou Man|2.7|44100 | dac 44100, hog 88356
+10:01:51.788 S playing|Remember, O Thou Man|4.1|44100 | dac 44100, hog 88356
+10:01:53.374 S playing|Remember, O Thou Man|5.6|44100 | dac 44100, hog 88356
+10:01:54.723 S playing|Remember, O Thou Man|7.0|44100 | dac 44100, hog 88356
+10:01:56.092 S playing|Remember, O Thou Man|8.4|44100 | dac 44100, hog 88356
+10:01:57.449 S playing|Remember, O Thou Man|9.7|44100 | dac 44100, hog 88356
+10:01:58.815 S playing|Remember, O Thou Man|11.1|44100 | dac 44100, hog 88356
+10:02:00.193 S playing|Remember, O Thou Man|12.5|44100 | dac 44100, hog 88356
+10:02:01.574 S playing|Remember, O Thou Man|13.9|44100 | dac 44100, hog 88356
+10:02:02.960 S playing|Remember, O Thou Man|15.2|44100 | dac 44100, hog 88356
+10:02:04.314 S playing|Remember, O Thou Man|16.6|44100 | dac 44100, hog 88356
+10:02:05.683 S playing|Remember, O Thou Man|18.0|44100 | dac 44100, hog 88356
+10:02:07.068 S playing|Remember, O Thou Man|19.4|44100 | dac 44100, hog 88356
+10:02:08.423 S playing|Remember, O Thou Man|20.7|44100 | dac 44100, hog 88356
+10:02:09.802 S playing|Remember, O Thou Man|22.1|44100 | dac 44100, hog 88356
+10:02:11.180 S playing|Remember, O Thou Man|23.5|44100 | dac 44100, hog 88356
+10:02:12.117 === END streams
+10:02:12.530 S paused|Remember, O Thou Man|24.4|44100 | dac 44100, hog 88356
+10:02:13.901 S paused|Remember, O Thou Man|24.4|44100 | dac 44100, hog 88356
+10:02:15.127 === PHASE seek
+10:02:15.127 PLAY seek-test 735C09728F5445A9
+10:02:15.275 S paused|Remember, O Thou Man|24.4|44100 | dac 44100, hog 88356
+10:02:16.609 S playing|Down In It|0.5|44100 | dac 44100, hog 88356
+10:02:17.995 S playing|Down In It|1.9|44100 | dac 44100, hog 88356
+10:02:19.360 S playing|Down In It|3.3|44100 | dac 44100, hog 88356
+10:02:20.713 S playing|Down In It|4.6|44100 | dac 44100, hog 88356
+10:02:22.085 S playing|Down In It|6.0|44100 | dac 44100, hog 88356
+10:02:23.477 S playing|Down In It|7.4|44100 | dac 44100, hog 88356
+10:02:24.838 S playing|Down In It|8.8|44100 | dac 44100, hog 88356
+10:02:26.225 S playing|Down In It|10.2|44100 | dac 44100, hog 88356
+10:02:27.589 S playing|Down In It|11.5|44100 | dac 44100, hog 88356
+10:02:28.956 S playing|Down In It|12.9|44100 | dac 44100, hog 88356
+10:02:30.303 SEEK 60
+10:02:30.336 S playing|Down In It|14.3|44100 | dac 44100, hog 88356
+10:02:31.696 S playing|Down In It|60.8|44100 | dac 44100, hog 88356
+10:02:33.035 S playing|Down In It|62.1|44100 | dac 44100, hog 88356
+10:02:34.397 S playing|Down In It|63.5|44100 | dac 44100, hog 88356
+10:02:35.758 S playing|Down In It|64.8|44100 | dac 44100, hog 88356
+10:02:37.144 S playing|Down In It|66.2|44100 | dac 44100, hog 88356
+10:02:38.495 S playing|Down In It|67.6|44100 | dac 44100, hog 88356
+10:02:39.841 S playing|Down In It|68.9|44100 | dac 44100, hog 88356
+10:02:41.218 S playing|Down In It|70.3|44100 | dac 44100, hog 88356
+10:02:42.475 SEEK 120
+10:02:42.598 S playing|Down In It|71.7|44100 | dac 44100, hog 88356
+10:02:43.979 S playing|Down In It|120.9|44100 | dac 44100, hog 88356
+10:02:45.367 S playing|Down In It|122.3|44100 | dac 44100, hog 88356
+10:02:46.738 S playing|Down In It|123.6|44100 | dac 44100, hog 88356
+10:02:48.114 S playing|Down In It|125.0|44100 | dac 44100, hog 88356
+10:02:49.491 S playing|Down In It|126.4|44100 | dac 44100, hog 88356
+10:02:50.846 S playing|Down In It|127.8|44100 | dac 44100, hog 88356
+10:02:52.193 S playing|Down In It|129.1|44100 | dac 44100, hog 88356
+10:02:53.549 S playing|Down In It|130.4|44100 | dac 44100, hog 88356
+10:02:54.652 PLAY seek-test 54E956695602B3D2
+10:02:55.068 S playing|Down In It|131.9|44100 | dac 44100, hog 88356
+10:02:56.474 S paused|Age of Anxiety I|0.0|96000 | dac 96000, hog 88356
+10:02:57.933 S playing|Age of Anxiety I|0.7|96000 | dac 96000, hog 88356
+10:02:59.385 S playing|Age of Anxiety I|2.1|96000 | dac 96000, hog 88356
+10:03:00.744 S playing|Age of Anxiety I|3.5|96000 | dac 96000, hog 88356
+10:03:02.096 S playing|Age of Anxiety I|4.8|96000 | dac 96000, hog 88356
+10:03:03.461 S playing|Age of Anxiety I|6.2|96000 | dac 96000, hog 88356
+10:03:04.823 S playing|Age of Anxiety I|7.6|96000 | dac 96000, hog 88356
+10:03:06.185 S playing|Age of Anxiety I|8.9|96000 | dac 96000, hog 88356
+10:03:07.569 S playing|Age of Anxiety I|10.3|96000 | dac 96000, hog 88356
+10:03:08.933 S playing|Age of Anxiety I|11.7|96000 | dac 96000, hog 88356
+10:03:09.822 SEEK 60
+10:03:10.564 S playing|Age of Anxiety I|60.4|96000 | dac 96000, hog 88356
+10:03:11.939 S playing|Age of Anxiety I|61.4|96000 | dac 96000, hog 88356
+10:03:13.291 S playing|Age of Anxiety I|62.8|96000 | dac 96000, hog 88356
+10:03:14.668 S playing|Age of Anxiety I|64.2|96000 | dac 96000, hog 88356
+10:03:16.024 S playing|Age of Anxiety I|65.5|96000 | dac 96000, hog 88356
+10:03:17.558 S playing|Age of Anxiety I|67.0|96000 | dac 96000, hog 88356
+10:03:18.930 S playing|Age of Anxiety I|68.5|96000 | dac 96000, hog 88356
+10:03:20.315 S playing|Age of Anxiety I|69.8|96000 | dac 96000, hog 88356
+10:03:21.682 S playing|Age of Anxiety I|71.2|96000 | dac 96000, hog 88356
+10:03:22.051 SEEK 120
+10:03:23.046 S playing|Age of Anxiety I|120.3|96000 | dac 96000, hog 88356
+10:03:24.425 S playing|Age of Anxiety I|121.7|96000 | dac 96000, hog 88356
+10:03:25.809 S playing|Age of Anxiety I|123.1|96000 | dac 96000, hog 88356
+10:03:27.158 S playing|Age of Anxiety I|124.4|96000 | dac 96000, hog 88356
+10:03:28.517 S playing|Age of Anxiety I|125.8|96000 | dac 96000, hog 88356
+10:03:29.876 S playing|Age of Anxiety I|127.2|96000 | dac 96000, hog 88356
+10:03:31.250 S playing|Age of Anxiety I|128.5|96000 | dac 96000, hog 88356
+10:03:32.586 S playing|Age of Anxiety I|129.9|96000 | dac 96000, hog 88356
+10:03:33.931 S playing|Age of Anxiety I|131.2|96000 | dac 96000, hog 88356
+10:03:34.475 === END seek
+10:03:35.301 S paused|Age of Anxiety I|131.8|96000 | dac 96000, hog 88356
+10:03:36.735 S paused|Age of Anxiety I|131.8|96000 | dac 96000, hog 88356
