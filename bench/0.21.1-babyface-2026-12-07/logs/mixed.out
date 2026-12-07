@@ -1,0 +1,431 @@
+10:32:26.544 === PHASE burst_mixed
+10:32:27.841 S paused|Independence Day|31.6|96000 | dac 96000, hog 88356
+10:32:29.168 S paused|Independence Day|31.6|96000 | dac 96000, hog 88356
+10:32:30.496 S paused|Independence Day|31.6|96000 | dac 96000, hog 88356
+10:32:31.816 S paused|Independence Day|31.6|96000 | dac 96000, hog 88356
+10:32:32.232 playlist zz-nativerate-bench-local has 24 of 24
+10:32:32.232 ROUND 1 zz-nativerate-bench-local
+10:32:33.591 S paused|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:32:34.926 S playing|Cure for Pain|0.2|44100 | dac 44100, hog 88356
+10:32:36.289 S playing|Cure for Pain|1.6|44100 | dac 44100, hog 88356
+10:32:37.618 S playing|Cure for Pain|2.9|44100 | dac 44100, hog 88356
+10:32:39.331 S playing|Cure for Pain|4.5|44100 | dac 44100, hog 88356
+10:32:40.404 NEXT
+10:32:40.633 NEXT
+10:32:40.886 NEXT
+10:32:41.468 S playing|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:32:41.812 NEXT
+10:32:42.234 NEXT
+10:32:42.525 NEXT
+10:32:42.850 S playing|One Slip (Remix 2019)|0.0|44100 | dac 44100, hog 88356
+10:32:44.235 S paused|2010-08-08|0.0|22050 | dac 48000, hog 88356
+10:32:44.716 NEXT
+10:32:45.594 S playing|2010-09-04|0.2|32000 | dac 48000, hog 88356
+10:32:47.010 S paused|2010-09-04|0.3|32000 | dac 44100, hog 88356
+10:32:48.381 S playing|2010-09-04|1.2|32000 | dac 44100, hog 88356
+10:32:49.744 S playing|2010-09-04|2.6|32000 | dac 44100, hog 88356
+10:32:51.121 S playing|2010-09-04|4.0|32000 | dac 44100, hog 88356
+10:32:52.495 S playing|2010-09-04|5.4|32000 | dac 44100, hog 88356
+10:32:53.841 S playing|2010-09-04|6.7|32000 | dac 44100, hog 88356
+10:32:55.212 S playing|2010-09-04|8.1|32000 | dac 44100, hog 88356
+10:32:56.562 S playing|2010-09-04|9.4|32000 | dac 44100, hog 88356
+10:32:57.933 S playing|2010-09-04|10.8|32000 | dac 44100, hog 88356
+10:32:59.304 S playing|2010-09-04|12.2|32000 | dac 44100, hog 88356
+10:33:00.636 S playing|2010-09-04|13.5|32000 | dac 44100, hog 88356
+10:33:02.004 S playing|2010-09-04|14.9|32000 | dac 44100, hog 88356
+10:33:02.249 RESULT round 1 playing|2010-09-04|15.1|32000 | dac 44100, hog 88356
+10:33:02.249 ROUND 2 zz-nativerate-bench-local
+10:33:04.118 S paused|Age of Anxiety I|0.0|96000 | dac 96000, hog 88356
+10:33:05.450 S playing|Age of Anxiety I|0.6|96000 | dac 96000, hog 88356
+10:33:06.845 S playing|Age of Anxiety I|2.0|96000 | dac 96000, hog 88356
+10:33:08.237 S playing|Age of Anxiety I|3.4|96000 | dac 96000, hog 88356
+10:33:09.555 S playing|Age of Anxiety I|4.8|96000 | dac 96000, hog 88356
+10:33:10.403 NEXT
+10:33:10.838 NEXT
+10:33:11.173 S playing|Lady Nina (2017 Remastered Version)|0.1|44100 | dac 96000, hog 88356
+10:33:12.536 S paused|2010-09-04|0.1|32000 | dac 44100, hog 88356
+10:33:13.013 NEXT
+10:33:13.461 NEXT
+10:33:13.716 NEXT
+10:33:13.830 S playing|A Story Never Told|0.0|48000 | dac 44100, hog 88356
+10:33:15.157 S playing|2010-08-08|0.2|22050 | dac 44100, hog 88356
+10:33:16.497 S playing|2010-08-08|1.5|22050 | dac 44100, hog 88356
+10:33:17.857 S playing|2010-08-08|2.9|22050 | dac 44100, hog 88356
+10:33:19.213 S playing|2010-08-08|4.3|22050 | dac 44100, hog 88356
+10:33:20.571 S playing|2010-08-08|5.6|22050 | dac 44100, hog 88356
+10:33:21.933 S playing|2010-08-08|7.0|22050 | dac 44100, hog 88356
+10:33:23.328 S playing|2010-08-08|8.4|22050 | dac 44100, hog 88356
+10:33:24.718 S playing|2010-08-08|9.7|22050 | dac 44100, hog 88356
+10:33:26.105 S playing|2010-08-08|11.1|22050 | dac 44100, hog 88356
+10:33:27.476 S playing|2010-08-08|12.5|22050 | dac 44100, hog 88356
+10:33:28.842 S playing|2010-08-08|13.9|22050 | dac 44100, hog 88356
+10:33:30.211 S playing|2010-08-08|15.2|22050 | dac 44100, hog 88356
+10:33:31.260 RESULT round 2 playing|2010-08-08|16.3|22050 | dac 44100, hog 88356
+10:33:31.260 ROUND 3 zz-nativerate-bench-local
+10:33:31.658 S playing|2010-08-08|16.7|22050 | dac 44100, hog 88356
+10:33:33.192 S paused|One Slip (Remix 2019)|0.0|48000 | dac 48000, hog 88356
+10:33:34.528 S playing|One Slip (Remix 2019)|0.6|48000 | dac 48000, hog 88356
+10:33:35.881 S playing|One Slip (Remix 2019)|2.0|48000 | dac 48000, hog 88356
+10:33:37.265 S playing|One Slip (Remix 2019)|3.4|48000 | dac 48000, hog 88356
+10:33:38.595 S playing|One Slip (Remix 2019)|4.7|48000 | dac 48000, hog 88356
+10:33:39.420 NEXT
+10:33:39.682 NEXT
+10:33:40.196 S playing|Sweetwater Stride|0.1|44100 | dac 48000, hog 88356
+10:33:40.946 NEXT
+10:33:41.540 S paused|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:33:42.890 S playing|Cure for Pain|0.3|44100 | dac 44100, hog 88356
+10:33:44.274 S playing|Cure for Pain|1.7|44100 | dac 44100, hog 88356
+10:33:45.629 S playing|Cure for Pain|3.1|44100 | dac 44100, hog 88356
+10:33:46.987 S playing|Cure for Pain|4.4|44100 | dac 44100, hog 88356
+10:33:48.323 S playing|Cure for Pain|5.8|44100 | dac 44100, hog 88356
+10:33:49.682 S playing|Cure for Pain|7.1|44100 | dac 44100, hog 88356
+10:33:51.059 S playing|Cure for Pain|8.5|44100 | dac 44100, hog 88356
+10:33:52.442 S playing|Cure for Pain|9.9|44100 | dac 44100, hog 88356
+10:33:53.792 S playing|Cure for Pain|11.2|44100 | dac 44100, hog 88356
+10:33:55.170 S playing|Cure for Pain|12.6|44100 | dac 44100, hog 88356
+10:33:56.616 S playing|Cure for Pain|14.0|44100 | dac 44100, hog 88356
+10:33:56.616 RESULT round 3 playing|Cure for Pain|14.0|44100 | dac 44100, hog 88356
+10:33:56.616 ROUND 4 zz-nativerate-bench-local
+10:33:57.946 S playing|Trade Winds|0.3|44100 | dac 44100, hog 88356
+10:33:59.310 S playing|Trade Winds|1.7|44100 | dac 44100, hog 88356
+10:34:00.639 S playing|Trade Winds|3.1|44100 | dac 44100, hog 88356
+10:34:02.010 S playing|Trade Winds|4.4|44100 | dac 44100, hog 88356
+10:34:03.351 S playing|Trade Winds|5.8|44100 | dac 44100, hog 88356
+10:34:04.706 S playing|Trade Winds|7.1|44100 | dac 44100, hog 88356
+10:34:04.779 NEXT
+10:34:06.322 S paused|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.0|48000 | dac 48000, hog 88356
+10:34:06.942 NEXT
+10:34:07.974 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.1|44100 | dac 48000, hog 88356
+10:34:09.636 S paused|Kid A|0.9|44100 | dac 44100, hog 88356
+10:34:10.955 S playing|Kid A|0.1|44100 | dac 44100, hog 88356
+10:34:12.319 S playing|Kid A|1.4|44100 | dac 44100, hog 88356
+10:34:13.664 S playing|Kid A|2.8|44100 | dac 44100, hog 88356
+10:34:15.014 S playing|Kid A|4.1|44100 | dac 44100, hog 88356
+10:34:16.369 S playing|Kid A|5.5|44100 | dac 44100, hog 88356
+10:34:17.708 S playing|Kid A|6.8|44100 | dac 44100, hog 88356
+10:34:19.092 S playing|Kid A|8.2|44100 | dac 44100, hog 88356
+10:34:20.432 S playing|Kid A|9.5|44100 | dac 44100, hog 88356
+10:34:21.794 S playing|Kid A|10.9|44100 | dac 44100, hog 88356
+10:34:22.759 RESULT round 4 playing|Kid A|11.9|44100 | dac 44100, hog 88356
+10:34:22.759 ROUND 5 zz-nativerate-bench-local
+10:34:23.155 S stopped||| | dac 44100, hog 88356
+10:34:24.629 S paused|One Slip (Remix 2019)|0.0|48000 | dac 48000, hog 88356
+10:34:25.973 S playing|One Slip (Remix 2019)|0.7|48000 | dac 48000, hog 88356
+10:34:27.359 S playing|One Slip (Remix 2019)|2.0|48000 | dac 48000, hog 88356
+10:34:28.717 S playing|One Slip (Remix 2019)|3.4|48000 | dac 48000, hog 88356
+10:34:30.029 S playing|One Slip (Remix 2019)|4.7|48000 | dac 48000, hog 88356
+10:34:30.929 NEXT
+10:34:31.677 NEXT
+10:34:31.700 S playing|One Slip (Remix 2019)|0.0|44100 | dac 48000, hog 88356
+10:34:32.176 NEXT
+10:34:32.787 NEXT
+10:34:33.121 S paused|Kid A|0.0|44100 | dac 44100, hog 88356
+10:34:33.152 NEXT
+10:34:34.577 NEXT
+10:34:34.598 S playing|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:34:35.765 NEXT
+10:34:36.126 S paused|Independence Day|0.0|44100 | dac 96000, hog 88356
+10:34:37.461 S playing|A Story Never Told|0.1|48000 | dac 96000, hog 88356
+10:34:38.887 S paused|A Story Never Told|0.5|48000 | dac 48000, hog 88356
+10:34:40.214 S playing|A Story Never Told|0.2|48000 | dac 48000, hog 88356
+10:34:41.560 S playing|A Story Never Told|1.6|48000 | dac 48000, hog 88356
+10:34:42.923 S playing|A Story Never Told|2.9|48000 | dac 48000, hog 88356
+10:34:44.291 S playing|A Story Never Told|4.3|48000 | dac 48000, hog 88356
+10:34:45.656 S playing|A Story Never Told|5.7|48000 | dac 48000, hog 88356
+10:34:47.056 S playing|A Story Never Told|7.1|48000 | dac 48000, hog 88356
+10:34:48.389 S playing|A Story Never Told|8.4|48000 | dac 48000, hog 88356
+10:34:49.743 S playing|A Story Never Told|9.7|48000 | dac 48000, hog 88356
+10:34:51.108 S playing|A Story Never Told|11.1|48000 | dac 48000, hog 88356
+10:34:52.465 S playing|A Story Never Told|12.5|48000 | dac 48000, hog 88356
+10:34:53.373 RESULT round 5 playing|A Story Never Told|13.4|48000 | dac 48000, hog 88356
+10:34:53.373 ROUND 6 zz-nativerate-bench-local
+10:34:53.761 S stopped||| | dac 48000, hog 88356
+10:34:55.171 S paused|Independence Day|0.0|96000 | dac 96000, hog 88356
+10:34:56.521 S playing|Independence Day|0.3|96000 | dac 96000, hog 88356
+10:34:57.901 S playing|Independence Day|1.7|96000 | dac 96000, hog 88356
+10:34:59.268 S playing|Independence Day|3.1|96000 | dac 96000, hog 88356
+10:35:00.630 S playing|Independence Day|4.4|96000 | dac 96000, hog 88356
+10:35:01.534 NEXT
+10:35:02.255 S playing|Independence Day|0.0|44100 | dac 96000, hog 88356
+10:35:03.664 S paused|Lent 5 (4-1-87) Jn 6-1-40|0.0|44100 | dac 44100, hog 88356
+10:35:03.735 NEXT
+10:35:04.123 NEXT
+10:35:04.513 NEXT
+10:35:04.995 S playing|Lady Nina (2017 Remastered Version)|0.0|44100 | dac 44100, hog 88356
+10:35:06.304 S playing|Lady Nina (2017 Remastered Version)|0.9|44100 | dac 44100, hog 88356
+10:35:07.631 S playing|Lady Nina (2017 Remastered Version)|2.2|44100 | dac 44100, hog 88356
+10:35:08.991 S playing|Lady Nina (2017 Remastered Version)|3.6|44100 | dac 44100, hog 88356
+10:35:10.359 S playing|Lady Nina (2017 Remastered Version)|5.0|44100 | dac 44100, hog 88356
+10:35:11.725 S playing|Lady Nina (2017 Remastered Version)|6.3|44100 | dac 44100, hog 88356
+10:35:13.100 S playing|Lady Nina (2017 Remastered Version)|7.7|44100 | dac 44100, hog 88356
+10:35:14.466 S playing|Lady Nina (2017 Remastered Version)|9.1|44100 | dac 44100, hog 88356
+10:35:15.842 S playing|Lady Nina (2017 Remastered Version)|10.4|44100 | dac 44100, hog 88356
+10:35:17.213 S playing|Lady Nina (2017 Remastered Version)|11.8|44100 | dac 44100, hog 88356
+10:35:18.593 S playing|Lady Nina (2017 Remastered Version)|13.2|44100 | dac 44100, hog 88356
+10:35:19.948 S playing|Lady Nina (2017 Remastered Version)|14.5|44100 | dac 44100, hog 88356
+10:35:20.042 RESULT round 6 playing|Lady Nina (2017 Remastered Version)|14.6|44100 | dac 44100, hog 88356
+10:35:20.042 ROUND 7 zz-nativerate-bench-local
+10:35:21.841 S paused|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.0|48000 | dac 48000, hog 88356
+10:35:23.188 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.6|48000 | dac 48000, hog 88356
+10:35:24.570 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|2.0|48000 | dac 48000, hog 88356
+10:35:25.908 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|3.3|48000 | dac 48000, hog 88356
+10:35:27.240 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|4.7|48000 | dac 48000, hog 88356
+10:35:28.215 NEXT
+10:35:28.511 NEXT
+10:35:28.797 NEXT
+10:35:28.878 S playing|Father, Son (Daniel Lanois & Richard Chappell Mix)|6.0|48000 | dac 48000, hog 88356
+10:35:29.012 NEXT
+10:35:30.218 NEXT
+10:35:30.268 S paused|2012-01-22|0.1|48000 | dac 44100, hog 88356
+10:35:31.397 NEXT
+10:35:31.714 S paused|Age of Anxiety I|0.0|96000 | dac 44100, hog 88356
+10:35:33.120 S playing|Sweetwater Stride|0.0|44100 | dac 96000, hog 88356
+10:35:34.483 S playing|Sweetwater Stride|1.0|44100 | dac 96000, hog 88356
+10:35:35.816 S playing|Sweetwater Stride|2.3|44100 | dac 96000, hog 88356
+10:35:37.206 S playing|Sweetwater Stride|3.7|44100 | dac 96000, hog 88356
+10:35:38.572 S paused|Sweetwater Stride|3.8|44100 | dac 44100, hog 88356
+10:35:39.916 S playing|Sweetwater Stride|0.8|44100 | dac 44100, hog 88356
+10:35:41.271 S playing|Sweetwater Stride|2.2|44100 | dac 44100, hog 88356
+10:35:42.672 S playing|Sweetwater Stride|3.6|44100 | dac 44100, hog 88356
+10:35:44.044 S playing|Sweetwater Stride|5.0|44100 | dac 44100, hog 88356
+10:35:45.426 S playing|Sweetwater Stride|6.3|44100 | dac 44100, hog 88356
+10:35:46.800 S playing|Sweetwater Stride|7.7|44100 | dac 44100, hog 88356
+10:35:47.943 RESULT round 7 playing|Sweetwater Stride|8.9|44100 | dac 44100, hog 88356
+10:35:47.943 ROUND 8 zz-nativerate-bench-local
+10:35:48.128 S playing|Sweetwater Stride|9.0|44100 | dac 44100, hog 88356
+10:35:49.464 S playing|Retrieval|0.5|44100 | dac 44100, hog 88356
+10:35:50.794 S playing|Retrieval|1.8|44100 | dac 44100, hog 88356
+10:35:52.159 S playing|Retrieval|3.2|44100 | dac 44100, hog 88356
+10:35:53.516 S playing|Retrieval|4.5|44100 | dac 44100, hog 88356
+10:35:54.887 S playing|Retrieval|5.9|44100 | dac 44100, hog 88356
+10:35:56.128 NEXT
+10:35:56.261 S playing|Retrieval|7.3|44100 | dac 44100, hog 88356
+10:35:57.304 NEXT
+10:35:57.798 S playing|Lent 5 (4-1-87) Jn 6-1-40|1.0|44100 | dac 44100, hog 88356
+10:35:59.135 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:00.493 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:01.820 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:03.153 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:04.470 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:05.820 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:07.163 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:08.503 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:09.838 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:11.198 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:12.569 S paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:13.370 RESULT round 8 paused|Down In It|0.0|44100 | dac 44100, hog 88356
+10:36:13.370 ROUND 9 zz-nativerate-bench-local
+10:36:13.904 S stopped||| | dac 44100, hog 88356
+10:36:15.252 S playing|Lent 5 (4-1-87) Jn 6-1-40|1.3|44100 | dac 44100, hog 88356
+10:36:16.618 S playing|Lent 5 (4-1-87) Jn 6-1-40|2.7|44100 | dac 44100, hog 88356
+10:36:17.989 S playing|Lent 5 (4-1-87) Jn 6-1-40|4.0|44100 | dac 44100, hog 88356
+10:36:19.368 S playing|Lent 5 (4-1-87) Jn 6-1-40|5.4|44100 | dac 44100, hog 88356
+10:36:20.718 S playing|Lent 5 (4-1-87) Jn 6-1-40|6.8|44100 | dac 44100, hog 88356
+10:36:21.525 NEXT
+10:36:21.801 NEXT
+10:36:22.114 S paused|Independence Day|0.0|96000 | dac 44100, hog 88356
+10:36:23.450 S paused|2015-02-22 Lent 1|0.0|44100 | dac 44100, hog 88356
+10:36:24.789 S paused|2015-02-22 Lent 1|0.0|44100 | dac 44100, hog 88356
+10:36:26.173 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:27.525 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:28.890 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:30.270 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:31.638 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:32.950 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:34.312 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:35.667 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:37.074 S paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:37.478 RESULT round 9 paused|2015-02-22 Lent 1|0.0|44100 | dac 96000, hog 88356
+10:36:37.478 ROUND 10 zz-nativerate-bench-local
+10:36:38.722 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:36:40.096 S playing|2012-01-22|0.5|48000 | dac 48000, hog 88356
+10:36:41.447 S playing|2012-01-22|1.9|48000 | dac 48000, hog 88356
+10:36:42.794 S playing|2012-01-22|3.2|48000 | dac 48000, hog 88356
+10:36:44.174 S playing|2012-01-22|4.6|48000 | dac 48000, hog 88356
+10:36:45.578 S playing|2012-01-22|6.0|48000 | dac 48000, hog 88356
+10:36:45.638 NEXT
+10:36:46.798 NEXT
+10:36:46.939 S paused|Cure for Pain|0.0|44100 | dac 48000, hog 88356
+10:36:47.477 NEXT
+10:36:48.274 S paused|Retrieval|0.0|44100 | dac 48000, hog 88356
+10:36:49.736 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:51.441 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:52.785 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:54.154 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:55.500 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:56.882 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:58.270 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:36:59.636 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:37:01.006 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:37:02.349 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:37:03.709 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:37:04.000 RESULT round 10 paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:37:04.000 ROUND 11 zz-nativerate-bench-local
+10:37:05.101 S playing|Kid A|0.1|44100 | dac 44100, hog 88356
+10:37:06.431 S playing|Kid A|1.5|44100 | dac 44100, hog 88356
+10:37:07.793 S playing|Kid A|2.9|44100 | dac 44100, hog 88356
+10:37:09.119 S playing|Kid A|4.2|44100 | dac 44100, hog 88356
+10:37:10.480 S playing|Kid A|5.6|44100 | dac 44100, hog 88356
+10:37:11.829 S playing|Kid A|6.9|44100 | dac 44100, hog 88356
+10:37:12.163 NEXT
+10:37:13.196 S playing|2010-09-04|0.4|32000 | dac 44100, hog 88356
+10:37:14.361 NEXT
+10:37:14.563 S playing|2010-09-04|1.8|32000 | dac 44100, hog 88356
+10:37:14.705 NEXT
+10:37:15.900 S playing|Retrieval|0.3|44100 | dac 44100, hog 88356
+10:37:16.869 NEXT
+10:37:17.319 S playing|Retrieval|1.7|44100 | dac 44100, hog 88356
+10:37:18.112 NEXT
+10:37:18.828 S paused|Father, Son (Daniel Lanois & Richard Chappell Mix)|0.0|44100 | dac 48000, hog 88356
+10:37:18.846 NEXT
+10:37:20.175 S playing|Independence Day|0.1|96000 | dac 48000, hog 88356
+10:37:21.544 S paused|Independence Day|0.5|96000 | dac 96000, hog 88356
+10:37:22.890 S playing|Independence Day|0.2|96000 | dac 96000, hog 88356
+10:37:24.271 S playing|Independence Day|1.6|96000 | dac 96000, hog 88356
+10:37:25.657 S playing|Independence Day|3.0|96000 | dac 96000, hog 88356
+10:37:27.037 S playing|Independence Day|4.3|96000 | dac 96000, hog 88356
+10:37:28.407 S playing|Independence Day|5.7|96000 | dac 96000, hog 88356
+10:37:29.760 S playing|Independence Day|7.1|96000 | dac 96000, hog 88356
+10:37:31.120 S playing|Independence Day|8.4|96000 | dac 96000, hog 88356
+10:37:32.470 S playing|Independence Day|9.8|96000 | dac 96000, hog 88356
+10:37:33.831 S playing|Independence Day|11.1|96000 | dac 96000, hog 88356
+10:37:34.460 RESULT round 11 playing|Independence Day|11.8|96000 | dac 96000, hog 88356
+10:37:34.460 ROUND 12 zz-nativerate-bench-local
+10:37:35.163 S playing|Trade Winds|0.0|44100 | dac 96000, hog 88356
+10:37:36.524 S paused|Trade Winds|0.0|44100 | dac 44100, hog 88356
+10:37:37.878 S playing|Trade Winds|1.0|44100 | dac 44100, hog 88356
+10:37:39.241 S playing|Trade Winds|2.3|44100 | dac 44100, hog 88356
+10:37:40.613 S playing|Trade Winds|3.7|44100 | dac 44100, hog 88356
+10:37:41.950 S playing|Trade Winds|5.0|44100 | dac 44100, hog 88356
+10:37:42.636 NEXT
+10:37:42.906 NEXT
+10:37:43.241 S playing|One Slip (Remix 2019)|0.2|48000 | dac 44100, hog 88356
+10:37:43.282 NEXT
+10:37:44.609 S playing|Down In It|0.0|44100 | dac 44100, hog 88356
+10:37:45.427 NEXT
+10:37:45.682 NEXT
+10:37:46.056 S playing|2010-09-04|0.0|32000 | dac 44100, hog 88356
+10:37:47.374 S playing|2010-09-18|0.6|32000 | dac 44100, hog 88356
+10:37:48.755 S playing|2010-09-18|1.9|32000 | dac 44100, hog 88356
+10:37:50.116 S playing|2010-09-18|3.3|32000 | dac 44100, hog 88356
+10:37:51.524 S playing|2010-09-18|4.7|32000 | dac 44100, hog 88356
+10:37:52.876 S playing|2010-09-18|6.1|32000 | dac 44100, hog 88356
+10:37:54.260 S playing|2010-09-18|7.4|32000 | dac 44100, hog 88356
+10:37:55.621 S playing|2010-09-18|8.8|32000 | dac 44100, hog 88356
+10:37:57.023 S playing|2010-09-18|10.2|32000 | dac 44100, hog 88356
+10:37:58.367 S playing|2010-09-18|11.6|32000 | dac 44100, hog 88356
+10:37:59.818 S playing|2010-09-18|13.0|32000 | dac 44100, hog 88356
+10:38:01.214 S playing|2010-09-18|14.4|32000 | dac 44100, hog 88356
+10:38:01.756 RESULT round 12 playing|2010-09-18|14.9|32000 | dac 44100, hog 88356
+10:38:01.756 ROUND 13 zz-nativerate-bench-local
+10:38:02.622 S playing|Cure for Pain|0.0|44100 | dac 44100, hog 88356
+10:38:04.035 S playing|Cure for Pain|1.1|44100 | dac 44100, hog 88356
+10:38:05.408 S playing|Cure for Pain|2.5|44100 | dac 44100, hog 88356
+10:38:06.826 S playing|Cure for Pain|3.9|44100 | dac 44100, hog 88356
+10:38:08.452 S playing|Cure for Pain|5.5|44100 | dac 44100, hog 88356
+10:38:09.819 S playing|Cure for Pain|6.9|44100 | dac 44100, hog 88356
+10:38:09.938 NEXT
+10:38:10.605 NEXT
+10:38:11.565 S paused|A Story Never Told|0.0|44100 | dac 48000, hog 88356
+10:38:12.786 NEXT
+10:38:12.893 S playing|Retrieval|0.2|44100 | dac 48000, hog 88356
+10:38:13.175 NEXT
+10:38:14.250 S paused|2010-08-08|0.2|22050 | dac 48000, hog 88356
+10:38:15.646 S paused|2010-08-08|0.0|22050 | dac 44100, hog 88356
+10:38:17.007 S playing|2010-08-08|1.3|22050 | dac 44100, hog 88356
+10:38:18.388 S playing|2010-08-08|2.7|22050 | dac 44100, hog 88356
+10:38:19.746 S playing|2010-08-08|4.0|22050 | dac 44100, hog 88356
+10:38:21.107 S playing|2010-08-08|5.4|22050 | dac 44100, hog 88356
+10:38:22.477 S playing|2010-08-08|6.8|22050 | dac 44100, hog 88356
+10:38:23.832 S playing|2010-08-08|8.1|22050 | dac 44100, hog 88356
+10:38:25.191 S playing|2010-08-08|9.5|22050 | dac 44100, hog 88356
+10:38:26.539 S playing|2010-08-08|10.8|22050 | dac 44100, hog 88356
+10:38:27.917 S playing|2010-08-08|12.2|22050 | dac 44100, hog 88356
+10:38:28.784 RESULT round 13 playing|2010-08-08|13.1|22050 | dac 44100, hog 88356
+10:38:28.784 ROUND 14 zz-nativerate-bench-local
+10:38:29.447 S stopped||| | dac 44100, hog 88356
+10:38:30.787 S playing|760 What God ordains is always good (Was Gott Tut)|1.3|44100 | dac 44100, hog 88356
+10:38:32.129 S playing|760 What God ordains is always good (Was Gott Tut)|2.6|44100 | dac 44100, hog 88356
+10:38:33.498 S playing|760 What God ordains is always good (Was Gott Tut)|4.0|44100 | dac 44100, hog 88356
+10:38:35.001 S playing|760 What God ordains is always good (Was Gott Tut)|5.5|44100 | dac 44100, hog 88356
+10:38:36.345 S playing|760 What God ordains is always good (Was Gott Tut)|6.9|44100 | dac 44100, hog 88356
+10:38:36.945 NEXT
+10:38:37.674 NEXT
+10:38:38.080 S playing|2015-02-22 Lent 1|0.0|44100 | dac 44100, hog 88356
+10:38:38.095 NEXT
+10:38:38.319 NEXT
+10:38:39.420 S playing|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:38:40.508 NEXT
+10:38:40.768 S playing|Retrieval|1.1|44100 | dac 44100, hog 88356
+10:38:41.148 NEXT
+10:38:42.104 S playing|2010-08-08|0.3|22050 | dac 44100, hog 88356
+10:38:43.461 S playing|2010-08-08|1.6|22050 | dac 44100, hog 88356
+10:38:44.823 S playing|2010-08-08|3.0|22050 | dac 44100, hog 88356
+10:38:46.180 S playing|2010-08-08|4.4|22050 | dac 44100, hog 88356
+10:38:47.554 S playing|2010-08-08|5.7|22050 | dac 44100, hog 88356
+10:38:48.920 S playing|2010-08-08|7.1|22050 | dac 44100, hog 88356
+10:38:50.280 S playing|2010-08-08|8.5|22050 | dac 44100, hog 88356
+10:38:51.647 S playing|2010-08-08|9.8|22050 | dac 44100, hog 88356
+10:38:53.007 S playing|2010-08-08|11.2|22050 | dac 44100, hog 88356
+10:38:54.364 S playing|2010-08-08|12.5|22050 | dac 44100, hog 88356
+10:38:55.722 S playing|2010-08-08|13.9|22050 | dac 44100, hog 88356
+10:38:56.819 RESULT round 14 playing|2010-08-08|15.0|22050 | dac 44100, hog 88356
+10:38:56.819 ROUND 15 zz-nativerate-bench-local
+10:38:57.048 S playing|2010-08-08|15.2|22050 | dac 44100, hog 88356
+10:38:58.552 S paused|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:38:59.921 S playing|2012-01-22|0.6|48000 | dac 48000, hog 88356
+10:39:01.303 S playing|2012-01-22|2.0|48000 | dac 48000, hog 88356
+10:39:02.961 S playing|2012-01-22|3.6|48000 | dac 48000, hog 88356
+10:39:04.317 S playing|2012-01-22|5.0|48000 | dac 48000, hog 88356
+10:39:05.000 NEXT
+10:39:05.274 NEXT
+10:39:05.696 S playing|2012-01-22|0.0|48000 | dac 48000, hog 88356
+10:39:06.030 NEXT
+10:39:06.348 NEXT
+10:39:07.137 S paused|2010-08-08|0.0|22050 | dac 44100, hog 88356
+10:39:07.168 NEXT
+10:39:08.475 S playing|2015-02-22 Lent 1|0.6|44100 | dac 44100, hog 88356
+10:39:09.839 S playing|2015-02-22 Lent 1|2.0|44100 | dac 44100, hog 88356
+10:39:11.168 S playing|2015-02-22 Lent 1|3.3|44100 | dac 44100, hog 88356
+10:39:12.530 S playing|2015-02-22 Lent 1|4.7|44100 | dac 44100, hog 88356
+10:39:13.923 S playing|2015-02-22 Lent 1|6.1|44100 | dac 44100, hog 88356
+10:39:15.289 S playing|2015-02-22 Lent 1|7.4|44100 | dac 44100, hog 88356
+10:39:16.674 S playing|2015-02-22 Lent 1|8.8|44100 | dac 44100, hog 88356
+10:39:18.052 S playing|2015-02-22 Lent 1|10.2|44100 | dac 44100, hog 88356
+10:39:19.418 S playing|2015-02-22 Lent 1|11.6|44100 | dac 44100, hog 88356
+10:39:20.768 S playing|2015-02-22 Lent 1|12.9|44100 | dac 44100, hog 88356
+10:39:22.159 S playing|2015-02-22 Lent 1|14.3|44100 | dac 44100, hog 88356
+10:39:22.757 RESULT round 15 playing|2015-02-22 Lent 1|14.9|44100 | dac 44100, hog 88356
+10:39:22.757 ROUND 16 zz-nativerate-bench-local
+10:39:23.489 S playing|2012-01-06|0.1|48000 | dac 44100, hog 88356
+10:39:24.893 S paused|2012-01-06|0.3|48000 | dac 48000, hog 88356
+10:39:26.269 S playing|2012-01-06|1.0|48000 | dac 48000, hog 88356
+10:39:27.629 S playing|2012-01-06|2.4|48000 | dac 48000, hog 88356
+10:39:28.980 S playing|2012-01-06|3.7|48000 | dac 48000, hog 88356
+10:39:30.352 S playing|2012-01-06|5.1|48000 | dac 48000, hog 88356
+10:39:30.925 NEXT
+10:39:31.356 NEXT
+10:39:31.710 S paused|Lady Nina (2017 Remastered Version)|0.0|44100 | dac 48000, hog 88356
+10:39:32.570 NEXT
+10:39:32.949 NEXT
+10:39:33.035 S paused|Independence Day|0.0|44100 | dac 48000, hog 88356
+10:39:33.625 NEXT
+10:39:34.380 S paused|2010-09-04|0.0|32000 | dac 48000, hog 88356
+10:39:34.810 NEXT
+10:39:35.260 NEXT
+10:39:35.780 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:37.129 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:38.474 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:39.860 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:41.217 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:42.583 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:43.943 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:45.305 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:46.666 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:48.036 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:49.391 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:50.739 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:51.003 RESULT round 16 paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:51.155 === END burst_mixed
+10:39:52.110 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356
+10:39:53.466 S paused|Retrieval|0.0|44100 | dac 44100, hog 88356

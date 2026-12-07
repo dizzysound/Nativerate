@@ -1,0 +1,139 @@
+=== STANDARD + Detect local files, pid 98209
+10:57:40.309 === PHASE std_local
+10:57:40.596 S stopped||| | dac 44100, hog -1
+10:57:41.838 S stopped||| | dac 44100, hog -1
+10:57:42.929 playlist zz-nativerate-bench-local has 12 of 12
+10:57:42.929 PLAY local 7D2C3F4CD1329BA5
+10:57:43.070 S stopped||| | dac 44100, hog -1
+10:57:44.431 S playing|Oh, Blest Is He That Came|0.7|96000 | dac 44100, hog -1
+10:57:45.770 S playing|Oh, Blest Is He That Came|1.9|96000 | dac 96000, hog -1
+10:57:47.101 S playing|Oh, Blest Is He That Came|3.3|96000 | dac 96000, hog -1
+10:57:48.464 S playing|Oh, Blest Is He That Came|4.6|96000 | dac 96000, hog -1
+10:57:49.795 S playing|Oh, Blest Is He That Came|5.9|96000 | dac 96000, hog -1
+10:57:51.129 S playing|Oh, Blest Is He That Came|7.3|96000 | dac 96000, hog -1
+10:57:52.471 S playing|Oh, Blest Is He That Came|8.6|96000 | dac 96000, hog -1
+10:57:53.414 RESULT 7D2C3F4CD1329BA5 playing|Oh, Blest Is He That Came|9.6|96000 | dac 96000, hog -1
+10:57:53.414 PLAY local 746D4F711DA8BE93
+10:57:53.784 S stopped||| | dac 96000, hog -1
+10:57:55.243 S playing|760 What God ordains is always good (Was Gott Tut)|1.1|44100 | dac 44100, hog -1
+10:57:56.596 S playing|760 What God ordains is always good (Was Gott Tut)|2.6|44100 | dac 44100, hog -1
+10:57:57.937 S playing|760 What God ordains is always good (Was Gott Tut)|3.9|44100 | dac 44100, hog -1
+10:57:59.277 S playing|760 What God ordains is always good (Was Gott Tut)|5.2|44100 | dac 44100, hog -1
+10:58:00.670 S playing|760 What God ordains is always good (Was Gott Tut)|6.6|44100 | dac 44100, hog -1
+10:58:02.046 S playing|760 What God ordains is always good (Was Gott Tut)|8.0|44100 | dac 44100, hog -1
+10:58:03.394 S playing|760 What God ordains is always good (Was Gott Tut)|9.4|44100 | dac 44100, hog -1
+10:58:03.893 RESULT 746D4F711DA8BE93 playing|760 What God ordains is always good (Was Gott Tut)|9.9|44100 | dac 44100, hog -1
+10:58:03.893 PLAY local 3B8060770FE19130
+10:58:04.730 S playing|2012-01-06|0.2|48000 | dac 44100, hog -1
+10:58:06.107 S playing|2012-01-06|1.5|48000 | dac 48000, hog -1
+10:58:07.446 S playing|2012-01-06|2.9|48000 | dac 48000, hog -1
+10:58:08.798 S playing|2012-01-06|4.2|48000 | dac 48000, hog -1
+10:58:10.137 S playing|2012-01-06|5.6|48000 | dac 48000, hog -1
+10:58:11.498 S playing|2012-01-06|6.9|48000 | dac 48000, hog -1
+10:58:12.853 S playing|2012-01-06|8.3|48000 | dac 48000, hog -1
+10:58:14.206 S playing|2012-01-06|9.6|48000 | dac 48000, hog -1
+10:58:14.353 RESULT 3B8060770FE19130 playing|2012-01-06|9.8|48000 | dac 48000, hog -1
+10:58:14.353 PLAY local A8C1A7700F6512BC
+10:58:15.536 S playing|Angels We Have Heard on High|0.6|96000 | dac 48000, hog -1
+10:58:16.858 S playing|Angels We Have Heard on High|1.9|96000 | dac 96000, hog -1
+10:58:18.196 S playing|Angels We Have Heard on High|3.1|96000 | dac 96000, hog -1
+10:58:19.547 S playing|Angels We Have Heard on High|4.4|96000 | dac 96000, hog -1
+10:58:20.892 S playing|Angels We Have Heard on High|5.8|96000 | dac 96000, hog -1
+10:58:22.249 S playing|Angels We Have Heard on High|7.1|96000 | dac 96000, hog -1
+10:58:23.587 S playing|Angels We Have Heard on High|8.5|96000 | dac 96000, hog -1
+10:58:24.853 RESULT A8C1A7700F6512BC playing|Angels We Have Heard on High|9.7|96000 | dac 96000, hog -1
+10:58:24.853 PLAY local 1DA889411C9D7DC7
+10:58:24.892 S playing|Angels We Have Heard on High|9.8|96000 | dac 96000, hog -1
+10:58:26.259 S playing|2010-09-04|0.8|32000 | dac 96000, hog -1
+10:58:27.631 S playing|2010-09-04|2.2|32000 | dac 32000, hog -1
+10:58:28.960 S playing|2010-09-04|3.5|32000 | dac 32000, hog -1
+10:58:30.303 S playing|2010-09-04|4.8|32000 | dac 32000, hog -1
+10:58:31.649 S playing|2010-09-04|6.2|32000 | dac 32000, hog -1
+10:58:32.963 S playing|2010-09-04|7.5|32000 | dac 32000, hog -1
+10:58:34.302 S playing|2010-09-04|8.8|32000 | dac 32000, hog -1
+10:58:35.346 RESULT 1DA889411C9D7DC7 playing|2010-09-04|9.9|32000 | dac 32000, hog -1
+10:58:35.346 PLAY local D640817D12E2BA53
+10:58:35.782 S playing|2010-09-04|10.3|32000 | dac 32000, hog -1
+10:58:37.241 S playing|2015-02-22 Lent 1|1.0|44100 | dac 44100, hog -1
+10:58:38.580 S playing|2015-02-22 Lent 1|2.5|44100 | dac 44100, hog -1
+10:58:39.942 S playing|2015-02-22 Lent 1|3.8|44100 | dac 44100, hog -1
+10:58:41.304 S playing|2015-02-22 Lent 1|5.2|44100 | dac 44100, hog -1
+10:58:42.646 S playing|2015-02-22 Lent 1|6.6|44100 | dac 44100, hog -1
+10:58:43.984 S playing|2015-02-22 Lent 1|7.9|44100 | dac 44100, hog -1
+10:58:45.348 S playing|2015-02-22 Lent 1|9.3|44100 | dac 44100, hog -1
+10:58:45.812 RESULT D640817D12E2BA53 playing|2015-02-22 Lent 1|9.7|44100 | dac 44100, hog -1
+10:58:45.812 PLAY local A556377CC6AE7D4A
+10:58:46.665 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|0.2|96000 | dac 44100, hog -1
+10:58:48.012 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|1.6|96000 | dac 96000, hog -1
+10:58:49.361 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|2.9|96000 | dac 96000, hog -1
+10:58:50.696 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|4.2|96000 | dac 96000, hog -1
+10:58:52.027 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|5.6|96000 | dac 96000, hog -1
+10:58:53.385 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|6.9|96000 | dac 96000, hog -1
+10:58:54.720 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|8.3|96000 | dac 96000, hog -1
+10:58:56.058 S playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|9.6|96000 | dac 96000, hog -1
+10:58:56.258 RESULT A556377CC6AE7D4A playing|Stricken, Smitten, And Afflicted: A Lenten Plainsong|9.8|96000 | dac 96000, hog -1
+10:58:56.258 PLAY local 65DCE7D347274320
+10:58:57.395 S playing|2010-08-08|0.5|22050 | dac 96000, hog -1
+10:58:58.773 S playing|2010-08-08|1.9|22050 | dac 32000, hog -1
+10:59:00.107 S playing|2010-08-08|3.3|22050 | dac 32000, hog -1
+10:59:01.503 S playing|2010-08-08|4.6|22050 | dac 32000, hog -1
+10:59:02.868 S playing|2010-08-08|6.0|22050 | dac 32000, hog -1
+10:59:04.203 S playing|2010-08-08|7.4|22050 | dac 32000, hog -1
+10:59:05.563 S playing|2010-08-08|8.7|22050 | dac 32000, hog -1
+10:59:06.756 RESULT 65DCE7D347274320 playing|2010-08-08|9.9|22050 | dac 32000, hog -1
+10:59:06.756 PLAY local 182F2F709F1CAF36
+10:59:06.884 S playing|2010-08-08|10.0|22050 | dac 32000, hog -1
+10:59:08.230 S playing|2012-01-22|0.8|48000 | dac 32000, hog -1
+10:59:09.584 S playing|2012-01-22|2.2|48000 | dac 48000, hog -1
+10:59:10.928 S playing|2012-01-22|3.5|48000 | dac 48000, hog -1
+10:59:12.286 S playing|2012-01-22|4.9|48000 | dac 48000, hog -1
+10:59:13.629 S playing|2012-01-22|6.2|48000 | dac 48000, hog -1
+10:59:14.978 S playing|2012-01-22|7.6|48000 | dac 48000, hog -1
+10:59:16.318 S playing|2012-01-22|8.9|48000 | dac 48000, hog -1
+10:59:17.253 RESULT 182F2F709F1CAF36 playing|2012-01-22|9.9|48000 | dac 48000, hog -1
+10:59:17.253 PLAY local 6235EFA204E00EBA
+10:59:17.624 S stopped||| | dac 48000, hog -1
+10:59:19.099 S playing|The Cross of Christ|1.1|96000 | dac 96000, hog -1
+10:59:20.436 S playing|The Cross of Christ|2.4|96000 | dac 96000, hog -1
+10:59:21.771 S playing|The Cross of Christ|3.7|96000 | dac 96000, hog -1
+10:59:23.114 S playing|The Cross of Christ|5.1|96000 | dac 96000, hog -1
+10:59:24.464 S playing|The Cross of Christ|6.4|96000 | dac 96000, hog -1
+10:59:25.810 S playing|The Cross of Christ|7.8|96000 | dac 96000, hog -1
+10:59:27.161 S playing|The Cross of Christ|9.1|96000 | dac 96000, hog -1
+10:59:27.730 RESULT 6235EFA204E00EBA playing|The Cross of Christ|9.7|96000 | dac 96000, hog -1
+10:59:27.730 PLAY local 76EF5C075D0064B2
+10:59:28.495 S playing|2010-09-18|0.2|32000 | dac 96000, hog -1
+10:59:29.912 S playing|2010-09-18|1.6|32000 | dac 32000, hog -1
+10:59:31.263 S playing|2010-09-18|2.8|32000 | dac 32000, hog -1
+10:59:32.587 S playing|2010-09-18|4.1|32000 | dac 32000, hog -1
+10:59:33.930 S playing|2010-09-18|5.5|32000 | dac 32000, hog -1
+10:59:35.271 S playing|2010-09-18|6.8|32000 | dac 32000, hog -1
+10:59:36.613 S playing|2010-09-18|8.1|32000 | dac 32000, hog -1
+10:59:37.954 S playing|2010-09-18|9.5|32000 | dac 32000, hog -1
+10:59:38.184 RESULT 76EF5C075D0064B2 playing|2010-09-18|9.7|32000 | dac 32000, hog -1
+10:59:38.184 PLAY local D6C722BB76FCED72
+10:59:39.295 S playing|Lent 5 (4-1-87) Jn 6-1-40|0.5|44100 | dac 32000, hog -1
+10:59:40.664 S playing|Lent 5 (4-1-87) Jn 6-1-40|1.8|44100 | dac 44100, hog -1
+10:59:42.122 S playing|Lent 5 (4-1-87) Jn 6-1-40|3.2|44100 | dac 44100, hog -1
+10:59:43.461 S playing|Lent 5 (4-1-87) Jn 6-1-40|4.6|44100 | dac 44100, hog -1
+10:59:44.845 S playing|Lent 5 (4-1-87) Jn 6-1-40|6.0|44100 | dac 44100, hog -1
+10:59:46.190 S playing|Lent 5 (4-1-87) Jn 6-1-40|7.4|44100 | dac 44100, hog -1
+10:59:47.545 S playing|Lent 5 (4-1-87) Jn 6-1-40|8.7|44100 | dac 44100, hog -1
+10:59:48.688 RESULT D6C722BB76FCED72 playing|Lent 5 (4-1-87) Jn 6-1-40|9.9|44100 | dac 44100, hog -1
+10:59:48.850 === END std_local
+10:59:48.869 S playing|Lent 5 (4-1-87) Jn 6-1-40|10.0|44100 | dac 44100, hog -1
+10:59:50.209 S paused|Lent 5 (4-1-87) Jn 6-1-40|9.5|44100 | dac 44100, hog -1
+10:59:51.553 S paused|Lent 5 (4-1-87) Jn 6-1-40|9.5|44100 | dac 44100, hog -1
+10:59:51.861 === PHASE cleanup
+10:59:52.611 playlist zz-nativerate-bench-local left: 0
+10:59:52.843 S stopped||| | dac 44100, hog -1
+10:59:52.912 playlist zz-nativerate-bench-streams left: 0
+10:59:52.912 === END cleanup
+10:59:54.143 S stopped||| | dac 44100, hog -1
+10:59:55.535 S stopped||| | dac 44100, hog -1
+restored: PreferRendererEngine=1 pid=98604
+DELL U2723QE: now 48000, hog -1, rates [32000, 44100, 48000]
+MacBook Pro Speakers: now 44100, hog -1, rates [44100, 48000, 88200, 96000]
+Nativerate: now 44100, hog -1, rates [44100, 48000, 88200, 96000, 176400, 192000]
+Babyface Pro (73020432): now 44100, hog 98604, rates [32000, 44100, 48000, 88200, 96000, 176400, 192000]
+Loopback Audio: now 44100, hog -1, rates [44100, 48000, 88200, 96000, 176400, 192000]
