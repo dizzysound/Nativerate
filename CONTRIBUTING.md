@@ -19,6 +19,14 @@ helps everyone with the same device.
 Build instructions are in the [README](README.md#build-it); the virtual output device is in
 [`HALPlugin/`](HALPlugin/README.md).
 
+Before opening a pull request, run the checks that apply:
+
+```sh
+./scripts/tests/run.sh          # pure-logic tests
+./scripts/typecheck/check.sh    # compile the app sources with SwiftPM
+./HALPlugin/test_sanitizers.sh  # driver changes: ASan/UBSan and ThreadSanitizer
+```
+
 - Open an issue before starting anything large, so we can agree on the approach.
 - Keep pull requests to one change, and say in the description how you tested it and on what
   hardware.

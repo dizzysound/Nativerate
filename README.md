@@ -2,8 +2,9 @@
 
 # Nativerate
 
-Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**, with
-no resampling and no wrong-rate audio at the start of a track. It lives in the menu bar.
+Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**. In
+Exclusive Mode nothing is resampled and tracks don't start at the wrong rate (see
+[Known issues](#known-issues) for the exception). It lives in the menu bar.
 
 It started as a fork of [vincentneo/LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher)
 and has grown into a separate app. It keeps upstream's sample-rate switching and adds Exclusive Mode.
@@ -28,9 +29,16 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   virtual device's clock follows the DAC's, so nothing is resampled.
 - At a sample-rate change it catches the end of the old track, pauses Music, switches the DAC,
   rewinds and plays, so no track starts at the wrong rate. Local files and Apple Music streams both
-  work. Same-rate and gapless changes pass through untouched.
+  work. Same-rate and gapless changes pass through untouched. A skip, or a seek well into the new
+  track, made while a switch holds Music paused is kept. A late line in Music's log in mid-track
+  changes only the label in the menu and never interrupts the audio; a rate correction in a track's
+  first seconds still pauses briefly.
+- If the DAC doesn't offer a track's rate, Nativerate uses the nearest one it has (or, with
+  **Settings > Prefer closest sample rate multiple**, a multiple or divisor of it first). That track
+  is resampled, so it isn't bit-perfect.
 - Other apps and alert sounds go elsewhere (the Mac's built-in speakers by default, your choice under Other apps and alerts), so they never mix into the DAC's stream.
-- The volume keys drive the DAC's own volume and mute (4 dB per step); the audio stays at unity.
+- The volume keys drive the DAC's own volume and mute (4 dB per step on a DAC with decibel controls);
+  the audio stays at unity.
 - **A DAC with no volume control** (many fixed-output DACs and some USB DACs; the keys then change nothing
   and the DAC plays at full level): mute still works, as silence. The first time you lower the volume or
   press mute on such a DAC, Nativerate says so in a notification. To make the keys work, turn on **Settings > Software
@@ -50,12 +58,13 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
 - Optional, off by default: **Settings > Inter-sample overshoot protection**, a fixed -3.0 dB on
   the output for loud masters that peak above full scale between samples. With it on, the output is
   no longer bit-perfect (Bit-perfect check says so).
-- A window points out Music settings that defeat bit-perfect playback (AutoMix/Crossfade, Sound
-  Check, EQ, volume below 100).
+- A window points out Music settings that defeat clean or bit-perfect playback (AutoMix/Crossfade,
+  Sound Check, Lossless Audio off, EQ, volume below 100).
 
 With Exclusive Mode on, the menu shows the rate and the track's bit depth, for example "44.1 kHz / 24 bit". It says "lossy"
 for a lossy track (AAC or MP3), and "? bit" when the depth isn't known yet, for example when Music
-reused a decoder and logged nothing new for the track.
+reused a decoder and logged nothing new for the track. A lossless stream that drops to its lossy
+version (on a slow network) reads "lossy", and reads lossless again if the lossless version returns.
 
 The **Bit-perfect check…** menu item opens a window that reports whether your current path is bit-perfect and, if not, why. It checks when you open it (and on Refresh), never in the background. The Dolby Atmos line shows only while an Apple Music subscription stream is the current track.
 
@@ -77,7 +86,9 @@ DAC's rate or take the DAC for itself; Nativerate does both, for Apple Music str
 **Sound Check.** The Music settings window, its notification and the top menu line warn about Sound Check when Music's own setting is on. The Bit-perfect check window reports any Sound Check scaling Music logs for the current track, with its scalar.
 - Music's Sound Check line is only written when a track starts, so the window cannot see a change made mid-track until the next track.
 
-<p align="center"><img src="docs/menu.png" width="307" alt="The Nativerate menu: 44.1 kHz on an AudioQuest DragonFly Black, with Exclusive Mode checked and Output device, Other apps and alerts, Bit-perfect check, Settings, About and Quit."></p>
+The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Output device**,
+**Other apps and alerts** (with Exclusive Mode on), **Bit-perfect check…**, **Settings**,
+**About Nativerate** and **Quit Nativerate**.
 
 Tested on macOS 26 and 27 with a Neumann MT 48, an RME Babyface Pro, an AudioQuest DragonFly and a
 MacBook Pro's speakers.
@@ -94,21 +105,24 @@ takes a minute and helps the next person with the same DAC.
 ## Try it
 
 Download the latest release from [Releases](https://github.com/dizzysound/Nativerate/releases).
-It's ad-hoc signed and not notarized, so:
+From 0.21.1 it is signed with an Apple Developer ID and notarized by Apple.
 
-1. Unzip it into `~/Applications` (not an iCloud-synced Desktop or Documents folder).
-2. Right-click **Nativerate** > **Open** the first time.
+1. Unzip it into `/Applications` or `~/Applications` (not an iCloud-synced Desktop or Documents
+   folder).
+2. Open **Nativerate**. macOS may ask you to confirm that you want to open a downloaded app.
 3. Quit the original LosslessSwitcher if it's running. Nativerate has its own bundle id
    (`com.dizzysound.Nativerate`; dev builds use `.dev`), so its settings start fresh and both apps can be installed.
 4. In its menu (a speaker icon in the menu bar): **Install Exclusive Mode driver…** (asks for an
    administrator password; audio restarts for a moment). Exclusive Mode turns on when it's done;
    it can't be turned on without the driver.
 5. Allow **Microphone** (the engine reads the virtual device's input to play it to the DAC) and
-   **Automation** for Music. Each new copy of an ad-hoc build asks again.
+   **Automation** for Music. macOS keeps these grants across updates. Coming from 0.20.x or earlier
+   (ad-hoc signed), it asks once more.
 
 **Coming from LosslessSwitcher or an earlier fork build?** The driver's device was called
-"LosslessSwitcher" before plug-in 1.2.0. Nativerate offers the driver update on launch; accept it and
-the device appears as "Nativerate" in Sound settings.
+"LosslessSwitcher" before plug-in 1.2.0. Nativerate offers the driver update when Exclusive Mode
+starts (also under **Settings > Exclusive Mode driver > Update…**); accept it and the device appears as
+"Nativerate" in Sound settings.
 
 To remove it: **Settings > Exclusive Mode driver > Remove…**, then delete the app. The engine log is
 `~/Library/Logs/Nativerate-ExclusiveMode.log`.
@@ -149,11 +163,14 @@ cd Nativerate
 RELEASE=1 ./scripts/typecheck/make_xcode_dev_app.sh  # release build: ~/Desktop/Nativerate-<version>.zip
 ```
 
-The script runs `xcodebuild` with the dev bundle id, ad-hoc signing and the **hardened runtime
-off**: with it on, library validation refuses the embedded ad-hoc `MediaRemoteAdapter.framework` at
-launch. A signed, notarized build needs a Developer ID (the project's team setting is still upstream's).
-The Xcode build runs `HALPlugin/build.sh` to build the plug-in into the app's Resources; see
-[`HALPlugin/README.md`](HALPlugin/README.md) for building, testing and installing it by hand.
+The bench build is ad-hoc signed with the **hardened runtime off**: with it on, library validation
+refuses the embedded ad-hoc `MediaRemoteAdapter.framework` at launch. With `RELEASE=1` the script
+signs with your Developer ID Application certificate and the hardened runtime if your keychain has
+one, and otherwise falls back to ad-hoc. To notarize, and for the full release script, see
+[`docs/SIGNING-AND-NOTARIZATION.md`](docs/SIGNING-AND-NOTARIZATION.md) (the Xcode project's team
+setting is still upstream's; the scripts override it). The Xcode build runs `HALPlugin/build.sh` to
+build the plug-in into the app's Resources; see [`HALPlugin/README.md`](HALPlugin/README.md) for
+building, testing and installing it by hand.
 
 ## Known issues
 
@@ -164,6 +181,10 @@ The Xcode build runs `HALPlugin/build.sh` to build the plug-in into the app's Re
 - Exclusive Mode plays 0.35-0.75 s behind Music (Settings > Switch margin, 0.5 s by default); video
   stays in sync because the driver reports it.
 - Music's AutoMix blends tracks, so a clean switch isn't possible; turn it off.
+- Rare: Music logs a stream's format more than 3 s after the track starts, and the track then plays
+  at the wrong rate.
+- The menu can read "lossy" for a fraction of a second when Music logs a stream's lossy format just
+  before its lossless one.
 
 ## Troubleshooting
 
@@ -186,7 +207,7 @@ LosslessSwitcher is Copyright Vincent Neo and contributors; see
 
 ## Tested devices and reports
 
-Nativerate's tested-device list starts empty; it's built by its users. If it works for you, or
+Nativerate's tested-device list is built by its users. If it works for you, or
 it doesn't, **open a pull request that edits this section** with a row for your setup, or an issue
 if you'd rather not edit the README.
 
@@ -199,15 +220,13 @@ if you'd rather not edit the README.
 If something goes wrong, **attach your logs**: in the app's menu, open **About Nativerate** and choose
 **Export logs…**. It writes one zip with the engine logs of the last three runs, every audio
 device's state (every stream and all physical formats each stream supports), the app's and Music's
-settings, the filtered system log around Core Audio and Music,
-and crash reports from the last 14 days. It's built for debugging, so look inside before you post it
-publicly: it lists running processes and your device names. A report with that zip attached is far
-easier to act on.
+settings, the last 4 hours of the system log filtered to Core Audio and Music, and crash reports of
+Nativerate and the audio server from the last 14 days. It's built for debugging, so look inside before
+you post it publicly: it lists running processes, your device names and track names. A report with
+that zip attached is far easier to act on.
 
 ## Dependencies
 
 - [Sweep](https://github.com/JohnSundell/Sweep), by @JohnSundell, an easy-to-use Swift `String` scanner.
-- [SimplyCoreAudio](https://github.com/rnine/SimplyCoreAudio), by @rnine, a framework that makes Core Audio much easier to use.
 - [mediaremote-adapter](https://github.com/dizzysound/mediaremote-adapter), for reading what Music is playing
   through MediaRemote.
-- [PrivateMediaRemote](https://github.com/PrivateFrameworks/MediaRemote), by @DimitarNestorov, for the private media remote framework.
