@@ -16,7 +16,11 @@ enum SourceInference {
     /// case: the lossless decoder plays, and off the grids can be Music's volume or Sound Check (pastor Mac,
     /// 2026-10-29: "Love In The Past Tense", 24 bit at 96k, AAC at the start, labeled lossy; its plain 24-bit
     /// tracks are off both grids too). The start then counts only when nothing readable in Music changes samples.
-    static func offGridIsLossy(trackStartedLossy: Bool, upgradedToLossless: Bool = false, sourceKnown: Bool, newestDecoderLossy: Bool, musicLeavesSamplesAlone: () -> Bool) -> Bool {
+    ///
+    /// `lossyRendition`: a track decided lossless logged a lossy line and no lossless one since (a stream that drops
+    /// to AAC on a slow network). Off the grids after the await for the lossless audio, it is playing that rendition.
+    static func offGridIsLossy(trackStartedLossy: Bool, upgradedToLossless: Bool = false, sourceKnown: Bool, newestDecoderLossy: Bool, lossyRendition: Bool = false, musicLeavesSamplesAlone: () -> Bool) -> Bool {
+        if lossyRendition { return musicLeavesSamplesAlone() }
         if trackStartedLossy { return !upgradedToLossless || musicLeavesSamplesAlone() }
         return !sourceKnown && newestDecoderLossy && musicLeavesSamplesAlone()
     }
@@ -125,6 +129,12 @@ enum SourceInference {
         guard streamed, !lossless.contains(where: { $0.rate == musicRate }) else { return (musicRate, false) }
         guard let own = lossless.last else { return (musicRate, true) }
         return (own.rate, false)
+    }
+
+    /// A lossless line for a track labeled lossy, too late to be an upgrade that switches: the label alone follows it,
+    /// and the samples check it. Only at the track's rate, and not in its last 13 s, when the line is the next track's.
+    static func lateLineRelabelsLossless(sourceLossy: Bool, lossless: Bool, atTrackRate: Bool, left: TimeInterval) -> Bool {
+        sourceLossy && lossless && atTrackRate && left > 13
     }
 
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line

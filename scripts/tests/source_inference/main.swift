@@ -438,5 +438,18 @@ do {
     check("R3 a local file keeps Music's rate", r([age], streamed: false).rate == 44100 && !r([age], streamed: false).unverified, true)
 }
 
+do {
+    // a stream that drops to its lossy rendition mid-track (a slow network) changes the label, and back again
+    check("downgrade: off the grid after its lossy line is lossy",
+          SourceInference.offGridIsLossy(trackStartedLossy: false, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, lossyRendition: true, musicLeavesSamplesAlone: { true }), true)
+    check("downgrade: not when Music changes the samples",
+          SourceInference.offGridIsLossy(trackStartedLossy: false, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, lossyRendition: true, musicLeavesSamplesAlone: { false }), false)
+    check("late upgrade: a lossless line at its rate relabels",
+          SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: true, left: 200), true)
+    check("late upgrade: not the next track's pre-roll", SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: true, left: 11), false)
+    check("late upgrade: not another rate's line", SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: false, left: 200), false)
+    check("late upgrade: nothing to do for a lossless label", SourceInference.lateLineRelabelsLossless(sourceLossy: false, lossless: true, atTrackRate: true, left: 200), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

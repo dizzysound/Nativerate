@@ -379,5 +379,17 @@ do {
           StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(-0.05), deferredAt: t0, deferredPausedAt: paused) == .stale, true)
 }
 
+do {
+    // bench 2026-12-07: A Story Never Told's own 48k line came 3.002 s after its Playing, 432 s before its end. The
+    // engine armed the boundary latch at once, took a quiet moment for the boundary and held the output for 4 s.
+    check("late line: mid-track, no latch until a new track's Playing", StallPolicy.armsLatchAtLine(left: 431.97), false)
+    check("late line: a pre-roll near the end still arms", StallPolicy.armsLatchAtLine(left: 11), true)
+    check("late line: unreadable time left arms, as before", StallPolicy.armsLatchAtLine(left: 0), true)
+    // a skip's Playing comes with its decoder line (within 0.01 s in the bench logs)
+    let t0 = MonotonicInstant(seconds: 100)
+    check("late line: a Playing with it is the skip", StallPolicy.playingConfirmsSkip(lineAt: t0, playingAt: t0.addingTimeInterval(0.01)), true)
+    check("late line: a Playing seconds later is not", StallPolicy.playingConfirmsSkip(lineAt: t0, playingAt: t0.addingTimeInterval(4.7)), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

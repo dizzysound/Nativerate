@@ -109,6 +109,17 @@ enum StallPolicy {
         at < deferredAt ? .stale : .replaces(pausedAt: deferredPausedAt)
     }
 
+    /// Whether a decoder line for another rate, `left` s before the playing track ends (0: unreadable), arms the
+    /// boundary latch at once. Not mid-track: the line can be the playing track's own, arriving late, and the latch
+    /// took the next quiet moment for a track boundary and held the output for 4 s. Audio that is playing is never
+    /// interrupted on a decoder line alone; a skip is latched when its Playing comes (`playingConfirmsSkip`).
+    static func armsLatchAtLine(left: TimeInterval) -> Bool { left <= 13 }
+
+    /// A skip's Playing comes with its decoder line (within 0.01 s in the bench logs).
+    static func playingConfirmsSkip(lineAt: MonotonicInstant, playingAt: MonotonicInstant) -> Bool {
+        abs(playingAt.timeIntervalSince(lineAt)) <= 1
+    }
+
     /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
     /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
     /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.

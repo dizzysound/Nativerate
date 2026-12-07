@@ -279,6 +279,8 @@ final class VirtualDeviceEngine {
     private var trackStartedLossy = false // this track had a lossy decoder of its own (a stream's start)
     private var upgradedToLossless = false // ... and its lossless decoder took over (the lossless upgrade ran)
     private var newestDecoderLossy = false // when the track was decided, the newest decoder line (the one Music may have reused) was lossy
+    private var lossyRendition = false // decided lossless, then a lossy line and no lossless one since
+    private var skipLineAt: MonotonicInstant? // another rate's line mid-track: latched only if a new track's Playing comes with it
     private var gridInferredLossy = false // off every grid with nothing in Music changing samples: lossy
     private var latchedAt: MonotonicInstant?
     private var gatePending = false
@@ -662,7 +664,7 @@ final class VirtualDeviceEngine {
         depthFromLine = false; depthAdopted = false; decisionLineAt = nil
         takeBackLine = false; takeBackLossyAt = nil; ownLosslessLine = false; wantBits = nil; appliedWant = nil
         sourceLossy = false; sourceKnown = true; trackStartedLossy = false
-        upgradedToLossless = false; newestDecoderLossy = false; gridInferredLossy = false
+        upgradedToLossless = false; newestDecoderLossy = false; gridInferredLossy = false; lossyRendition = false; skipLineAt = nil
         latchedAt = nil; gatePending = false; lastNewTrackAt = nil; ownLinesUntil = nil
         trackRate = nil; musicRateUnverified = false; awaiting = nil
         gateMarkedAt = nil; gateWaitsForMusic = false; regateOnSilence = false
@@ -1851,6 +1853,11 @@ final class VirtualDeviceEngine {
             marker.store(g, ordering: .releasing)
             preLatchedAtGap = true
         }
+        // the skip a line announced: arm the boundary latch now that its Playing is here
+        if let l = skipLineAt, StallPolicy.playingConfirmsSkip(lineAt: l, playingAt: at), !gatePending, latchedAt == nil, armedAt == nil {
+            armAt = MonotonicInstant.now; armForSkip = true
+        }
+        skipLineAt = nil
         lastTrackID = pid
         soundCheckTrackStarted(at: at)
         settingsCheckDue = true // after the rate decision below: the loop runs it
@@ -2113,9 +2120,9 @@ final class VirtualDeviceEngine {
         // was lossy (Music reuses a decoder across same-format tracks and logs no line: coffee, "Get
         // Behind the Mule" on Another Day's AAC decoder). With no such line it stays "? bit".
         if v == 0, !sourceLossy {
-            gridInferredLossy = SourceInference.offGridIsLossy(trackStartedLossy: trackStartedLossy, upgradedToLossless: upgradedToLossless, sourceKnown: sourceKnown, newestDecoderLossy: newestDecoderLossy, musicLeavesSamplesAlone: musicLeavesSamplesAlone)
+            gridInferredLossy = SourceInference.offGridIsLossy(trackStartedLossy: trackStartedLossy, upgradedToLossless: upgradedToLossless, sourceKnown: sourceKnown, newestDecoderLossy: newestDecoderLossy, lossyRendition: lossyRendition, musicLeavesSamplesAlone: musicLeavesSamplesAlone)
         }
-        let why = v == 0 ? "on neither the 16- nor the 24-bit grid (\(o24) of \(nz) samples): \(sourceLossy ? "lossy" : gridInferredLossy ? (trackStartedLossy ? "lossy (it started on a lossy decoder)" : "lossy (no decoder line of its own, the decoder it reused is lossy; Music's volume 100, Sound Check and Sound Enhancer off)") : !sourceKnown ? "no decoder line of its own, so lossy or changed by Music" : "Music changes them (volume, Sound Check, EQ) or the source is float")"
+        let why = v == 0 ? "on neither the 16- nor the 24-bit grid (\(o24) of \(nz) samples): \(sourceLossy ? "lossy" : gridInferredLossy ? (lossyRendition ? "lossy (on its lossy rendition since a lossy decoder line)" : trackStartedLossy ? "lossy (it started on a lossy decoder)" : "lossy (no decoder line of its own, the decoder it reused is lossy; Music's volume 100, Sound Check and Sound Enhancer off)") : !sourceKnown ? "no decoder line of its own, so lossy or changed by Music" : "Music changes them (volume, Sound Check, EQ) or the source is float")"
             : near16 ? "\(o24) of \(nz) samples within 1/64 of a 16-bit step but not on it: rounded in the playback path, not bit-exact"
             : near24 ? "\(o24) of \(nz) samples off the 24-bit grid, \(f24) of \(low) low-level ones past 3/8 of a step: rounded in the playback path, not bit-exact"
             : v == 24 ? "\(o16) of \(nz) samples off the 16-bit grid, all on the 24-bit grid" : "all \(nz) on the 16-bit grid"
@@ -2164,7 +2171,7 @@ final class VirtualDeviceEngine {
         resetGrid()
         trackStartedLossy = false; upgradedToLossless = false
         newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
-        takeBackLine = false; takeBackLossyAt = nil
+        takeBackLine = false; takeBackLossyAt = nil; lossyRendition = false
         // decided on a lossless line of its own (one after its Playing, or within 3 s before it, as depthTrusted)
         ownLosslessLine = lossless && (lineAt.map { tPlay.timeIntervalSince($0) <= 3 } ?? false)
         trackRate = rate
@@ -2258,6 +2265,19 @@ final class VirtualDeviceEngine {
         if !lossless, !sourceLossy, sourceKnown, awaiting == nil, playingTracksLine {
             if gridMeter.awaitUntil == nil { log("lossy decoder line (\(Int(rate)) Hz) for a track decided lossless: measuring the depth again once the lossless rendition is back on the grid (up to 10 s)") }
             restartGridAwaiting(SourceInference.lossyRenditionAwait)
+            lossyRendition = true
+        }
+        // the lossless decoder is back: measure again, so a label the lossy rendition turned lossy follows it
+        if lossless, playingTracksLine || (lossyRendition && rate == trackRate && (scripts.remaining() ?? 0) > 13) {
+            if gridInferredLossy, lossyRendition { restartGridAwaiting(SourceInference.lossyRenditionAwait) }
+            lossyRendition = false
+        }
+        // A lossy label too late for the upgrade below to switch: the label alone follows the lossless line
+        if lossless, sourceLossy, pendingUpgrade == nil, awaiting == nil, !inRoutine, playing,
+           SourceInference.lateLineRelabelsLossless(sourceLossy: sourceLossy, lossless: lossless, atTrackRate: rate == trackRate, left: scripts.remaining() ?? 0) {
+            log("a late lossless line at \(Int(rate)) Hz: the label follows it; playback is left alone")
+            setSource(bits, lossy: false)
+            restartGridAwaiting(SourceInference.lossyRenditionAwait)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
         // lossless stream runs at another one. The upgrade switches again, as for a lossy start. Not gated on
@@ -2297,14 +2317,20 @@ final class VirtualDeviceEngine {
               at.timeIntervalSince(lastNewTrackAt ?? .distantPast) > 2,
               neededRate(rate) != nil || (rate == curRate && !(lossless && bits == nil) && formatDiffers(curRate, want: wantInt(preRoll ? bits : nil, lossless: lossless))) else { return }
         let left = scripts.remaining() ?? 0
-        let delay = left > 13 ? 0 : max(0, left - 1.5)
+        // More than 13 s left: a skip, a pre-roll set up early (Babyface bench: 105 s before the end of a streamed
+        // track), or the playing track's own line, late. Nothing playing is interrupted on the line alone: a skip is
+        // latched when its Playing comes, a pre-roll 1.5 s before the end.
+        guard StallPolicy.armsLatchAtLine(left: left) else {
+            skipLineAt = at
+            lateArmAt = MonotonicInstant.now.addingTimeInterval(left - 1.5)
+            log("decoder line for \(Int(rate)) Hz mid-track (\(String(format: "%.2f", left)) s left): playback is left alone; arming the boundary latch in \(String(format: "%.2f", left - 1.5)) s, or when a new track's Playing comes with it")
+            return
+        }
+        let delay = max(0, left - 1.5)
         armAt = MonotonicInstant.now.addingTimeInterval(delay)
-        armForSkip = left > 13
-        // More than 13 s left: a skip (Music leaves zeros now), or a pre-roll set up early (Babyface
-        // bench: 105 s before the end of a streamed track; the 5 s arm expired and the boundary cut
-        // at the play position). Cover both: arm now, and again 1.5 s before the end.
-        lateArmAt = left > 13 ? MonotonicInstant.now.addingTimeInterval(left - 1.5) : nil
-        log("next track needs \(Int(rate)) Hz; \(String(format: "%.2f", left)) s left, arming the boundary latch in \(String(format: "%.2f", delay)) s\(lateArmAt != nil ? " and again in \(String(format: "%.2f", left - 1.5)) s" : "")")
+        armForSkip = false
+        lateArmAt = nil
+        log("next track needs \(Int(rate)) Hz; \(String(format: "%.2f", left)) s left, arming the boundary latch in \(String(format: "%.2f", delay)) s")
     }
 
     private func tickLatchAndGate() {
@@ -2670,7 +2696,7 @@ final class VirtualDeviceEngine {
             rate = streamRate?.rate ?? own ?? file ?? recent
             resetGrid()
             trackStartedLossy = false; upgradedToLossless = false
-            takeBackLossyAt = nil
+            takeBackLossyAt = nil; lossyRendition = false
             // only a line at the rate the track plays at: another rate's is another track's or decoder's
             let trackLine = rate.flatMap { r in
                 SourceInference.takeBackSourceLine(decoderRates.filter { $0.date > since }.map { DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless) }, rate: r)
