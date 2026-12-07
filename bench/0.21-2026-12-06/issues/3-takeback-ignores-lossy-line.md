@@ -1,3 +1,5 @@
+> **Correction (2026-12-06):** the premise of this draft is wrong. Music's raw log shows the track was a 24-bit ALAC stream and the engine labeled it correctly; see #125 (retitled) and REPORT.md.
+
 ## Summary
 A lossy track started while the engine was stepped aside was never labeled lossy. The take-back path decided the rate from Music's catalog rate and logged no source decision. Music's only decoder lines for the track were `44100.0 Hz (lossy)`, three of them. The depth check then found the samples off every grid and blamed Music's settings ("Music changes them (volume, Sound Check, EQ)"), with "Music's log said 24 bit". The previous track was a 24-bit WAV, so that 24 bit looks carried over. Seen 1 of 1. This is the opposite of the "lossy on lossless" reports: here a lossy track reads as lossless.
 
