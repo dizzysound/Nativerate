@@ -53,6 +53,17 @@ class Console {
     }
 
     static func getRecentEntries(type: EntryType) throws -> [SimpleConsole] {
+        // Prefer the single shared `/usr/bin/log stream` observer for Core Audio decoder lines so
+        // standard mode and Exclusive Mode never duplicate `OSLogStore.local()` polling alongside `log stream`.
+        if type == .coreAudio {
+            MusicLogObserver.shared.ensureStarted()
+            let streamed = MusicLogObserver.shared.recentEntries(within: 10.0)
+                .filter { $0.message.contains("ACAppleLosslessDecoder.cpp") && $0.message.contains("Input format:") }
+                .map { SimpleConsole(date: $0.wallClock, message: $0.message) }
+            if !streamed.isEmpty {
+                return streamed
+            }
+        }
         var messages = [SimpleConsole]()
         let store: OSLogStore
         do {

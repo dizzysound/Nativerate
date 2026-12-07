@@ -82,54 +82,99 @@ final class VirtualOutputPlugin: ObservableObject {
         }
     }
 
-    /// Installs (or replaces) the bundled plug-in atomically: stages to `.new` with root:wheel ownership
-    /// and world-readable permissions before swapping over the existing bundle so a failed copy never
-    /// leaves the system without a driver. Runs `done` on the main thread with success.
+    /// Static AppleScript templates receiving all paths as `argv` items (zero shell or AppleScript string interpolation).
+    private static let installAppleScript = """
+    on run argv
+        set srcPath to quoted form of (item 1 of argv)
+        set dstPath to quoted form of (item 2 of argv)
+        set stagedPath to quoted form of (item 3 of argv)
+        set backupPath to quoted form of (item 4 of argv)
+        set promptText to item 5 of argv
+        set cmd to "/bin/rm -rf " & stagedPath & " " & backupPath & " && " & ¬
+            "/usr/bin/ditto " & srcPath & " " & stagedPath & " && " & ¬
+            "/usr/bin/xattr -cr " & stagedPath & " && " & ¬
+            "/usr/sbin/chown -R root:wheel " & stagedPath & " && " & ¬
+            "/bin/chmod -R a+rX " & stagedPath & " && " & ¬
+            "( [ ! -e " & dstPath & " ] || /bin/mv " & dstPath & " " & backupPath & " ) && " & ¬
+            "( /bin/mv " & stagedPath & " " & dstPath & " || ( [ ! -e " & backupPath & " ] || /bin/mv " & backupPath & " " & dstPath & "; exit 1 ) ) && " & ¬
+            "/bin/rm -rf " & backupPath & " && " & ¬
+            "/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod"
+        do shell script cmd with administrator privileges with prompt promptText
+    end run
+    """
+
+    private static let removeAppleScript = """
+    on run argv
+        set dstPath to quoted form of (item 1 of argv)
+        set promptText to item 2 of argv
+        set cmd to "/bin/rm -rf " & dstPath & " && /bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod"
+        do shell script cmd with administrator privileges with prompt promptText
+    end run
+    """
+
+    /// Validates that the bundled HAL plug-in exists, contains its Mach-O binary and Info.plist,
+    /// and has a safe file path free of control characters before requesting administrator elevation.
+    static func validateBundledDriver(at url: URL) -> URL? {
+        let resolved = url.standardizedFileURL
+        let path = resolved.path
+        guard !path.isEmpty,
+              !path.contains("\0"), !path.contains("\n"), !path.contains("\r") else { return nil }
+        let fm = FileManager.default
+        let plist = resolved.appendingPathComponent("Contents/Info.plist").path
+        let binary = resolved.appendingPathComponent("Contents/MacOS/LSOutput").path
+        guard fm.fileExists(atPath: plist), fm.fileExists(atPath: binary) else { return nil }
+        return resolved
+    }
+
+    /// Installs (or replaces) the bundled plug-in atomically: validates the bundle, stages to `.new`
+    /// with quarantine cleared (`xattr -cr`), `root:wheel` ownership, and world-readable permissions,
+    /// swaps atomically with rollback on failure, and restarts `coreaudiod` via `launchctl kickstart`.
+    /// Runs `done` on the main thread with success.
     func install(done: @escaping (Bool) -> Void) {
         guard !busy else { done(false); return }
-        guard let src = bundledURL else {
-            lastError = "This build has no LSOutput.driver in its Resources."
+        guard let rawSrc = bundledURL, let src = Self.validateBundledDriver(at: rawSrc) else {
+            lastError = "This build has no valid LSOutput.driver in its Resources."
             done(false)
             return
         }
         let dst = Self.installPath
         let staged = dst + ".new"
         let backup = dst + ".old"
-        // coreaudiod loads plug-ins as _coreaudiod: everything must be world-readable (a build made
-        // under umask 027 shipped Info.plist 0640, and the device never appeared).
-        let shell = """
-        /bin/rm -rf \(q(staged)) \(q(backup)) && \
-        /usr/bin/ditto \(q(src.path)) \(q(staged)) && \
-        /usr/sbin/chown -R root:wheel \(q(staged)) && \
-        /bin/chmod -R a+rX \(q(staged)) && \
-        ( [ ! -e \(q(dst)) ] || /bin/mv \(q(dst)) \(q(backup)) ) && \
-        /bin/mv \(q(staged)) \(q(dst)) && \
-        /bin/rm -rf \(q(backup)) && \
-        (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)
-        """
-        run(shell: shell,
-            prompt: "Nativerate wants to install its virtual output device. Audio restarts for a moment.",
-            done: done)
+        run(
+            script: Self.installAppleScript,
+            arguments: [
+                src.path,
+                dst,
+                staged,
+                backup,
+                "Nativerate wants to install its virtual output device. Audio restarts for a moment.",
+            ],
+            done: done
+        )
     }
 
     func remove(done: @escaping (Bool) -> Void) {
         guard !busy else { done(false); return }
-        run(shell: "/bin/rm -rf \(q(Self.installPath)) && (/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true)",
-            prompt: "Nativerate wants to remove its virtual output device. Audio restarts for a moment.",
-            done: done)
+        run(
+            script: Self.removeAppleScript,
+            arguments: [
+                Self.installPath,
+                "Nativerate wants to remove its virtual output device. Audio restarts for a moment.",
+            ],
+            done: done
+        )
     }
 
     /// One administrator prompt; then waits for coreaudiod to be back (up to 10 s).
-    private func run(shell: String, prompt: String, done: @escaping (Bool) -> Void) {
+    private func run(script: String, arguments: [String], done: @escaping (Bool) -> Void) {
         guard !busy else { done(false); return }
         busy = true
         lastError = nil
         DispatchQueue.global(qos: .userInitiated).async {
-            let source = "do shell script \"\(Self.escape(shell))\" with administrator privileges with prompt \"\(Self.escape(prompt))\""
             let ok: Bool
             let message: String?
             let cancelled: Bool
-            switch OsascriptRunner.run(source, timeout: 120) {
+            switch OsascriptRunner.run(script, arguments: arguments, timeout: 120) {
             case .output:
                 ok = true
                 message = nil
@@ -146,9 +191,9 @@ final class VirtualOutputPlugin: ObservableObject {
             }
             if ok {
                 // coreaudiod restarts under launchd; wait until it lists devices again
-                let end = Date().addingTimeInterval(10)
+                let end = MonotonicInstant.now.addingTimeInterval(10)
                 Thread.sleep(forTimeInterval: 1)
-                while Date() < end, !Self.halResponds() { Thread.sleep(forTimeInterval: 0.2) }
+                while MonotonicInstant.now < end, !Self.halResponds() { Thread.sleep(forTimeInterval: 0.2) }
                 Thread.sleep(forTimeInterval: 0.5)
             }
             DispatchQueue.main.async {
@@ -165,17 +210,6 @@ final class VirtualOutputPlugin: ObservableObject {
         var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         return AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size) == noErr && size > 0
-    }
-
-    /// Single-quoted for the shell.
-    private func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-
-    /// Escaped for an AppleScript string literal (including CR and LF).
-    private static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\n", with: "\\n")
     }
 }
 
@@ -244,7 +278,7 @@ final class DriverUpdatePrompt: ObservableObject {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9, 1.2.1 = 10, 1.3.0 = 11).
+    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9, 1.2.1 = 10, 1.3.0 = 11, 1.4.0 = 12).
     static func missing(installedBuild b: Int) -> [String] {
         var m: [String] = []
         if b < 6 { m.append("Other apps' sound is mixed into Music on the DAC, so playback isn't bit-perfect. Newer drivers send other apps and alert sounds to the Mac's speakers.") }
@@ -252,6 +286,7 @@ final class DriverUpdatePrompt: ObservableObject {
         if b < 8 { m.append("Video can run ahead of its sound: the driver doesn't report Exclusive Mode's delay (1.1.6).") }
         if b < 9 { m.append("The device still appears as \"LosslessSwitcher\" in Sound settings; newer drivers name it Nativerate (1.2.0).") }
         if b < 11 { m.append("Older drivers can deadlock or drop rate switches under load and use blocking locks on the audio thread (fixed in 1.3.0).") }
+        if b < 12 { m.append("Eliminates data races in clock-snapshot and zero-timestamp ring reads under concurrent audio I/O (fixed in 1.4.0).") }
         return m
     }
 }

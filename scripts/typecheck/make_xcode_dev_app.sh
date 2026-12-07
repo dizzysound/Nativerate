@@ -5,11 +5,16 @@
 # "Nativerate.app" (bundle id com.dizzysound.Nativerate), default ~/Desktop/Nativerate-<version>.zip.
 # Universal (arm64 + x86_64).
 # Xcode embeds MediaRemoteAdapter's resource bundle inside the signed app (no /Users/Shared workaround).
-# For a signed release build with hardened runtime enabled, set CODE_SIGN_IDENTITY="Developer ID Application: ..."
-# and DEVELOPMENT_TEAM=<team-id> with RELEASE=1.
+#
+# Developer ID signing & notarization:
+#   - When RELEASE=1 and CODE_SIGN_IDENTITY is unset, automatically detects an installed
+#     "Developer ID Application" certificate from the keychain (falls back to ad-hoc "-" if none).
+#   - Set NOTARY_PROFILE="<keychain-profile>" (created via `xcrun notarytool store-credentials`)
+#     to automatically notarize, staple, and Gatekeeper-verify the built .app before zipping.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 RELEASE=${RELEASE:-}
+NOTARY_PROFILE=${NOTARY_PROFILE:-}
 REV=$(git rev-parse --short HEAD)
 DIRTY=$(git diff --quiet HEAD -- Nativerate HALPlugin || echo "-dirty")
 COMMIT="${REV}${DIRTY}"
@@ -25,11 +30,40 @@ else
   RUN="Quit the regular Nativerate if it runs, then open Nativerate Dev."
 fi
 
-SIGN_ID=${CODE_SIGN_IDENTITY:--}
+detect_app_identity() {
+  security find-identity -v -p codesigning 2>/dev/null \
+    | grep '"Developer ID Application:' \
+    | head -n 1 \
+    | sed -E 's/.*"([^"]+)".*/\1/' || true
+}
+
+extract_team_id() {
+  echo "$1" | sed -nE 's/.*\(([A-Z0-9]{10})\).*/\1/p'
+}
+
+SIGN_ID=${CODE_SIGN_IDENTITY:-}
+if [ -z "$SIGN_ID" ] && { [ -n "$RELEASE" ] || [ -n "$NOTARY_PROFILE" ]; }; then
+  SIGN_ID=$(detect_app_identity)
+fi
+SIGN_ID=${SIGN_ID:--}
+
 DEV_TEAM=${DEVELOPMENT_TEAM:-}
-if [ -n "$RELEASE" ] && [ "$SIGN_ID" != "-" ]; then
+if [ -z "$DEV_TEAM" ] && [ "$SIGN_ID" != "-" ]; then
+  DEV_TEAM=$(extract_team_id "$SIGN_ID")
+fi
+
+if [ -n "$NOTARY_PROFILE" ] && [ "$SIGN_ID" = "-" ]; then
+  echo "error: NOTARY_PROFILE is set but no Developer ID Application certificate was found (set CODE_SIGN_IDENTITY)" >&2
+  exit 1
+fi
+
+if [ "$SIGN_ID" != "-" ]; then
   HARDENED=YES
-  SIGN_NOTE="Signed ($SIGN_ID, hardened runtime enabled)."
+  if [ -n "$NOTARY_PROFILE" ]; then
+    SIGN_NOTE="Developer ID signed & Apple notarized ($SIGN_ID)."
+  else
+    SIGN_NOTE="Developer ID signed ($SIGN_ID, hardened runtime enabled)."
+  fi
 else
   HARDENED=NO
   SIGN_NOTE="Ad-hoc signed: each copy asks again for Microphone and Automation (Music)."
@@ -44,7 +78,8 @@ trap cleanup EXIT
 
 # Never mask xcodebuild exit status behind grep/sort pipes.
 if ! xcodebuild -project Nativerate.xcodeproj -scheme Nativerate -configuration Release -derivedDataPath "$DD" \
-  CODE_SIGN_IDENTITY="$SIGN_ID" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$DEV_TEAM" ENABLE_HARDENED_RUNTIME="$HARDENED" \
+  CODE_SIGN_IDENTITY="$SIGN_ID" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$DEV_TEAM" \
+  ENABLE_HARDENED_RUNTIME="$HARDENED" OTHER_CODE_SIGN_FLAGS="--timestamp" \
   PRODUCT_BUNDLE_IDENTIFIER="$BID" LS_GIT_COMMIT="$COMMIT" build >"$DD/build.log" 2>&1; then
   grep -E "error:|BUILD FAILED" "$DD/build.log" || tail -n 50 "$DD/build.log"
   exit 1
@@ -52,16 +87,51 @@ fi
 grep -E "BUILD SUCCEEDED" "$DD/build.log" || true
 
 OUT="$DD/out"; mkdir -p "$OUT"
-ditto "$DD/Build/Products/Release/Nativerate.app" "$OUT/$APP.app"
-codesign --verify --deep --strict "$OUT/$APP.app"
-P="$OUT/$APP.app/Contents/Resources/LSOutput.driver/Contents/Info.plist"
+APP_PATH="$OUT/$APP.app"
+ditto "$DD/Build/Products/Release/Nativerate.app" "$APP_PATH"
+
+# Re-sign nested code inside-out with Hardened Runtime + secure timestamp when using Developer ID
+# so Apple notarization verifies every nested binary/bundle cleanly without get-task-allow.
+if [ "$SIGN_ID" != "-" ]; then
+  ENTITLEMENTS="Nativerate/Nativerate.entitlements"
+  if [ -d "$APP_PATH/Contents/Resources/LSOutput.driver" ]; then
+    codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP_PATH/Contents/Resources/LSOutput.driver"
+  fi
+  if [ -d "$APP_PATH/Contents/Frameworks" ]; then
+    find "$APP_PATH/Contents/Frameworks" -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -print0 \
+      | while IFS= read -r -d '' item; do
+          codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$item"
+        done
+  fi
+  codesign --force --sign "$SIGN_ID" --options runtime --timestamp --entitlements "$ENTITLEMENTS" "$APP_PATH"
+fi
+
+codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+P="$APP_PATH/Contents/Resources/LSOutput.driver/Contents/Info.plist"
 [ "$(stat -f %Lp "$P")" = 644 ] || { echo "error: LSOutput.driver Info.plist is not world-readable" >&2; exit 1; }
+
+if [ -n "$NOTARY_PROFILE" ]; then
+  NOTARY_ZIP="$DD/notary-submit.zip"
+  ditto -c -k --keepParent "$APP_PATH" "$NOTARY_ZIP"
+  echo "Submitting $APP.app for Apple notarization (profile: $NOTARY_PROFILE)..."
+  xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP_PATH"
+  xcrun stapler validate "$APP_PATH"
+  spctl --assess --type execute --verbose=4 "$APP_PATH"
+fi
+
+if [ -n "$NOTARY_PROFILE" ]; then
+  OPEN_STEP="2. Open $APP.app directly (signed and Apple-notarized; no Gatekeeper workaround needed)."
+else
+  OPEN_STEP="2. Right-click the app > Open the first time (or: xattr -dr com.apple.quarantine \"$APP.app\")."
+fi
+
 cat > "$OUT/README.txt" <<TXT
 $APP ${VER:+$VER }(branch $(git rev-parse --abbrev-ref HEAD) of dizzysound/Nativerate, $COMMIT, Xcode build $(date '+%Y-%m-%d %H:%M')).
 Universal (Apple Silicon and Intel). $SIGN_NOTE
 
-1. Unzip anywhere local (~/Applications is good; not an iCloud-synced Desktop or Documents).
-2. Right-click the app > Open the first time (or: xattr -dr com.apple.quarantine "$APP.app").
+1. Unzip anywhere local (/Applications or ~/Applications; not an iCloud-synced Desktop or Documents).
+$OPEN_STEP
 3. $RUN No setup script is needed.
 4. Menu-bar item (a speaker icon; on a notched MacBook it can hide under the notch):
    Install Exclusive Mode Driver... (administrator password; audio restarts for a moment; it turns

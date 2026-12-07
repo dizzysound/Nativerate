@@ -47,21 +47,21 @@ enum StallPolicy {
         static let repauseInterval: TimeInterval = 1.5 // a failed re-pause is asked again after this
         static let pollInterval: TimeInterval = 1.5 // Music is looked at this often even without a Playing notice
         static let echoWindow: TimeInterval = 2 // a Playing this soon after a pause command is Music's own, not a listener's play
-        private var commandEnd = Date.distantPast // a Playing from before this was covered by the last pause command
-        private var pauseLanded = Date.distantPast // the last pause command that found Music playing: Music's own Playing can follow it
+        private var commandEnd = MonotonicInstant.distantPast // a Playing from before this was covered by the last pause command
+        private var pauseLanded = MonotonicInstant.distantPast // the last pause command that found Music playing: Music's own Playing can follow it
         private var playPending = false
         private var playFromListener = false // a pending Playing came after the echo window
         private var commanded = false // a pause script has run
         private var callerPaused = false // a caller of the switch paused Music before it started
-        private var nextRepause = Date.distantPast
-        private var nextPoll = Date.distantPast
+        private var nextRepause = MonotonicInstant.distantPast
+        private var nextPoll = MonotonicInstant.distantPast
         private(set) var listenerPaused = false
 
         /// `notices`: every Music notice since the last call. True when the engine must run its pause
         /// script now (a Playing arrived, or it is time to look), then report it with `pauseSent`.
         /// `final`: the last look before Music is played again: always asks, so a play whose Playing notice
         /// was missed (the engine waits without looking) is found from the state.
-        mutating func observe(notices: [(playing: Bool, at: Date)], now: Date, final: Bool = false) -> Bool {
+        mutating func observe(notices: [(playing: Bool, at: MonotonicInstant)], now: MonotonicInstant, final: Bool = false) -> Bool {
             for n in notices where n.playing && n.at > commandEnd {
                 playPending = true
                 if n.at > pauseLanded.addingTimeInterval(Self.echoWindow) { playFromListener = true }
@@ -77,7 +77,7 @@ enum StallPolicy {
         /// The result of the pause script: `prior` is Music's state when it ran (nil: the script failed),
         /// `to` when it returned. `byCaller`: a caller of the switch had paused Music already, so a paused
         /// state at the first command is not the listener's.
-        mutating func pauseSent(prior: String?, to: Date, byCaller: Bool = false) {
+        mutating func pauseSent(prior: String?, to: MonotonicInstant, byCaller: Bool = false) {
             if byCaller { callerPaused = true } // kept if this script failed: a later first look must not blame the listener
             guard let prior else { return } // no news: a pending Playing stays pending
             commandEnd = to

@@ -336,7 +336,7 @@ enum AudioSnapshot {
             s += "\n== \(CA.string(d, kAudioObjectPropertyName)) (id \(d)) \(flags.joined(separator: ", "))\n"
             s += "uid \(CA.string(d, kAudioDevicePropertyDeviceUID)); model \(CA.string(d, kAudioDevicePropertyModelUID)); maker \(CA.string(d, kAudioObjectPropertyManufacturer))\n"
             s += "transport \(fourCC(CA.transport(d))); alive \(get(d, kAudioDevicePropertyDeviceIsAlive, UInt32(0))); running \(get(d, kAudioDevicePropertyDeviceIsRunning, UInt32(0))); running somewhere \(CA.runningSomewhere(d) ? 1 : 0); hog owner \(CA.hogOwner(d))\n"
-            s += "nominal \(CA.nominal(d)) Hz; available \(CA.nominalRates(d).map { "\(Int($0))" }.joined(separator: " ")); clock domain \(get(d, kAudioDevicePropertyClockDomain, UInt32(0)))\n"
+            s += "nominal \(CA.nominal(d)) Hz; available \(CA.nominalRates(d).map { "\(Int($0))" }.joined(separator: " ")); clock domain \(get(d, kAudioDevicePropertyClockDomain, UInt32(0))); io workgroup \(CA.ioThreadWorkgroup(d) != nil ? "present" : "none")\n"
             for (scope, streams, label) in [(kAudioObjectPropertyScopeOutput, out, "output"), (kAudioObjectPropertyScopeInput, inp, "input")] where !streams.isEmpty {
                 s += "\(label): latency \(get(d, kAudioDevicePropertyLatency, UInt32(0), scope)), safety offset \(get(d, kAudioDevicePropertySafetyOffset, UInt32(0), scope)), buffer \(get(d, kAudioDevicePropertyBufferFrameSize, UInt32(0))) frames\n"
                 for st in streams {

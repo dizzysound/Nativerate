@@ -6,12 +6,11 @@
 //
 
 import Cocoa
-import SimplyCoreAudio
 
 class DeviceMenuItem: NSMenuItem {
-    var device: AudioDevice?
+    var device: HALAudioDevice?
     
-    init(title string: String, action selector: Selector?, keyEquivalent charCode: String, device: AudioDevice? = nil) {
+    init(title string: String, action selector: Selector?, keyEquivalent charCode: String, device: HALAudioDevice? = nil) {
         self.device = device
         super.init(title: string, action: selector, keyEquivalent: charCode)
     }

@@ -37,8 +37,8 @@ enum OsascriptRunner {
         for p in procs {
             if p.isRunning { p.terminate() }
         }
-        let deadline = Date().addingTimeInterval(0.5)
-        while Date() < deadline && procs.contains(where: { $0.isRunning }) {
+        let deadline = MonotonicInstant.now.addingTimeInterval(0.5)
+        while MonotonicInstant.now < deadline && procs.contains(where: { $0.isRunning }) {
             Thread.sleep(forTimeInterval: 0.02)
         }
         for p in procs where p.isRunning {
@@ -47,10 +47,14 @@ enum OsascriptRunner {
         }
     }
 
-    static func run(_ source: String, timeout: TimeInterval) -> Outcome {
+    static func run(_ source: String, arguments: [String] = [], timeout: TimeInterval) -> Outcome {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", source]
+        if arguments.isEmpty {
+            process.arguments = ["-e", source]
+        } else {
+            process.arguments = ["-e", source, "--"] + arguments
+        }
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err

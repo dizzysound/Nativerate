@@ -25,7 +25,10 @@ Custom properties (CFNumber / CFDictionary, device object):
 
 Build: `./build.sh` (clang, ad-hoc signed; the app's build scripts run it and copy the bundle into
 Contents/Resources). Test in-process before installing: `clang -O1 -o harness harness.c -framework
-CoreAudio -framework CoreFoundation && ./harness LSOutput.driver`. Install/update/remove from the app
-(menu "Settings > Exclusive Mode driver", one administrator prompt, restarts coreaudiod) or by hand:
-`sudo ditto LSOutput.driver /Library/Audio/Plug-Ins/HAL/LSOutput.driver && sudo killall coreaudiod`.
+CoreAudio -framework CoreFoundation && ./harness LSOutput.driver`, or run `./test_sanitizers.sh`
+for full ASan/UBSan and ThreadSanitizer verification. Install/update/remove from the app
+(menu "Settings > Exclusive Mode driver", one administrator prompt, restarts coreaudiod via
+`launchctl kickstart`), build a `.pkg` via `scripts/make_driver_pkg.sh`, or install by hand:
+`sudo ditto LSOutput.driver /Library/Audio/Plug-Ins/HAL/LSOutput.driver && sudo xattr -cr /Library/Audio/Plug-Ins/HAL/LSOutput.driver && sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod`.
+See `docs/ARCHITECTURE.md` for the AudioServerPlugIn vs. AudioDriverKit evaluation.
 Research history: github.com/dizzysound/music-tap-spike (branch vdevice), vdev/.

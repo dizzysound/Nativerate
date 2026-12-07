@@ -114,7 +114,7 @@ class Defaults: ObservableObject {
         }
     }
 
-    /// RendererEngine owns rate switching and plays Music's audio through a process tap.
+    /// Exclusive Mode (`VirtualDeviceEngine`) owns rate switching and bit-perfect DAC playback via `LSOutput.driver`.
     @Published var userPreferRendererEngine: Bool {
         willSet {
             UserDefaults.standard.set(newValue, forKey: Self.kUserPreferRendererEngine)

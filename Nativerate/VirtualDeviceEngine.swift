@@ -34,7 +34,6 @@ import AppKit
 import AVFoundation
 import CoreAudio
 import Foundation
-import SimplyCoreAudio
 import Synchronization
 import SwiftUI
 import UserNotifications
@@ -171,14 +170,15 @@ final class VirtualDeviceEngine {
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var serviceRestartListener: AudioObjectPropertyListenerBlock?
+    private var devicesListener: AudioObjectPropertyListenerBlock?
     private var slot = EngineSlot()        // taken from start() until the engine thread's end is seen
     private var finished: DispatchGroup?   // left when the engine thread ends; can be waited on more than once
     private var generation = 0             // which start() a thread belongs to
 
     // inbox, under inboxLock (NSCondition so the engine loop wakes immediately on events without 100 Hz polling)
     private let inboxLock = NSCondition()
-    private var infoInbox: [(Date, [AnyHashable: Any])] = []
-    private var lineInbox: [(Date, String)] = []
+    private var infoInbox: [(MonotonicInstant, [AnyHashable: Any])] = []
+    private var lineInbox: [(MonotonicInstant, String)] = []
     private var soundChecks = SoundCheckHistory()  // Music's Sound Check lines from the same stream
     private var stopRequested = false
     private var stopAbandoned = false     // stop() gave up waiting for the thread and restored the output itself
@@ -186,13 +186,10 @@ final class VirtualDeviceEngine {
     private var sleepRequested = false
     private var wakeRequested = false
     private var serviceRestarted = false
+    private var devicesChanged = false
     private var pausedBySwitchAtStop = false  // engine thread only: a switch left Music paused when stop() came
-    private var logProcess: Process?       // the `log stream` that feeds lineInbox
-    private var logPipe: Pipe?
-    private var logProcessStart = Date()
-    private var lastStreamLineAt: Date?    // when the stream last delivered a line
+    private var logSubscriptionID: UUID?   // subscription to the shared MusicLogObserver
     private var feedNotes: [String] = []   // what the stream's supervisor wants in the engine log
-    private var feedQuickDeaths = 0        // the stream ended within 30 s, in a row: past 5 it backs off until step-aside/take-back
 
     private func wakeEngineLoopLocked() {
         inboxLock.signal()
@@ -200,13 +197,11 @@ final class VirtualDeviceEngine {
 
     private func stopDecoderLogProcess() {
         inboxLock.lock()
-        let old = logProcess; logProcess = nil
-        let oldPipe = logPipe; logPipe = nil
+        let sub = logSubscriptionID; logSubscriptionID = nil
         inboxLock.unlock()
-        oldPipe?.fileHandleForReading.readabilityHandler = nil
-        try? oldPipe?.fileHandleForReading.close()
-        old?.terminationHandler = nil
-        if old?.isRunning == true { old?.terminate() }
+        if let sub {
+            MusicLogObserver.shared.unsubscribe(sub)
+        }
     }
 
     // engine thread
@@ -228,19 +223,19 @@ final class VirtualDeviceEngine {
     private let curRateA = Atomic<Int>(44100)
     private var playing = false
     private var lastTrackID: Int64?
-    private typealias DecoderLine = (date: Date, rate: Float64, bits: Int?, lossless: Bool)
+    private typealias DecoderLine = (date: MonotonicInstant, rate: Float64, bits: Int?, lossless: Bool)
     private var decoderRates: [DecoderLine] = []
     /// Lossless lines with a depth that came while a track played and are not its own setup: the next
     /// track's pre-roll (local files 8-12 s before the end, streams up to ~265 s), so their depth is that
     /// track's. A lossless line at the rate of a still-lossy track is its own late upgrade, not a
     /// pre-roll (Coffee bench: Hey Jack Kerouac's 16-bit upgrade, 15 s before the 24-bit Mountains).
-    private var preRollLines: [Date] = []
-    private var lossyTrackAt: Date?
-    private var lossyStartAt: Date? // like lossyTrackAt, but the first lossless line does not clear it
-    private var pendingUpgrade: (rate: Float64, bits: Int?, lineAt: Date)?
-    private var armAt: Date?
-    private var armedAt: Date?
-    private var lateArmAt: Date? // a pre-roll line that came early: arm again 1.5 s before the end
+    private var preRollLines: [MonotonicInstant] = []
+    private var lossyTrackAt: MonotonicInstant?
+    private var lossyStartAt: MonotonicInstant? // like lossyTrackAt, but the first lossless line does not clear it
+    private var pendingUpgrade: (rate: Float64, bits: Int?, lineAt: MonotonicInstant)?
+    private var armAt: MonotonicInstant?
+    private var armedAt: MonotonicInstant?
+    private var lateArmAt: MonotonicInstant? // a pre-roll line that came early: arm again 1.5 s before the end
     private var armForSkip = false
     // Source depth from the samples themselves (A counts Music's nonzero samples off the 16- and 24-bit
     // grids; Music at volume 100 hands its decoder's samples through unchanged, so a 16-bit source sits
@@ -255,24 +250,24 @@ final class VirtualDeviceEngine {
     // step, against 23-25% for any real level change down to -0.01 dB (simulated on the same file).
     private let gridLow = Atomic<Int>(0), gridFar24 = Atomic<Int>(0)
     private var gridLast = (0, 0, 0, 0, 0, 0)     // A's counters at the last check
-    private var gridLastAt = Date.distantPast     // and when
+    private var gridLastAt = MonotonicInstant.distantPast     // and when
     private var gridTotal = (0, 0, 0, 0, 0, 0)    // clean windows of this track
     private var gridPending: (Int, Int, Int, Int, Int, Int)? // the last clean window, counted once the next is clean too
     private var gridNear = false // the verdict's depth is near its grid (rounded in the playback path), not on it
-    private var lastInfoAt = Date.distantPast
+    private var lastInfoAt = MonotonicInstant.distantPast
     /// Music's play/pause notices in arrival order, collected while a switch waits for the DAC.
-    private var noticeTap: [(playing: Bool, at: Date)]?
-    private var gridSince: Date?
+    private var noticeTap: [(playing: Bool, at: MonotonicInstant)]?
+    private var gridSince: MonotonicInstant?
     private var gridVerdict: Int? // 16, 24, or 0 = on neither grid
     // after a lossless upgrade: skip windows until one is on the 24-bit grid (Music still plays the
     // buffered lossy start for a second or two after the ALAC line), at most until this time
-    private var gridAwaitClean: Date?
+    private var gridAwaitClean: MonotonicInstant?
     private var logBits: Int?     // the depth Music's log gave for the track
     private var depthFromLine = false // the track's depth came from a decoder line of its own: later lines in its window are the next track's
     private var depthAdopted = false // that line came in the track's window, not right after the line the decision was taken on: it may be the next track's, so the grid can still correct it
-    private var decisionLineAt: Date? // the decoder line the decision was taken on, when it was
+    private var decisionLineAt: MonotonicInstant? // the decoder line the decision was taken on, when it was
     private var takeBackLine = false  // a take-back took the track's lossless line: a lossy line later in its window doesn't mark it lossy
-    private var takeBackLossyAt: Date? // such a lossy line was skipped: the next lossless one restarts the grid, as the upgrade after a lossy start does
+    private var takeBackLossyAt: MonotonicInstant? // such a lossy line was skipped: the next lossless one restarts the grid, as the upgrade after a lossy start does
     private var wantBits: Int?    // 16/24/32: the track plays in the DAC's non-mixable integer format of that depth (Integer Mode)
     private var appliedWant: Int? // wantBits when the DAC's format was last set (nil: the option's format isn't on the DAC)
     private var sourceLossy = false // armAt is for a skip (the gap already went through A)
@@ -284,12 +279,12 @@ final class VirtualDeviceEngine {
     private var upgradedToLossless = false // ... and its lossless decoder took over (the lossless upgrade ran)
     private var newestDecoderLossy = false // when the track was decided, the newest decoder line (the one Music may have reused) was lossy
     private var gridInferredLossy = false // off every grid with nothing in Music changing samples: lossy
-    private var latchedAt: Date?
+    private var latchedAt: MonotonicInstant?
     private var gatePending = false
-    private var lastNewTrackAt: Date?
+    private var lastNewTrackAt: MonotonicInstant?
     // Decoder lines up to this time belong to the playing track: its own setup just after Playing
     // (streams and skips, ~0.4 s late) or the decoder a switch's rewind re-creates.
-    private var ownLinesUntil: Date?
+    private var ownLinesUntil: MonotonicInstant?
     private var trackRate: Float64? // the decoder rate decided for the playing track
     // trackRate came from Music alone for a streamed track, with no decoder line of its own yet. Music's
     // rate for a stream is its catalog AAC's, not the lossless stream's (GitHub #41: 44.1 for 48 and
@@ -297,22 +292,31 @@ final class VirtualDeviceEngine {
     private var musicRateUnverified = false
     // a new track whose decoder line hasn't come yet; fallback: the line to use if none comes
     // `musicRate`: the fallback is Music's rate for a streamed track, held back for the stream's own line
-    private var awaiting: (name: String, tPlay: Date, until: Date, fallback: DecoderLine?, musicRate: Bool)?
-    private var gateMarkedAt: Date?
+    private struct AwaitingTrack {
+        let name: String
+        let tPlay: MonotonicInstant
+        let until: MonotonicInstant
+        let fallback: DecoderLine?
+        let musicRate: Bool
+        let holdForLossless: Bool
+        var lossyFallback: DecoderLine?
+    }
+    private var awaiting: AwaitingTrack?
+    private var gateMarkedAt: MonotonicInstant?
     private var gateWaitsForMusic = false // after Music quit: the gate waits longer for its Playing
     private var regateOnSilence = false   // the gate let another sound through: close it when that ends
     private var musicPID: pid_t = 0
     // idle step-aside: Music not playing for RendererIdleSeconds -> DAC and default output given back
     private var steppedAside = false
     private var steppedAsideForSleep = false
-    private var idleSince: Date?
-    private var resumeInfo: (info: [AnyHashable: Any], at: Date)?
-    private var resumeRetryAt: Date? // after a failed take-back: Music plays to the DAC; no retry before this
+    private var idleSince: MonotonicInstant?
+    private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
+    private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
     private var musicListWrong = false
-    private var mutedRetryAt = Date.distantPast
-    private var missingDACUntil = Date.distantPast
+    private var mutedRetryAt = MonotonicInstant.distantPast
+    private var missingDACUntil = MonotonicInstant.distantPast
     private var dacMissingLogged = false
-    private var missingLSUntil = Date.distantPast
+    private var missingLSUntil = MonotonicInstant.distantPast
     // Music only (plug-in 1.1.4): what 'LSmx' holds (0 = off), the other apps' player
     private var musicOnlyPID: pid_t = 0
     private var alertsBefore = AudioObjectID(0) // the alert-sound device before this DAC was hogged
@@ -320,15 +324,15 @@ final class VirtualDeviceEngine {
     private let others = OthersPlayer()
     private var othersDevice = AudioObjectID(0) // where other apps should play (0: nowhere); kept while the player is down
     private var othersChoice: String? // the Other apps and alerts choice startOthers followed
-    private var othersRestartAt = Date.distantPast
+    private var othersRestartAt = MonotonicInstant.distantPast
     private let othersFeed = Atomic<Int>(0) // 1: A writes loopback channels 3-4 into others.ring
     private let othersBuild = BackgroundStart<OthersPlayer.Built>() // the player is built off the engine thread: a stalled coreaudiod must not hold a rate switch
     private var othersDone: ((Bool) -> Void)? // what to do when the player is up (or isn't); nil: nobody waits for it
     private var othersLaunched: (device: AudioObjectID, rate: Double)?
-    private var othersLaunchedAt = Date()
+    private var othersLaunchedAt = MonotonicInstant.now
     private var othersSlowLogged = false
     private let othersPeakA = Atomic<UInt32>(0) // A: peak |sample| on channels 3-4 since the last meter line (Float bits)
-    private var othersMeterAt = Date()
+    private var othersMeterAt = MonotonicInstant.now
 
     /// NSRunningApplication once said Music wasn't running while it played on as the same process
     /// (Babyface bench, twice; the "quit" held its audio at the gate for 4 s and dropped the next
@@ -342,12 +346,12 @@ final class VirtualDeviceEngine {
         if !musicListWrong { musicListWrong = true; log("NSRunningApplication lists no Music, but pid \(musicPID) is alive: still running") }
         return true
     }
-    private var strayMarkerAt: Date?
-    private var setUpAt: Date?
+    private var strayMarkerAt: MonotonicInstant?
+    private var setUpAt: MonotonicInstant?
     private var inputSeen = false
     private var inRoutine = false
-    private var deferredTrackNotice: (info: [AnyHashable: Any], at: Date)?
-    private var deferredPausedAt: Date?
+    private var deferredTrackNotice: (info: [AnyHashable: Any], at: MonotonicInstant)?
+    private var deferredPausedAt: MonotonicInstant?
     private var switches = 0
     private var scripts: RendererScripts!
     private let log = RendererLog()
@@ -445,14 +449,14 @@ final class VirtualDeviceEngine {
         print("[Exclusive Mode] virtual-device engine: start requested")
         inboxLock.lock()
         stopRequested = false; stopAbandoned = false; quickQuit = false
-        sleepRequested = false; wakeRequested = false; serviceRestarted = false
-        infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []; lastStreamLineAt = nil; feedQuickDeaths = 0
+        sleepRequested = false; wakeRequested = false; serviceRestarted = false; devicesChanged = false
+        infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []
         inboxLock.unlock()
         RendererOutput.shared.set(soundCheck: nil)
         observer = DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
             self.inboxLock.lock()
-            self.infoInbox.append((Date(), note.userInfo ?? [:]))
+            self.infoInbox.append((MonotonicInstant.now, note.userInfo ?? [:]))
             if self.infoInbox.count > 500 { self.infoInbox.removeFirst(self.infoInbox.count - 500) }
             self.wakeEngineLoopLocked()
             self.inboxLock.unlock()
@@ -472,6 +476,14 @@ final class VirtualDeviceEngine {
         }
         if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &restartAddr, listenerQueue, restartBlock) == noErr {
             serviceRestartListener = restartBlock
+        }
+        var devicesAddr = CA.addr(kAudioHardwarePropertyDevices)
+        let devicesBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.inboxLock.lock(); self.devicesChanged = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+        }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &devicesAddr, listenerQueue, devicesBlock) == noErr {
+            devicesListener = devicesBlock
         }
         startDecoderLog()
         let done = DispatchGroup()
@@ -500,6 +512,11 @@ final class VirtualDeviceEngine {
             var a = CA.addr(kAudioHardwarePropertyServiceRestarted)
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, listenerQueue, block)
             serviceRestartListener = nil
+        }
+        if let block = devicesListener {
+            var a = CA.addr(kAudioHardwarePropertyDevices)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, listenerQueue, block)
+            devicesListener = nil
         }
         stopDecoderLogProcess()
     }
@@ -570,120 +587,58 @@ final class VirtualDeviceEngine {
     }
 
     private func startDecoderLog() {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-        p.arguments = ["stream", "--style", "compact", "--predicate", "process == \"Music\" AND (eventMessage CONTAINS \"Input format:\" OR eventMessage CONTAINS \"Sound Check o\")"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        var partial = Data() // only touched by the serial readability handler; bytes, so a chunk ending inside a multi-byte character loses nothing
-        out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let chunk = h.availableData
-            if chunk.isEmpty { h.readabilityHandler = nil; return } // the stream closed: the termination handler restarts it
-            guard let self else { return }
-            partial.append(chunk)
-            if partial.count > 65_536 {
-                partial.removeAll(keepingCapacity: false)
-                return
-            }
-            var lines: [String] = []
-            while let nl = partial.firstIndex(of: 0x0A) {
-                lines.append(String(decoding: partial[partial.startIndex..<nl], as: UTF8.self))
-                partial.removeSubrange(partial.startIndex...nl)
-            }
-            guard !lines.isEmpty else { return }
-            let now = Date()
-            var sawSoundCheck = false
-            self.inboxLock.lock()
-            let scaledBefore = self.soundChecks.changesSamples()
-            for line in lines {
-                if let sc = SoundCheckLine.parse(line) { self.soundChecks.record(sc, at: now); sawSoundCheck = true } else { self.lineInbox.append((now, line)) }
-            }
-            if self.lineInbox.count > 1000 { self.lineInbox.removeFirst(self.lineInbox.count - 1000) }
-            self.lastStreamLineAt = now
-            let scaledAfter = self.soundChecks.changesSamples()
-            self.wakeEngineLoopLocked()
-            self.inboxLock.unlock()
-            if sawSoundCheck {
-                self.publishSoundCheck()
-                // the switch may read off in the preferences and only show here, after the check for the track ran
-                if scaledAfter != scaledBefore { MusicSettingsCheck.shared.recheck.store(1, ordering: .releasing) }
-            }
-        }
-        // Pastor, 2026-10-18: after a 3 h idle no decoder line reached the engine, though Music logged them
-        // (Old Brown Shoe was judged lossy for want of its own line). Whether the stream ended or stalled is
-        // not known: an ended one is started again here, a stalled one is replaced at the next step-aside.
-        p.terminationHandler = { [weak self] proc in
-            guard let self else { return }
-            self.inboxLock.lock()
-            let current = self.logProcess === proc && !self.stopRequested
-            let lived = Date().timeIntervalSince(self.logProcessStart)
-            if current { self.feedQuickDeaths = lived < 30 ? self.feedQuickDeaths + 1 : 0 }
-            let giveUp = self.feedQuickDeaths > 5
-            if current {
-                self.feedNotes.append(giveUp ? "decoder log stream keeps ending quickly (status \(proc.terminationStatus)); not starting it again until the next step-aside or a take-back without a decoder line of its own" : "decoder log stream ended (status \(proc.terminationStatus), after \(Int(lived)) s); starting it again")
+        stopDecoderLogProcess()
+        let subID = MusicLogObserver.shared.subscribe(
+            onLines: { [weak self] now, lines in
+                guard let self else { return }
+                var sawSoundCheck = false
+                self.inboxLock.lock()
+                let scaledBefore = self.soundChecks.changesSamples()
+                for line in lines {
+                    if let sc = SoundCheckLine.parse(line) {
+                        self.soundChecks.record(sc, at: now)
+                        sawSoundCheck = true
+                    } else {
+                        self.lineInbox.append((now, line))
+                    }
+                }
+                if self.lineInbox.count > 1000 { self.lineInbox.removeFirst(self.lineInbox.count - 1000) }
+                let scaledAfter = self.soundChecks.changesSamples()
+                self.wakeEngineLoopLocked()
+                self.inboxLock.unlock()
+                if sawSoundCheck {
+                    self.publishSoundCheck()
+                    // the switch may read off in the preferences and only show here, after the check for the track ran
+                    if scaledAfter != scaledBefore { MusicSettingsCheck.shared.recheck.store(1, ordering: .releasing) }
+                }
+            },
+            onNote: { [weak self] note in
+                guard let self else { return }
+                self.inboxLock.lock()
+                self.feedNotes.append(note)
                 if self.feedNotes.count > 100 { self.feedNotes.removeFirst(self.feedNotes.count - 100) }
                 self.wakeEngineLoopLocked()
+                self.inboxLock.unlock()
             }
-            self.inboxLock.unlock()
-            guard current, !giveUp else { return }
-            DispatchQueue.global().asyncAfter(deadline: .now() + (lived < 30 ? 30 : 1)) { [weak self] in
-                guard let self else { return }
-                self.inboxLock.lock(); let still = self.logProcess === proc && !self.stopRequested; self.inboxLock.unlock()
-                if still { self.startDecoderLog() }
-            }
-        }
-        // Spawn outside inboxLock so a slow fork/exec never blocks the main-thread notification observer.
-        inboxLock.lock(); let alreadyStopped = stopRequested; inboxLock.unlock()
-        if alreadyStopped { out.fileHandleForReading.readabilityHandler = nil; return }
-        p.standardInput = FileHandle.nullDevice
-        do {
-            try p.run()
-        } catch {
-            out.fileHandleForReading.readabilityHandler = nil
-            try? out.fileHandleForReading.close()
-            try? out.fileHandleForWriting.close()
-            inboxLock.lock()
-            feedNotes.append("could not start the decoder log stream: \(error)")
-            if feedNotes.count > 100 { feedNotes.removeFirst(feedNotes.count - 100) }
-            inboxLock.unlock()
-            return
-        }
-        try? out.fileHandleForWriting.close()
+        )
         inboxLock.lock()
         if stopRequested {
             inboxLock.unlock()
-            out.fileHandleForReading.readabilityHandler = nil
-            try? out.fileHandleForReading.close()
-            p.terminationHandler = nil
-            if p.isRunning { p.terminate() }
+            MusicLogObserver.shared.unsubscribe(subID)
             return
         }
-        let old = logProcess
-        let oldPipe = logPipe
-        logProcess = p
-        logPipe = out
-        logProcessStart = Date()
+        logSubscriptionID = subID
         inboxLock.unlock()
-        oldPipe?.fileHandleForReading.readabilityHandler = nil
-        try? oldPipe?.fileHandleForReading.close()
-        old?.terminationHandler = nil
-        if old?.isRunning == true { old?.terminate() }
     }
 
-    /// Replaces the `log stream` that feeds decoder lines (engine thread).
+    /// Replaces the shared `log stream` that feeds decoder lines (engine thread).
     private func restartDecoderLog(_ why: String) {
-        log("decoder log stream restarted: \(why)")
-        inboxLock.lock(); feedQuickDeaths = 0; inboxLock.unlock()
-        startDecoderLog()
+        MusicLogObserver.shared.restart(reason: why)
     }
 
-    /// For the engine log: whether the stream runs and how long ago it last delivered a line.
+    /// For the engine log: whether the shared stream runs and how long ago it last delivered a line.
     private func decoderFeedStatus() -> String {
-        inboxLock.lock(); defer { inboxLock.unlock() }
-        let running = logProcess?.isRunning == true
-        let last = lastStreamLineAt.map { "last line \(Int(Date().timeIntervalSince($0))) s ago" } ?? "no line yet this run"
-        return "decoder log stream \(running ? "running, started \(Int(Date().timeIntervalSince(logProcessStart))) s ago" : "NOT running"), \(last)"
+        MusicLogObserver.shared.statusSummary()
     }
 
     // MARK: - Engine thread
@@ -772,16 +727,38 @@ final class VirtualDeviceEngine {
         // setUp reads Music's state itself.
         inboxLock.lock(); let stale = infoInbox.count; infoInbox = []; inboxLock.unlock()
         if stale > 0 { log("dropped \(stale) Music notices from before setup") }
-        guard setUp() else {
-            othersBuild.abandon() // setUp can fail after it launched the player; nothing takes it while idle
+        // #119: Never strand Exclusive Mode silently idle if initial setUp() hits a transient window
+        // (such as LSOutput.driver's 2 s LS_BlinkDevice withdrawal after an unclean previous exit, or
+        // a DAC plugged in moments later). Retry immediately on kAudioHardwarePropertyDevices or every 5 s.
+        while !shouldStop && !setUp() {
+            othersBuild.abandon()
+            log("setup failed; waiting for audio devices to change or retrying in 5 s")
+            let retryAt = MonotonicInstant.now.addingTimeInterval(5)
+            while !shouldStop && MonotonicInstant.now < retryAt {
+                inboxLock.lock()
+                let changed = devicesChanged; devicesChanged = false
+                infoInbox = []; lineInbox = []; feedNotes = []
+                if changed {
+                    inboxLock.unlock()
+                    break
+                }
+                let rem = max(0, retryAt.timeIntervalSince(.now))
+                inboxLock.wait(until: Date().addingTimeInterval(min(rem, 0.5)))
+                inboxLock.unlock()
+            }
+            if !shouldStop {
+                inboxLock.lock(); infoInbox = []; inboxLock.unlock()
+            }
+        }
+        if shouldStop {
+            othersBuild.abandon()
             activeRecorder.store(0, ordering: .releasing)
             recorder?.finish(); recorder = nil
-            log("setup failed; engine idle until it is turned off")
-            waitWhileIdleUntilStop()
+            log("engine stopped before setup succeeded")
             log.close()
             return
         }
-        var lastCheck = Date(), lastPLL = Date(), lastStatus = Date(), lastFormatCheck = Date(), lastMusicOnly = Date()
+        var lastCheck = MonotonicInstant.now, lastPLL = MonotonicInstant.now, lastStatus = MonotonicInstant.now, lastFormatCheck = MonotonicInstant.now, lastMusicOnly = MonotonicInstant.now
         var releaseWhenIdleCached = UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle)
         var idleLimitCached: TimeInterval = {
             let v = UserDefaults.standard.double(forKey: "RendererIdleSeconds")
@@ -810,7 +787,7 @@ final class VirtualDeviceEngine {
                 tearDownDAC()
                 steppedAside = false; steppedAsideForSleep = false
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
-                if !shouldStop, !setUp() { missingLSUntil = Date().addingTimeInterval(5) }
+                if !shouldStop, !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
                 lastWatchA = aCycles.load(ordering: .relaxed); lastWatchB = bCycles.load(ordering: .relaxed)
                 stallCountA = 0; stallCountB = 0
@@ -832,14 +809,14 @@ final class VirtualDeviceEngine {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
                         procA = nil
-                        if !setUp() { missingLSUntil = Date().addingTimeInterval(5) }
+                        if !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                     }
                 } else if procB != nil {
                     checkFormat()
                 }
             }
             recorder?.drain()
-            let now = Date()
+            let now = MonotonicInstant.now
             let uptime = ProcessInfo.processInfo.systemUptime
             if uptime - lastWatchdogUptime >= 2 {
                 lastWatchdogUptime = uptime
@@ -897,7 +874,7 @@ final class VirtualDeviceEngine {
                 pendingUpgrade = nil
                 trackRate = up.rate
                 resetGrid()
-                gridAwaitClean = Date().addingTimeInterval(5)
+                gridAwaitClean = MonotonicInstant.now.addingTimeInterval(5)
                 depthFromLine = up.bits != nil
                 depthAdopted = false
                 decisionLineAt = up.lineAt
@@ -906,7 +883,7 @@ final class VirtualDeviceEngine {
                 setWantBits(up.bits, lossless: true)
                 if let r = neededRate(up.rate) {
                     log("lossless decoder at \(up.rate) Hz after a lossy start or Music's rate for a stream; switching again")
-                    switchRate(r, name: "(lossless upgrade)", tPlay: Date())
+                    switchRate(r, name: "(lossless upgrade)", tPlay: MonotonicInstant.now)
                 }
             }
             if now.timeIntervalSince(lastPLL) >= 0.5 { lastPLL = now; pll(); steerOthers(); checkGrid() }
@@ -940,7 +917,7 @@ final class VirtualDeviceEngine {
                 // wall clock and clock-lock state: the overnight coffee log needed both
                 let dacScalar = stampB.get().map { String(format: "%.6f", $0.2) } ?? "-"
                 let clock = procB == nil ? "stepped aside" : phase0 != nil ? "locked" : waitingForScalar ? "waiting (DAC scalar not steady, following it)" : "not locked"
-                log("\(Int(curRate)) Hz fill \(ring.fill) scalar \(String(format: "%.9f", lsScalar)) under \(ring.underruns.load(ordering: .relaxed)) over \(ring.overruns.load(ordering: .relaxed)); clock \(clock), DAC scalar \(dacScalar); \(RendererLog.wallClock.string(from: now))")
+                log("\(Int(curRate)) Hz fill \(ring.fill) scalar \(String(format: "%.9f", lsScalar)) under \(ring.underruns.load(ordering: .relaxed)) over \(ring.overruns.load(ordering: .relaxed)); clock \(clock), DAC scalar \(dacScalar); \(RendererLog.wallClock.string(from: Date()))")
                 if musicOnlyPID != 0 { log("music only: \(musicOnlyStatus())") }
             }
             // Adaptive condition wait: wakes immediately on inbox/stop/sleep/format events without 100 Hz idle polling.
@@ -1007,14 +984,15 @@ final class VirtualDeviceEngine {
     }
 
     private func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) -> Bool {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end {
+        let end = MonotonicInstant.now.addingTimeInterval(seconds)
+        while MonotonicInstant.now < end {
             if done() { return true }
             pump()
             recorder?.drain()
             inboxLock.lock()
             if !stopRequested && infoInbox.isEmpty && lineInbox.isEmpty {
-                inboxLock.wait(until: min(end, Date().addingTimeInterval(0.015)))
+                let rem = max(0, end.timeIntervalSince(.now))
+                inboxLock.wait(until: Date().addingTimeInterval(min(rem, 0.015)))
             }
             inboxLock.unlock()
         }
@@ -1027,7 +1005,22 @@ final class VirtualDeviceEngine {
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
-        guard let l = Self.findDevice() else { log("virtual device not found"); return false }
+        // #119: LSOutput.driver blinks offline for 2 s (LS_BlinkDevice) 3 s after a crashed prior renderer
+        // exits. Wait up to 6 s for it to reappear before declaring setup failed.
+        var foundDevice = Self.findDevice()
+        if foundDevice == nil {
+            let tWait = MonotonicInstant.now
+            log("virtual device not found; waiting up to 6 s for it to appear")
+            _ = waitPlain(6) {
+                if self.shouldStop { return true }
+                foundDevice = Self.findDevice()
+                return foundDevice != nil
+            }
+            if foundDevice != nil {
+                log("virtual device appeared after \(ms(tWait))")
+            }
+        }
+        guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
         ls = l
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
         let wasPlaying = musicPlaying()
@@ -1101,12 +1094,13 @@ final class VirtualDeviceEngine {
         dacStreamStart = selected.startChannel
         dacStreamChCount = selected.channelCount
         dacStereo = (selected.left, selected.right)
-        log("DAC \(CA.string(d, kAudioObjectPropertyName)) (\(dacUID)) @ \(CA.nominal(d)) Hz, stream \(dacOut) (ch \(dacStreamStart + 1)-\(dacStreamStart + dacStreamChCount), stereo \(dacStereo.0 + 1)/\(dacStereo.1 + 1)), hog owner \(CA.hogOwner(d)), my pid \(getpid())")
+        let wgNote = CA.ioThreadWorkgroup(d) != nil ? "os_workgroup active" : "no os_workgroup"
+        log("DAC \(CA.string(d, kAudioObjectPropertyName)) (\(dacUID)) @ \(CA.nominal(d)) Hz, stream \(dacOut) (ch \(dacStreamStart + 1)-\(dacStreamStart + dacStreamChCount), stereo \(dacStereo.0 + 1)/\(dacStereo.1 + 1)), hog owner \(CA.hogOwner(d)), my pid \(getpid()), \(wgNote)")
         // Coffee bench (DragonFly Black): taken right after Music had played to it directly (the
         // idle step-aside's resume), start B blocked 7.3 s and failed (35), every time. Let another
         // client's IO wind down first.
         if CA.runningSomewhere(d) {
-            let t = Date()
+            let t = MonotonicInstant.now
             var stopped = waitPlain(2) { !CA.runningSomewhere(d) }
             log("DAC was still running for another client; \(stopped ? "stopped" : "STILL running") after \(ms(t))")
             // Coffee, 08:13:59 (take-back) and 08:17:13 (Exclusive Mode turned on): Music's stream to
@@ -1115,7 +1109,7 @@ final class VirtualDeviceEngine {
             // Mode off). Pause Music again and wait; never take a DAC another client still plays to.
             if !stopped {
                 _ = scripts.pause()
-                let t2 = Date()
+                let t2 = MonotonicInstant.now
                 stopped = waitPlain(3) { !CA.runningSomewhere(d) }
                 log("paused Music again: DAC \(stopped ? "stopped" : "STILL running") after \(ms(t2))")
                 if !stopped {
@@ -1166,7 +1160,7 @@ final class VirtualDeviceEngine {
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
         if bst == noErr, let target = dacFormat(curRate) {
-            let t = Date()
+            let t = MonotonicInstant.now
             let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
         }
@@ -1174,7 +1168,7 @@ final class VirtualDeviceEngine {
         updateOutFormat()
         listenForFormatChanges()
         startOthers()
-        setUpAt = Date(); inputSeen = false
+        setUpAt = MonotonicInstant.now; inputSeen = false
         recorder?.segmentOut(outFrames.load(ordering: .acquiring), curRate)
         recorder?.segmentIn(inFrames.load(ordering: .acquiring), curRate)
         resetLock()
@@ -1301,9 +1295,9 @@ final class VirtualDeviceEngine {
         muteOutFormat()
         formatDirty.store(0, ordering: .releasing)
         var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription()
-        let end = Date().addingTimeInterval(3)
+        let end = MonotonicInstant.now.addingTimeInterval(3)
         var confirmed = false
-        while Date() < end {
+        while MonotonicInstant.now < end {
             (pf, vf) = CA.physicalAndVirtual(dacOut)
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             confirmed = pf.mSampleRate == vf.mSampleRate
@@ -1405,7 +1399,7 @@ final class VirtualDeviceEngine {
         let (_, vf) = CA.physicalAndVirtual(dacOut)
         let changed = formatDirty.load(ordering: .acquiring) != 0 || !CA.same(vf, writtenFormat)
         if !changed {
-            guard curFmt.isMuted, Date() >= mutedRetryAt else { return }
+            guard curFmt.isMuted, MonotonicInstant.now >= mutedRetryAt else { return }
             log("B is still muted; re-confirming DAC format (virt \(CA.fmt(vf)))")
         } else {
             log("DAC format changed (virt \(CA.fmt(vf))); B muted, re-confirming")
@@ -1415,7 +1409,7 @@ final class VirtualDeviceEngine {
         if nom > 0 { curRate = nom }
         updateOutFormat()
         if OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
-            mutedRetryAt = Date().addingTimeInterval(2)
+            mutedRetryAt = MonotonicInstant.now.addingTimeInterval(2)
         } else {
             mutedRetryAt = .distantPast
         }
@@ -1483,8 +1477,8 @@ final class VirtualDeviceEngine {
             // (shortened to 0.2 s on app termination so quit stays responsive).
             var resets = 0
             let holdDuration: TimeInterval = isQuickQuit ? 0.2 : 3.0
-            let end = Date().addingTimeInterval(holdDuration)
-            while Date() < end {
+            let end = MonotonicInstant.now.addingTimeInterval(holdDuration)
+            while MonotonicInstant.now < end {
                 Thread.sleep(forTimeInterval: 0.05)
                 if CA.defaultOutput() == ls {
                     resets += 1
@@ -1551,11 +1545,11 @@ final class VirtualDeviceEngine {
                 return
             }
             _ = scripts.play()
-            var nextPoll = Date.distantPast
+            var nextPoll = MonotonicInstant.distantPast
             var isPlayingNow = false
             let check: () -> Bool = {
                 if !allowDuringStop && self.shouldStop { return true }
-                let now = Date()
+                let now = MonotonicInstant.now
                 guard now >= nextPoll else { return false }
                 nextPoll = now.addingTimeInterval(0.2)
                 isPlayingNow = self.scripts.playerState() == "playing"
@@ -1639,7 +1633,7 @@ final class VirtualDeviceEngine {
         }
         let name = CA.string(sp, kAudioObjectPropertyName)
         othersDevice = sp
-        othersRestartAt = Date()
+        othersRestartAt = MonotonicInstant.now
         log("other apps and alert sounds: \(name) (\(note))")
         beginOthers { [unowned self] ok in
             if ok {
@@ -1685,7 +1679,7 @@ final class VirtualDeviceEngine {
     private func restartOthers(_ why: String) {
         let d = othersDevice
         guard d != 0 else { return }
-        othersRestartAt = Date()
+        othersRestartAt = MonotonicInstant.now
         log("other apps: restarting the player (\(why))")
         othersFeed.store(0, ordering: .releasing)
         beginOthers { [unowned self] ok in
@@ -1712,14 +1706,14 @@ final class VirtualDeviceEngine {
             player.prepare(device: d, rate: r, log: { self?.log($0) })
         }, orphan: { player.discardLate($0) }) else { return }
         othersLaunched = (d, r)
-        othersLaunchedAt = Date(); othersSlowLogged = false
+        othersLaunchedAt = MonotonicInstant.now; othersSlowLogged = false
     }
 
     /// Engine thread, every 0.5 s: takes over the player the background start built.
     private func collectOthers() {
         guard let built = othersBuild.take() else {
             if othersBuild.isBusy {
-                if !othersSlowLogged, Date().timeIntervalSince(othersLaunchedAt) >= 10 {
+                if !othersSlowLogged, MonotonicInstant.now.timeIntervalSince(othersLaunchedAt) >= 10 {
                     othersSlowLogged = true
                     log("other apps: the player is still starting after 10 s (CoreAudio isn't answering); Music does not wait for it")
                 }
@@ -1750,14 +1744,14 @@ final class VirtualDeviceEngine {
         guard othersDevice != 0 else { return }
         if othersBuild.isBusy || othersDone != nil { return } // a start is under way
         // meter: where other apps' audio is lost, if it is (pastor: YouTube silent on the speakers)
-        if Date().timeIntervalSince(othersMeterAt) >= 10 {
-            othersMeterAt = Date()
+        if MonotonicInstant.now.timeIntervalSince(othersMeterAt) >= 10 {
+            othersMeterAt = MonotonicInstant.now
             let a = Float(bitPattern: othersPeakA.exchange(0, ordering: .relaxed)), p = others.takePeak()
             func db(_ x: Float) -> String { x > 0 ? String(format: "%.1f dBFS", 20 * log10(x)) : "silent" }
             log("other apps meter (10 s): loopback ch 3-4 peak \(db(a)), player out peak \(db(p)); \(others.status); plug-in: \(musicOnlyStatus().components(separatedBy: "; other apps:").first ?? "")")
         }
         if let why = others.problem() {
-            if Date().timeIntervalSince(othersRestartAt) >= 2 { restartOthers(why) }
+            if MonotonicInstant.now.timeIntervalSince(othersRestartAt) >= 2 { restartOthers(why) }
             return
         }
         others.steer(gain: OtherAppsOutput.shared.softwareGain)
@@ -1781,7 +1775,7 @@ final class VirtualDeviceEngine {
 
     // MARK: - Music events
 
-    private func handleInfo(_ info: [AnyHashable: Any], at: Date, alreadyPausedAt: Date? = nil) {
+    private func handleInfo(_ info: [AnyHashable: Any], at: MonotonicInstant, alreadyPausedAt: MonotonicInstant? = nil) {
         guard !shouldStop else { return }
         lastInfoAt = at
         let state = info["Player State"] as? String ?? "?"
@@ -1803,7 +1797,7 @@ final class VirtualDeviceEngine {
             // Music plays straight to the DAC now; the run loop takes the output back.
             // Keep the latest Playing notice so rapid skips while stepped aside evaluate the landed track (#112).
             if playing {
-                if let r = resumeRetryAt, Date() < r { return } // our own play after a failed take-back
+                if let r = resumeRetryAt, MonotonicInstant.now < r { return } // our own play after a failed take-back
                 resumeInfo = (info, at)
             }
             return
@@ -1813,7 +1807,10 @@ final class VirtualDeviceEngine {
         // gate, and the real track played at the old rate until its own line came. If no real one
         // follows, the next decoder line (or 3 s) decides for it.
         if playing, name.isEmpty, info["PersistentID"] == nil {
-            if gatePending, awaiting == nil { awaiting = ("(no name)", at, Date().addingTimeInterval(3), nil, false) }
+            if gatePending, awaiting == nil {
+                awaiting = AwaitingTrack(name: "(no name)", tPlay: at, until: MonotonicInstant.now.addingTimeInterval(3), fallback: nil, musicRate: false, holdForLossless: true, lossyFallback: nil)
+                setSource(nil, lossy: false, known: false)
+            }
             if alreadyPausedAt != nil { _ = scripts.play() }
             log("playerInfo without a name or PersistentID: not a track; gate \(gatePending ? "held" : "open")")
             return
@@ -1832,7 +1829,7 @@ final class VirtualDeviceEngine {
             let late = lateArmAt != nil
             if armedOrLatched { disarm("seek on the same track") }
             // the second arm's time moved with the pause or seek: take it from Music again
-            if late, let left = scripts.remaining(), left > 1.5 { lateArmAt = Date().addingTimeInterval(left - 1.5); log("boundary latch re-timed: \(String(format: "%.2f", left - 1.5)) s") }
+            if late, let left = scripts.remaining(), left > 1.5 { lateArmAt = MonotonicInstant.now.addingTimeInterval(left - 1.5); log("boundary latch re-timed: \(String(format: "%.2f", left - 1.5)) s") }
             if alreadyPausedAt != nil { _ = scripts.play() }
             releaseGate("same track")
             return
@@ -1875,24 +1872,29 @@ final class VirtualDeviceEngine {
             if let n = newest, n.rate != r { log("new track \(name): the newest decoder line says \(Int(n.rate)) Hz, Music says \(Int(r)) Hz for the track; Music's decides") }
             let lib = own == nil ? librarySource(name: name) : (lossy: false, streamed: false, filePath: nil)
             let libLossy = lib.lossy
-            musicRateUnverified = lib.streamed
-            // the stream's own line came 1.8 s after Playing (pastor, 2026-10-18), 0.2 s inside the 2 s window
-            if lib.streamed { ownLinesUntil = max(ownLinesUntil ?? .distantPast, at.addingTimeInterval(3)) }
-            // No line of its own because Music reused the decoder in use (it logs one per decoder, and a
-            // lossy track needs an AAC one): the newest line, at this rate and lossless, is this track's
-            // too (pastor, 2026-10-16: "Five Stop Mother Superior Rain" after an ALAC 16-bit 44.1k stream).
-            let reused = own == nil && !libLossy ? decoderRates.last.flatMap { $0.rate == r && $0.lossless ? $0 : nil } : nil
-            if let re = reused { log("new track \(name): no decoder line of its own; the decoder in use is lossless at \(Int(r)) Hz\(re.bits.map { ", \($0) bit" } ?? ""), so Music reused it") }
             // Local lossless file with no decoder line (e.g., WAV on macOS 27.2.1): read bit depth directly
             // from the file header so Integer Mode engages on the new-track path as well as resume (#114).
             let fileStats: CMPlayerStats? = (own == nil && !lib.streamed && !libLossy)
                 ? lib.filePath.flatMap { LocalTrack.readFormat(url: URL(fileURLWithPath: $0)) }
                 : nil
+            // #121: Treat any track decided from Music's catalog rate with neither its own decoder line
+            // nor a verified local file on disk as unverified, so a lossless decoder line at another rate
+            // inside the track's window always triggers the upgrade path (even if it matches the previous track).
+            musicRateUnverified = lib.streamed || (own == nil && fileStats == nil && !libLossy)
+            // the stream's own line came 1.8 s after Playing (pastor, 2026-10-18), 0.2 s inside the 2 s window
+            if musicRateUnverified { ownLinesUntil = max(ownLinesUntil ?? .distantPast, at.addingTimeInterval(3)) }
+            // No line of its own because Music reused the decoder in use (it logs one per decoder, and a
+            // lossy track needs an AAC one): the newest line, at this rate and lossless, is this track's
+            // too (pastor, 2026-10-16: "Five Stop Mother Superior Rain" after an ALAC 16-bit 44.1k stream).
+            let reused = own == nil && !libLossy ? decoderRates.last.flatMap { $0.rate == r && $0.lossless ? $0 : nil } : nil
+            if let re = reused { log("new track \(name): no decoder line of its own; the decoder in use is lossless at \(Int(r)) Hz\(re.bits.map { ", \($0) bit" } ?? ""), so Music reused it") }
             // A stream's Music rate is read before its decoder exists and can be wrong (pastor, 2026-10-18: 48000
             // for a 44.1k ALAC stream, the DAC went 44.1 -> 48 -> 44.1): switching to it costs two switches and
             // seconds of a wrong label, so hold the gate for the stream's own line (it came 1.4-2.3 s after Playing).
             if own == nil, reused == nil, lib.streamed, !libLossy, neededRate(r) != nil {
-                awaiting = (name, at, Date().addingTimeInterval(3), (date: at, rate: r, bits: nil, lossless: true), true)
+                awaiting = AwaitingTrack(name: name, tPlay: at, until: MonotonicInstant.now.addingTimeInterval(3), fallback: (date: at, rate: r, bits: nil, lossless: true), musicRate: true, holdForLossless: true, lossyFallback: nil)
+                // #122: Show "? bit" while holding for the stream's own lossless line.
+                setSource(nil, lossy: false, known: false)
                 // Not held anywhere (a skip or an advance while playing): B would play the new track at the old
                 // rate for the whole wait, then rewind (GitHub #57). Close the gate: B holds at the track's first
                 // sample, and the play restarts from there at the right rate once the line decides.
@@ -1907,13 +1909,17 @@ final class VirtualDeviceEngine {
             }
             let trustedBits = own.flatMap { depthTrusted($0.date, tPlay: at) ? $0.bits : nil } ?? fileStats?.sourceBits
             let isLossless = own?.lossless ?? !(libLossy || (fileStats?.lossy ?? false))
+            let lossyWhy: String? = isLossless ? nil
+                : own != nil ? "track's own decoder line \(Int(r)) Hz (lossy)"
+                : libLossy ? "library metadata (lossy AAC/MP3 local file or upload)"
+                : "local file header (lossy codec)"
             let suffix = own != nil ? " (Music's rate for the track)"
                 : fileStats != nil ? " (Music's rate for the track; file header\(fileStats?.sourceBits.map { " \($0)-bit" } ?? ""))"
                 : " (Music's rate for the track; no decoder line at it yet)"
             decide(r, bits: trustedBits, lossless: isLossless, seenAgo: own.map { at.timeIntervalSince($0.date) } ?? 0,
                    name: name + suffix, tPlay: at,
                    sourceKnown: own != nil || libLossy || reused != nil || fileStats != nil, menuBits: reused?.bits, lineAt: own?.date,
-                   alreadyPausedAt: alreadyPausedAt)
+                   alreadyPausedAt: alreadyPausedAt, lossyReason: lossyWhy)
             return
         }
         guard let line = decoderRates.last(where: { prev == nil || $0.date > prev! }) else {
@@ -1924,12 +1930,13 @@ final class VirtualDeviceEngine {
                 // lossless: true as before (a lossy mark would arm the stream upgrade path); the menu
                 // still learns the file is lossy
                 decide(st.sampleRate, bits: st.sourceBits, lossless: true, seenAgo: 0, name: name + " (file header, no decoder line)", tPlay: at, alreadyPausedAt: alreadyPausedAt)
-                if st.lossy { setSource(nil, lossy: true) }
+                if st.lossy { setSource(nil, lossy: true, reason: "local file header (lossy codec)") }
                 return
             }
             if preLatchedAtGap && !gatePending { disarm("no decoder line yet; releasing pre-latch") }
             if alreadyPausedAt != nil { _ = scripts.play() }
-            awaiting = (name, at, Date().addingTimeInterval(3), nil, false)
+            awaiting = AwaitingTrack(name: name, tPlay: at, until: MonotonicInstant.now.addingTimeInterval(3), fallback: nil, musicRate: false, holdForLossless: true, lossyFallback: nil)
+            setSource(nil, lossy: false, known: false)
             log("new track \(name): no decoder line for it yet; \(gatePending ? "holding at the gate" : "playing on at \(Int(curRate)) Hz") until one comes (3 s)")
             return
         }
@@ -1940,17 +1947,17 @@ final class VirtualDeviceEngine {
         if let own = prevOwnUntil, line.date <= own {
             if preLatchedAtGap && !gatePending { disarm("waiting 1 s for track's own decoder line; releasing pre-latch") }
             if alreadyPausedAt != nil { _ = scripts.play() }
-            awaiting = (name, at, Date().addingTimeInterval(1), line, false)
+            awaiting = AwaitingTrack(name: name, tPlay: at, until: MonotonicInstant.now.addingTimeInterval(1), fallback: line, musicRate: false, holdForLossless: false, lossyFallback: nil)
             log("new track \(name): the newest decoder line (\(Int(line.rate)) Hz, \(String(format: "%.3f", at.timeIntervalSince(line.date))) s before Playing) may be the previous track's; waiting 1 s for its own")
             return
         }
-        decide(line.rate, bits: depthTrusted(line.date, tPlay: at) ? line.bits : nil, lossless: line.lossless, seenAgo: at.timeIntervalSince(line.date), name: name, tPlay: at, lineAt: line.date, alreadyPausedAt: alreadyPausedAt)
+        decide(line.rate, bits: depthTrusted(line.date, tPlay: at) ? line.bits : nil, lossless: line.lossless, seenAgo: at.timeIntervalSince(line.date), name: name, tPlay: at, lineAt: line.date, alreadyPausedAt: alreadyPausedAt, lossyReason: line.lossless ? nil : "decoder line \(Int(line.rate)) Hz (lossy)")
     }
 
     /// A line's depth is the new track's if it came within 3 s of its Playing, or as a pre-roll while the
     /// track before played. Else Integer Mode asks for nothing (widest format). The latch arm in
     /// handleLine uses the same pre-roll test, so it and decide() agree on the wanted format.
-    private func depthTrusted(_ date: Date, tPlay: Date) -> Bool {
+    private func depthTrusted(_ date: MonotonicInstant, tPlay: MonotonicInstant) -> Bool {
         tPlay.timeIntervalSince(date) <= 3 || preRollLines.contains(date)
     }
 
@@ -1958,7 +1965,7 @@ final class VirtualDeviceEngine {
     /// it can read "missing value", or still the previous track, right at a change). Nil: Music didn't
     /// say; the decoder lines decide.
     private func musicTrackRate(name: String) -> Double? {
-        let t0 = Date()
+        let t0 = MonotonicInstant.now
         var mismatchCount = 0
         for attempt in 0..<6 {
             if attempt > 0 { Thread.sleep(forTimeInterval: 0.15) }
@@ -1976,9 +1983,14 @@ final class VirtualDeviceEngine {
     }
 
     /// The menu's source depth: measured from the samples once known, else Music's log.
-    private func setSource(_ bits: Int?, lossy: Bool, known: Bool = true) {
+    /// #122: Logs every `lossy: true` transition with its reason so any reported "lossy" label is traceable.
+    private func setSource(_ bits: Int?, lossy: Bool, known: Bool = true, reason: String? = nil) {
+        let newlyLossy = lossy && !sourceLossy
         logBits = bits; sourceLossy = lossy; sourceKnown = known
         if lossy { trackStartedLossy = true }
+        if lossy, newlyLossy || reason != nil {
+            log("source marked lossy: \(reason ?? "unspecified")")
+        }
         publishSource()
     }
 
@@ -2010,9 +2022,9 @@ final class VirtualDeviceEngine {
 
     /// A new track (or decoder): measure its depth from here.
     private func resetGrid() {
-        gridLast = gridCounters(); gridLastAt = Date()
+        gridLast = gridCounters(); gridLastAt = MonotonicInstant.now
         gridTotal = (0, 0, 0, 0, 0, 0); gridPending = nil
-        gridSince = Date(); gridVerdict = nil; gridNear = false; gridAwaitClean = nil; gridInferredLossy = false
+        gridSince = MonotonicInstant.now; gridVerdict = nil; gridNear = false; gridAwaitClean = nil; gridInferredLossy = false
         RendererOutput.shared.set(offGrid: false)
         RendererOutput.shared.set(nearGrid: 0)
     }
@@ -2026,12 +2038,18 @@ final class VirtualDeviceEngine {
     /// track, or a stream whose library info Music leaves empty (pastor, 2026-10-18: kind "", cloud status
     /// missing value for the whole stream, a 48k one). Music's sample rate for it is the catalog AAC's, or
     /// the previous track's, whatever the stream plays.
+    /// #121: Retries briefly if `trackSource()` fails or still reports the previous track's name; if still
+    /// unavailable/mismatched, logs explicitly and treats the track as an unverified stream (`streamed: true`),
+    /// never as a verified local file.
     private func librarySource(name: String) -> (lossy: Bool, streamed: Bool, filePath: String?) {
-        guard let s = scripts.trackSource(), name.isEmpty || s.name == name else { return (false, false, nil) }
-        let lossyKind = s.kind.contains("AAC") || s.kind == "MPEG audio file"
-        let lossy = lossyKind && (s.localFile || s.cloud == "uploaded")
-        log("library: \(s.kind), \(s.cloud.isEmpty ? "no cloud status" : s.cloud), \(s.localFile ? "file on disk" : "no file on disk")\(lossy ? ": lossy" : "")")
-        return (lossy, !s.localFile && s.cloud != "uploaded", s.localFile ? s.filePath : nil)
+        var reported = scripts.trackSource()
+        if reported == nil || (!name.isEmpty && reported?.name != name) {
+            Thread.sleep(forTimeInterval: 0.05)
+            reported = scripts.trackSource()
+        }
+        let res = SourceInference.resolveLibrarySource(expectedName: name, reported: reported)
+        log(res.note)
+        return (res.lossy, res.streamed, res.filePath)
     }
 
     /// Every 0.5 s: counts the window if Music played steadily through it (Music ramps the level at a
@@ -2041,7 +2059,7 @@ final class VirtualDeviceEngine {
     private func checkGrid() {
         let snap = gridCounters()
         let win = (snap.0 &- gridLast.0, snap.1 &- gridLast.1, snap.2 &- gridLast.2, snap.3 &- gridLast.3, snap.4 &- gridLast.4, snap.5 &- gridLast.5)
-        let now = Date()
+        let now = MonotonicInstant.now
         let span = now.timeIntervalSince(gridLastAt)
         gridLast = snap; gridLastAt = now
         guard let since = gridSince else { return }
@@ -2107,7 +2125,7 @@ final class VirtualDeviceEngine {
     }
 
     /// A new track began playing: lines logged from here on (past a short grace) are the next track's.
-    private func soundCheckTrackStarted(at: Date) {
+    private func soundCheckTrackStarted(at: MonotonicInstant) {
         inboxLock.lock(); soundChecks.trackStarted(at: at); inboxLock.unlock()
         publishSoundCheck()
     }
@@ -2137,7 +2155,7 @@ final class VirtualDeviceEngine {
     }
 
     /// `menuBits`: a depth for the menu only (a reused decoder's); the DAC's format stays on `bits`.
-    private func decide(_ rate: Float64, bits: Int?, lossless: Bool, seenAgo: TimeInterval, name: String, tPlay: Date, sourceKnown: Bool = true, menuBits: Int? = nil, lineAt: Date? = nil, alreadyPausedAt: Date? = nil) {
+    private func decide(_ rate: Float64, bits: Int?, lossless: Bool, seenAgo: TimeInterval, name: String, tPlay: MonotonicInstant, sourceKnown: Bool = true, menuBits: Int? = nil, lineAt: MonotonicInstant? = nil, alreadyPausedAt: MonotonicInstant? = nil, lossyReason: String? = nil) {
         resetGrid()
         trackStartedLossy = false; upgradedToLossless = false
         newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
@@ -2147,10 +2165,10 @@ final class VirtualDeviceEngine {
         depthFromLine = bits != nil && !(lineAt.map { preRollLines.contains($0) } ?? false)
         depthAdopted = false
         decisionLineAt = lineAt
-        setSource(bits ?? menuBits, lossy: !lossless, known: sourceKnown)
+        setSource(bits ?? menuBits, lossy: !lossless, known: sourceKnown, reason: lossless ? nil : (lossyReason ?? "decide(\(Int(rate)) Hz, lossy)"))
         setWantBits(bits, lossless: lossless)
-        if !lossless { lossyTrackAt = Date() }
-        lossyStartAt = lossless ? nil : Date()
+        if !lossless { lossyTrackAt = MonotonicInstant.now }
+        lossyStartAt = lossless ? nil : MonotonicInstant.now
         let need = neededRate(rate)
         log("new track \(name): decoder \(rate) Hz \(lossless ? "lossless" : "lossy") (seen \(String(format: "%.3f", seenAgo)) s before Playing), DAC \(Int(curRate)) Hz\(need.map { " -> switch to \(Int($0))" } ?? "")")
         if let r = need {
@@ -2165,7 +2183,7 @@ final class VirtualDeviceEngine {
         }
     }
 
-    private func handleLine(_ line: String, at: Date) {
+    private func handleLine(_ line: String, at: MonotonicInstant) {
         guard let parsed = DecoderInputFormat.parse(line) else { return }
         let rate = parsed.rate
         let lossless = parsed.lossless
@@ -2174,8 +2192,11 @@ final class VirtualDeviceEngine {
             log("decoder: \(rate) Hz \(bits.map { "\($0)-bit " } ?? "")(\(lossless ? "lossless" : "lossy"))")
         }
         // Apple Music streams can start on a lossy 48k decoder and set up the lossless one seconds later.
-        let ownUpgrade = lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 10 } ?? false) // timed only: a lossless next track at the same rate is a pre-roll
-        if lossless, let t = lossyTrackAt, at.timeIntervalSince(t) < 10 { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
+        // #122: Allow late lossless upgrades up to 30 s (if not inside the next-track pre-roll window).
+        let lossyElapsed = lossyTrackAt.map { at.timeIntervalSince($0) }
+        let withinUpgradeWindow = lossyElapsed.map { $0 < 10 || ($0 < 30 && (scripts.remaining() ?? 0) > 13) } ?? false
+        let ownUpgrade = lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 30 } ?? false) && withinUpgradeWindow
+        if lossless, withinUpgradeWindow { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
         decoderRates.append((at, rate, bits, lossless))
         let preRoll = bits != nil && lossless && !ownUpgrade && playing && !inRoutine && awaiting == nil && at > (ownLinesUntil ?? .distantPast)
         if preRoll {
@@ -2205,7 +2226,7 @@ final class VirtualDeviceEngine {
         if !lossless, !sourceLossy, !takeBackLine, rate == trackRate, let own = ownLinesUntil, at <= own {
             log("the track's own decoder is lossy (\(Int(rate)) Hz)")
             lossyTrackAt = at; lossyStartAt = at
-            setSource(nil, lossy: true)
+            setSource(nil, lossy: true, reason: "track's own decoder line \(Int(rate)) Hz (lossy) within window")
         }
         // After a take-back the stream sets up its AAC decoder again and plays the first part through it
         // (off every grid); the lossless decoder after it gets the grid a fresh start, as the upgrade does.
@@ -2213,7 +2234,7 @@ final class VirtualDeviceEngine {
         else if lossless, takeBackLossyAt != nil, rate == trackRate, let own = ownLinesUntil, at <= own {
             takeBackLossyAt = nil
             resetGrid()
-            gridAwaitClean = Date().addingTimeInterval(5)
+            gridAwaitClean = MonotonicInstant.now.addingTimeInterval(5)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
         // lossless stream runs at another one. The upgrade switches again, as for a lossy start. Not gated on
@@ -2232,9 +2253,17 @@ final class VirtualDeviceEngine {
                 }
             }
         }
-        if let aw = awaiting, !inRoutine {
+        if var aw = awaiting, !inRoutine {
+            // #122: While a stream is held at the gate for its own line, defer a lossy decoder line
+            // (keep showing "? bit" and keep waiting for the ALAC line until the 3 s hold expires).
+            if SourceInference.shouldDeferLossyDuringHold(lossless: lossless, holdingForStream: aw.holdForLossless) {
+                aw.lossyFallback = (at, rate, bits, false)
+                awaiting = aw
+                log("holding \(aw.name): saw lossy decoder \(Int(rate)) Hz while waiting for lossless line (keeping ? bit until timeout)")
+                return
+            }
             awaiting = nil
-            decide(rate, bits: bits, lossless: lossless, seenAgo: -at.timeIntervalSince(aw.tPlay), name: aw.name, tPlay: aw.tPlay, lineAt: at)
+            decide(rate, bits: bits, lossless: lossless, seenAgo: -at.timeIntervalSince(aw.tPlay), name: aw.name, tPlay: aw.tPlay, lineAt: at, lossyReason: lossless ? nil : "decoder line \(Int(rate)) Hz (lossy) while awaiting")
             return
         }
         // A decoder for another rate while playing: the next track's pre-roll (8-12 s before the end:
@@ -2246,44 +2275,47 @@ final class VirtualDeviceEngine {
               neededRate(rate) != nil || (rate == curRate && !(lossless && bits == nil) && formatDiffers(curRate, want: wantInt(preRoll ? bits : nil, lossless: lossless))) else { return }
         let left = scripts.remaining() ?? 0
         let delay = left > 13 ? 0 : max(0, left - 1.5)
-        armAt = Date().addingTimeInterval(delay)
+        armAt = MonotonicInstant.now.addingTimeInterval(delay)
         armForSkip = left > 13
         // More than 13 s left: a skip (Music leaves zeros now), or a pre-roll set up early (Babyface
         // bench: 105 s before the end of a streamed track; the 5 s arm expired and the boundary cut
         // at the play position). Cover both: arm now, and again 1.5 s before the end.
-        lateArmAt = left > 13 ? Date().addingTimeInterval(left - 1.5) : nil
+        lateArmAt = left > 13 ? MonotonicInstant.now.addingTimeInterval(left - 1.5) : nil
         log("next track needs \(Int(rate)) Hz; \(String(format: "%.2f", left)) s left, arming the boundary latch in \(String(format: "%.2f", delay)) s\(lateArmAt != nil ? " and again in \(String(format: "%.2f", left - 1.5)) s" : "")")
     }
 
     private func tickLatchAndGate() {
-        if let aw = awaiting, Date() > aw.until {
+        if let aw = awaiting, MonotonicInstant.now > aw.until {
             awaiting = nil
-            if let f = aw.fallback, aw.musicRate {
+            if let lf = aw.lossyFallback {
+                log("no lossless decoder line for \(aw.name) within hold; deferred lossy \(Int(lf.rate)) Hz decides")
+                decide(lf.rate, bits: nil, lossless: false, seenAgo: -lf.date.timeIntervalSince(aw.tPlay), name: aw.name, tPlay: aw.tPlay, lineAt: lf.date, lossyReason: "deferred lossy decoder \(Int(lf.rate)) Hz after stream hold timeout")
+            } else if let f = aw.fallback, aw.musicRate {
                 log("no decoder line of its own for \(aw.name) within 3 s; Music's \(Int(f.rate)) Hz decides")
                 musicRateUnverified = true
                 decide(f.rate, bits: nil, lossless: true, seenAgo: 0, name: aw.name + " (Music's rate for the track; no decoder line at it yet)", tPlay: aw.tPlay, sourceKnown: false)
             } else if let f = aw.fallback {
                 log("no newer decoder line for \(aw.name) within 1 s; the earlier one decides")
                 // the fallback line is from the previous track's window: its depth may be that track's
-                decide(f.rate, bits: nil, lossless: f.lossless, seenAgo: aw.tPlay.timeIntervalSince(f.date), name: aw.name, tPlay: aw.tPlay)
+                decide(f.rate, bits: nil, lossless: f.lossless, seenAgo: aw.tPlay.timeIntervalSince(f.date), name: aw.name, tPlay: aw.tPlay, lossyReason: f.lossless ? nil : "fallback earlier lossy decoder \(Int(f.rate)) Hz")
             } else {
                 log("no decoder line for \(aw.name) within 3 s; playing at \(Int(curRate)) Hz")
                 let ll = libraryLossy(name: aw.name)
-                setSource(nil, lossy: ll, known: ll)
+                setSource(nil, lossy: ll, known: ll, reason: ll ? "library metadata marked lossy after 3 s without decoder line" : nil)
                 newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
                 if latchedAt != nil || armAt != nil || latchZeros.load(ordering: .acquiring) > 0 { disarm("no rate") }
                 releaseGate("no decoder line")
             }
         }
         regateIfSilent()
-        if let l = lateArmAt, Date() >= l, armAt == nil, armedAt == nil, latchedAt == nil, !inRoutine {
+        if let l = lateArmAt, MonotonicInstant.now >= l, armAt == nil, armedAt == nil, latchedAt == nil, !inRoutine {
             lateArmAt = nil
-            armAt = Date()
+            armAt = MonotonicInstant.now
             log("pre-roll came early; arming the boundary latch again")
         }
-        if let a = armAt, Date() >= a {
+        if let a = armAt, MonotonicInstant.now >= a {
             armAt = nil
-            armedAt = Date()
+            armedAt = MonotonicInstant.now
             // a skip is reported after its gap went through A: stop at that gap if B hasn't played it
             if armForSkip, marker.load(ordering: .acquiring) < 0, let g = retroGap() {
                 atBoundary.store(0, ordering: .relaxed)
@@ -2296,28 +2328,28 @@ final class VirtualDeviceEngine {
             armForSkip = false
         }
         let m = marker.load(ordering: .acquiring)
-        if let a = armedAt, m < 0, Date().timeIntervalSince(a) > 5 {
+        if let a = armedAt, m < 0, MonotonicInstant.now.timeIntervalSince(a) > 5 {
             latchZeros.store(0, ordering: .releasing); armedAt = nil
             log("no boundary within 5 s; disarmed")
         }
         if m >= 0, armedAt != nil, latchedAt == nil, !gatePending {
-            armedAt = nil; latchedAt = Date()
+            armedAt = nil; latchedAt = MonotonicInstant.now
             log("latched at ring \(m) (fill \(ring.fill))")
         }
-        if let l = latchedAt, Date().timeIntervalSince(l) > 4 { disarm("latched 4 s without a new track") }
+        if let l = latchedAt, MonotonicInstant.now.timeIntervalSince(l) > 4 { disarm("latched 4 s without a new track") }
         // a marker nobody owns (A set it just as the gate or latch was released): let B go on
         if m >= 0, !gatePending, latchedAt == nil, armedAt == nil {
-            if let s = strayMarkerAt { if Date().timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; command.store(1, ordering: .releasing); log("stray marker at ring \(m); released") } }
-            else { strayMarkerAt = Date() }
+            if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; command.store(1, ordering: .releasing); log("stray marker at ring \(m); released") } }
+            else { strayMarkerAt = MonotonicInstant.now }
         } else { strayMarkerAt = nil }
-        if procA != nil, !inputSeen, let s = setUpAt, Date().timeIntervalSince(s) > 3 {
+        if procA != nil, !inputSeen, let s = setUpAt, MonotonicInstant.now.timeIntervalSince(s) > 3 {
             inputSeen = true
             if aCycles.load(ordering: .relaxed) == 0 { log("no input IO from the virtual device 3 s after setup (Microphone permission prompt pending?)") }
         }
         if gatePending, m >= 0 {
-            if gateMarkedAt == nil { gateMarkedAt = Date(); log("gate: output started at ring \(m); waiting for the track's rate") }
+            if gateMarkedAt == nil { gateMarkedAt = MonotonicInstant.now; log("gate: output started at ring \(m); waiting for the track's rate") }
             if let g = gateMarkedAt {
-                let held = Date().timeIntervalSince(g)
+                let held = MonotonicInstant.now.timeIntervalSince(g)
                 if !playing {
                     // another app's sound, or Music never reported Playing (or paused again since)
                     if held > (gateWaitsForMusic ? 4.0 : 1.5) { releaseGate("Music not playing"); regateOnSilence = true }
@@ -2375,7 +2407,7 @@ final class VirtualDeviceEngine {
         let name = CA.string(dac, kAudioObjectPropertyName)
         othersFeed.store(0, ordering: .releasing)
         othersDevice = dac
-        othersRestartAt = Date()
+        othersRestartAt = MonotonicInstant.now
         beginOthers { [unowned self] ok in
             if ok {
                 othersFeed.store(1, ordering: .releasing)
@@ -2406,7 +2438,7 @@ final class VirtualDeviceEngine {
         if othersDevice == d || othersDevice == dac || othersLaunched?.device == d || othersLaunched?.device == dac {
             stopOthers()
             if othersBuild.isWorkerBusy {
-                let t = Date()
+                let t = MonotonicInstant.now
                 let done = waitPlain(2) { !self.othersBuild.isWorkerBusy || self.shouldStop }
                 log("other apps: waited \(ms(t)) for abandoned prepare on DAC (\(done ? "finished" : "still busy"))")
             }
@@ -2435,7 +2467,7 @@ final class VirtualDeviceEngine {
             for b in UnsafeMutableAudioBufferListPointer(out) { if let p = b.mData { memset(p, 0, Int(b.mDataByteSize)) } }
         }
         guard cst == noErr, let proc else { log("DAC probe: IOProc \(cst)"); return }
-        let t = Date()
+        let t = MonotonicInstant.now
         var st = AudioDeviceStart(d, proc)
         let took = ms(t)
         AudioDeviceStop(d, proc)
@@ -2478,14 +2510,14 @@ final class VirtualDeviceEngine {
 
     /// Music started playing while stepped aside (straight to the DAC): pause it, take the output
     /// back, then the switch routine sets the track's rate, rewinds to where the play began and plays.
-    private func resumeFromIdle(_ info: [AnyHashable: Any], at: Date) {
+    private func resumeFromIdle(_ info: [AnyHashable: Any], at: MonotonicInstant) {
         var activeInfo = info
         var activeAt = at
         var name = activeInfo["Name"] as? String ?? "(current track)"
         log("playback began while stepped aside (\(name)); taking the output back")
         inRoutine = true
         _ = scripts.pause()
-        var pausedAt = Date()
+        var pausedAt = MonotonicInstant.now
         _ = wait(1) { !self.playing }
         // Music's notices stay ignored through the setup and the rate decision: they echo our own
         // pause, which can take over 1 s (pastor Mac: Badlands' late Playing came after the wait, was
@@ -2506,7 +2538,7 @@ final class VirtualDeviceEngine {
             inRoutine = false
             // Music plays to the DAC directly. Its Playing must not start another take-back: on the
             // coffee bench that looped every 11 s (and Music's pause didn't stop it, the play did).
-            resumeRetryAt = Date().addingTimeInterval(30)
+            resumeRetryAt = MonotonicInstant.now.addingTimeInterval(30)
             log("setup failed; staying stepped aside, Music plays to the DAC directly; no take-back for 30 s")
             steppedAside = true
             _ = scripts.play()
@@ -2528,7 +2560,7 @@ final class VirtualDeviceEngine {
             trackChangedDuringTakeBack = true
             log("resume: track changed during take-back -> \(name); pausing and evaluating landed track")
             _ = scripts.pause()
-            pausedAt = Date()
+            pausedAt = MonotonicInstant.now
             _ = wait(1) { !self.playing }
             pump()
             if let def2 = deferredTrackNotice {
@@ -2549,13 +2581,13 @@ final class VirtualDeviceEngine {
             log("resume: Music is already on \(live.name) (take-back started for \(name)); adopting current track")
             name = live.name
             pid = Int64(truncatingIfNeeded: name.hashValue)
-            activeAt = Date()
+            activeAt = MonotonicInstant.now
             trackChangedDuringTakeBack = true
             _ = scripts.pause()
-            pausedAt = Date()
+            pausedAt = MonotonicInstant.now
         }
         let isNewTrack = trackChangedDuringTakeBack || (pid == nil || pid != lastTrackID)
-        let recent = decoderRates.last.flatMap { Date().timeIntervalSince($0.date) < 30 ? $0.rate : nil }
+        let recent = decoderRates.last.flatMap { MonotonicInstant.now.timeIntervalSince($0.date) < 30 ? $0.rate : nil }
         let rate: Float64?
         if !isNewTrack, let r = trackRate {
             rate = r
@@ -2577,9 +2609,9 @@ final class VirtualDeviceEngine {
             if musicRate == nil, decoderRates.last.map({ $0.date <= since }) ?? true {
                 fileStats = LocalTrack.currentStats(attempts: 2)
                 if fileStats == nil {
-                    let t0 = Date()
+                    let t0 = MonotonicInstant.now
                     _ = wait(2) { self.decoderRates.last.map { $0.date > since } ?? false }
-                    log("resume: \(decoderRates.last.map { $0.date > since } ?? false ? "decoder line after \(String(format: "%.2f", Date().timeIntervalSince(t0))) s" : "no decoder line within 2 s")")
+                    log("resume: \(decoderRates.last.map { $0.date > since } ?? false ? "decoder line after \(String(format: "%.2f", MonotonicInstant.now.timeIntervalSince(t0))) s" : "no decoder line within 2 s")")
                 }
             }
             let ownLine = decoderRates.last.flatMap { $0.date > since ? $0 : nil }
@@ -2596,13 +2628,17 @@ final class VirtualDeviceEngine {
             // another decoder's, and must neither pin the depth nor hide a lossy line at the track's rate
             let losslessLine = decoderRates.last(where: { $0.date > since && $0.lossless && $0.bits != nil && $0.rate == rate })
             // the source comes from the same line the depth is pinned from
-            if let l = losslessLine ?? ownLine { setSource(l.bits, lossy: !l.lossless) }
-            else { setSource(fileStats?.sourceBits, lossy: fileStats?.lossy ?? false, known: fileStats != nil) }
+            if let l = losslessLine ?? ownLine {
+                setSource(l.bits, lossy: !l.lossless, reason: l.lossless ? nil : "resume from idle on lossy decoder \(Int(l.rate)) Hz")
+            } else {
+                let fLossy = fileStats?.lossy ?? false
+                setSource(fileStats?.sourceBits, lossy: fLossy, known: fileStats != nil, reason: fLossy ? "resume from idle on lossy local file" : nil)
+            }
             newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
             // As for a new track, the track's own decoder lines can still come after the decision, also the
             // ones its rewind makes: they fill in the depth. Once its lossless line is in, the AAC decoder a
             // stream sets up again after the rewind is no verdict on the source.
-            ownLinesUntil = max(ownLinesUntil ?? .distantPast, Date().addingTimeInterval(3))
+            ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(3))
             depthFromLine = losslessLine.map { !preRollLines.contains($0.date) } ?? false
             depthAdopted = false
             decisionLineAt = nil
@@ -2631,12 +2667,12 @@ final class VirtualDeviceEngine {
         log("\(why); \(wasLatched ? "latch released" : "disarmed")")
     }
 
-    private func releaseGate(_ why: String, name: String = "(current track)", tPlay: Date? = nil) {
+    private func releaseGate(_ why: String, name: String = "(current track)", tPlay: MonotonicInstant? = nil) {
         guard gatePending else { return }
-        if playing, marker.load(ordering: .acquiring) >= 0, let g = gateMarkedAt, Date().timeIntervalSince(g) > 0.5 {
+        if playing, marker.load(ordering: .acquiring) >= 0, let g = gateMarkedAt, MonotonicInstant.now.timeIntervalSince(g) > 0.5 {
             // held long (the DAC coming up, a stream's late decoder line): continuing would keep that
             // much latency until the next pause, so start over from where the play began
-            log("gate held \(String(format: "%.0f", Date().timeIntervalSince(g) * 1000)) ms (\(why)); restarting the play")
+            log("gate held \(String(format: "%.0f", MonotonicInstant.now.timeIntervalSince(g) * 1000)) ms (\(why)); restarting the play")
             switchRate(curRate, name: name, tPlay: tPlay ?? g)
             return
         }
@@ -2644,7 +2680,7 @@ final class VirtualDeviceEngine {
         gate.store(0, ordering: .releasing)
         if marker.load(ordering: .acquiring) >= 0 {
             command.store(1, ordering: .releasing)
-            let held = gateMarkedAt.map { String(format: "%.0f ms", Date().timeIntervalSince($0) * 1000) } ?? "< 10 ms"
+            let held = gateMarkedAt.map { String(format: "%.0f ms", MonotonicInstant.now.timeIntervalSince($0) * 1000) } ?? "< 10 ms"
             log("gate released (\(why)) \(held) after the output started")
         }
         gateMarkedAt = nil
@@ -2746,20 +2782,20 @@ final class VirtualDeviceEngine {
     private func holdMusicPaused(_ watch: inout StallPolicy.ListenerWatch, final: Bool = false) {
         let notices = noticeTap ?? []
         noticeTap = []
-        guard watch.observe(notices: notices, now: Date(), final: final) else { return }
+        guard watch.observe(notices: notices, now: MonotonicInstant.now, final: final) else { return }
         let prior = scripts.pauseIfPlaying()
-        watch.pauseSent(prior: prior, to: Date())
+        watch.pauseSent(prior: prior, to: MonotonicInstant.now)
         if let prior, StallPolicy.ListenerWatch.wasPlaying(prior) { log("  Music playing during the switch; paused again") }
     }
 
     /// `pausedAt`: when Music was paused, if a caller paused it already (resume from idle).
-    private func switchRate(_ r: Float64, name: String, tPlay: Date, pausedAt: Date? = nil, newTrack: Bool = false) {
+    private func switchRate(_ r: Float64, name: String, tPlay: MonotonicInstant, pausedAt: MonotonicInstant? = nil, newTrack: Bool = false) {
         guard !shouldStop else { return }
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
         switches += 1
-        let t = Date()
+        let t = MonotonicInstant.now
         let pauseTime = pausedAt ?? t // Music's position stops here; what it played is measured to here
         // Music can start playing before it posts Playing (after a relaunch): the gate saw the first
         // frame earlier, and that is where the play began
@@ -2783,7 +2819,7 @@ final class VirtualDeviceEngine {
         // listener paused after the Playing that brought us here. The rate still switches; Music stays
         // paused (it used to play again here).
         var watch = StallPolicy.ListenerWatch()
-        watch.pauseSent(prior: scripts.pauseIfPlaying(), to: Date(), byCaller: pausedAt != nil)
+        watch.pauseSent(prior: scripts.pauseIfPlaying(), to: MonotonicInstant.now, byCaller: pausedAt != nil)
         let reached = wait(1) { self.atBoundary.load(ordering: .acquiring) != 0 || self.shouldStop }
         if shouldStop {
             holdMusicPaused(&watch, final: true)
@@ -2795,7 +2831,7 @@ final class VirtualDeviceEngine {
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
         if change { muteOutFormat(); applyRate(r) }
         recorder?.segmentIn(inFrames.load(ordering: .acquiring), r)
-        let td = Date()
+        let td = MonotonicInstant.now
         if change {
             let target = dacFormat(r) ?? AudioStreamBasicDescription(mSampleRate: r, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 0, mBytesPerFrame: 0, mChannelsPerFrame: 0, mBitsPerChannel: 0, mReserved: 0)
             // A DAC stuck in a restart loop (MT 48: 45-55 s after a 44.1 -> 96 kHz switch) runs at ~36% of real
@@ -2880,7 +2916,7 @@ final class VirtualDeviceEngine {
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
         _ = scripts.play()
         // the play re-creates this track's decoder: that line is its own, not a next track's
-        ownLinesUntil = max(ownLinesUntil ?? .distantPast, Date().addingTimeInterval(1))
+        ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(1))
         let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(String(format: "%.3f", rawPos ?? 0)), played ~\(String(format: "%.3f", played)) s)" } ?? "position unreadable (not rewound)"
         log("  \(posDesc), play; switch \(switches) done \(ms(t)) after the request")
         confirmPlaying()
@@ -2915,16 +2951,16 @@ final class VirtualDeviceEngine {
     private func confirmPlaying() {
         for attempt in 1...4 {
             if shouldStop { return }
-            var since: Date?
-            let end = Date().addingTimeInterval(1)
+            var since: MonotonicInstant?
+            let end = MonotonicInstant.now.addingTimeInterval(1)
             var state = "?"
-            while Date() < end {
+            while MonotonicInstant.now < end {
                 if shouldStop { return }
                 state = scripts.playerState() ?? "?"
                 if state == "playing" {
-                    if since == nil { since = Date() }
-                } else if let s = since, Date().timeIntervalSince(s) >= 0.3 {
-                    log("  Music played \(String(format: "%.1f", Date().timeIntervalSince(s))) s after the switch, then \(state): the listener's pause; not playing again")
+                    if since == nil { since = MonotonicInstant.now }
+                } else if let s = since, MonotonicInstant.now.timeIntervalSince(s) >= 0.3 {
+                    log("  Music played \(String(format: "%.1f", MonotonicInstant.now.timeIntervalSince(s))) s after the switch, then \(state): the listener's pause; not playing again")
                     return
                 } else {
                     since = nil
@@ -2964,13 +3000,13 @@ final class VirtualDeviceEngine {
         }
         // the plug-in's device vanished (coreaudiod restarted?): start over with backoff
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-            guard Date() >= missingLSUntil else { return }
+            guard MonotonicInstant.now >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
             procA = nil
             tearDown(restoreDefault: false, resumeMusic: false)
             if !setUp() {
                 log("setup failed; retrying in 5 s")
-                missingLSUntil = Date().addingTimeInterval(5)
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
             }
             return
         }
@@ -2997,13 +3033,13 @@ final class VirtualDeviceEngine {
                 follow(f)
                 return
             }
-            guard Date() >= missingDACUntil else { return }
+            guard MonotonicInstant.now >= missingDACUntil else { return }
             if !dacMissingLogged {
                 dacMissingLogged = true
                 dropInput.store(1, ordering: .releasing)
                 log("DAC gone; no fallback output available (waiting for an output device to return)")
             }
-            missingDACUntil = Date().addingTimeInterval(5)
+            missingDACUntil = MonotonicInstant.now.addingTimeInterval(5)
             return
         }
         if let s = selectedDAC() {
@@ -3377,12 +3413,12 @@ final class VirtualDeviceEngine {
     }
 
     private func waitPlain(_ seconds: TimeInterval, _ cond: () -> Bool) -> Bool {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end { if cond() { return true }; Thread.sleep(forTimeInterval: 0.015) }
+        let end = MonotonicInstant.now.addingTimeInterval(seconds)
+        while MonotonicInstant.now < end { if cond() { return true }; Thread.sleep(forTimeInterval: 0.015) }
         return cond()
     }
 
-    private func ms(_ t: Date) -> String { String(format: "%.3f s", Date().timeIntervalSince(t)) }
+    private func ms(_ t: MonotonicInstant) -> String { String(format: "%.3f s", MonotonicInstant.now.timeIntervalSince(t)) }
 
     private func log(_ s: String) { log.write(s) }
 }
@@ -3665,7 +3701,7 @@ final class VRecorder {
     private var nA = 0, nB = 0          // IO threads
     private var framesIn = 0, framesOut = 0
     private var segIn: [String] = [], segOut: [String] = []
-    private let t0 = Date()
+    private let t0 = MonotonicInstant.now
 
     static func fromDefaults(log: (String) -> Void) -> VRecorder? {
         guard let prefix = UserDefaults.standard.string(forKey: "RendererDebugRecord"), !prefix.isEmpty else { return nil }
@@ -3702,7 +3738,7 @@ final class VRecorder {
     func segmentOut(_ frame: Int, _ rate: Double) { segOut.append("\(frame) \(rate)") }
 
     func clock(fill: Int, phase: Double, err: Double, dac: Double, lsSet: Double, over: Int, under: Int, a: Int, b: Int, rate: Double) {
-        let line = String(format: "%.2f,%d,%.2f,%.3f,%.9f,%.9f,%.9f,%d,%d,%d,%d,%.0f\n", Date().timeIntervalSince(t0), fill, phase, err, dac, lsSet, lsSet, over, under, a, b, rate)
+        let line = String(format: "%.2f,%d,%.2f,%.3f,%.9f,%.9f,%.9f,%d,%d,%d,%d,%.0f\n", MonotonicInstant.now.timeIntervalSince(t0), fill, phase, err, dac, lsSet, lsSet, over, under, a, b, rate)
         if let data = line.data(using: .utf8) { try? csv.write(contentsOf: data) }
     }
 
@@ -3733,205 +3769,7 @@ final class VRecorder {
     }
 }
 
-// MARK: - Core Audio helpers
-
-enum CA {
-    static func addr(_ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
-        .init(mSelector: s, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-    }
-
-    static func array<T>(_ obj: AudioObjectID, _ a: AudioObjectPropertyAddress, _: T.Type) -> [T] {
-        var a = a; var z: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(obj, &a, 0, nil, &z) == noErr, z > 0 else { return [] }
-        let n = Int(z) / MemoryLayout<T>.stride
-        guard n > 0 else { return [] }
-        let p = UnsafeMutablePointer<T>.allocate(capacity: n); defer { p.deallocate() }
-        guard AudioObjectGetPropertyData(obj, &a, 0, nil, &z, p) == noErr else { return [] }
-        let actualCount = min(n, Int(z) / MemoryLayout<T>.stride)
-        return Array(UnsafeBufferPointer(start: p, count: actualCount))
-    }
-
-    static func string(_ obj: AudioObjectID, _ s: AudioObjectPropertySelector) -> String {
-        guard obj != 0 else { return "" }
-        var a = addr(s); var v: Unmanaged<CFString>?; var z = UInt32(MemoryLayout<CFString?>.size)
-        guard AudioObjectGetPropertyData(obj, &a, 0, nil, &z, &v) == noErr else { return "" }
-        return (v?.takeRetainedValue() as String?) ?? ""
-    }
-
-    static func devices() -> [AudioObjectID] { array(AudioObjectID(kAudioObjectSystemObject), addr(kAudioHardwarePropertyDevices), AudioObjectID.self) }
-    static func streams(_ d: AudioObjectID, _ scope: AudioObjectPropertyScope) -> [AudioStreamID] { array(d, addr(kAudioDevicePropertyStreams, scope), AudioStreamID.self) }
-    static func hasOutput(_ d: AudioObjectID) -> Bool { !streams(d, kAudioObjectPropertyScopeOutput).isEmpty }
-
-    static func transport(_ d: AudioObjectID) -> UInt32 {
-        var t = UInt32(0); var a = addr(kAudioDevicePropertyTransportType); var z = UInt32(4)
-        AudioObjectGetPropertyData(d, &a, 0, nil, &z, &t); return t
-    }
-
-    static func defaultOutput() -> AudioObjectID {
-        var d = AudioObjectID(0); var a = addr(kAudioHardwarePropertyDefaultOutputDevice); var z = UInt32(4)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &z, &d); return d
-    }
-
-    static func setDefaultOutput(_ d: AudioObjectID) -> OSStatus {
-        var d = d; var a = addr(kAudioHardwarePropertyDefaultOutputDevice)
-        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, 4, &d)
-    }
-
-    /// The alert-sound device.
-    static func systemOutput() -> AudioObjectID {
-        var d = AudioObjectID(0); var a = addr(kAudioHardwarePropertyDefaultSystemOutputDevice); var z = UInt32(4)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &z, &d); return d
-    }
-
-    static func setSystemOutput(_ d: AudioObjectID) -> OSStatus {
-        var d = d; var a = addr(kAudioHardwarePropertyDefaultSystemOutputDevice)
-        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, 4, &d)
-    }
-
-    /// A stream's channel count (its virtual format).
-    static func channels(_ s: AudioStreamID) -> UInt32 {
-        var f = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var a = addr(kAudioStreamPropertyVirtualFormat)
-        return AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f) == noErr ? f.mChannelsPerFrame : 0
-    }
-
-    static func nominal(_ d: AudioObjectID) -> Float64 { DeviceFormat.nominalSampleRate(d) ?? 0 }
-
-    static func uint32(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32 {
-        var v = UInt32(0); var a = addr(sel, scope); var z = UInt32(4)
-        return AudioObjectGetPropertyData(obj, &a, 0, nil, &z, &v) == noErr ? v : 0
-    }
-
-    /// What an app playing to `d` assumes of it: latency + safety offset + stream latency + buffer (frames).
-    static func presentationFrames(_ d: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Int {
-        let st = streams(d, scope).first.map { uint32($0, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) } ?? 0
-        return Int(uint32(d, kAudioDevicePropertyLatency, scope) + uint32(d, kAudioDevicePropertySafetyOffset, scope)
-            + st + uint32(d, kAudioDevicePropertyBufferFrameSize, scope))
-    }
-
-    static func setNominal(_ d: AudioObjectID, _ hz: Float64) -> OSStatus {
-        var r = hz; var a = addr(kAudioDevicePropertyNominalSampleRate)
-        return AudioObjectSetPropertyData(d, &a, 0, nil, 8, &r)
-    }
-
-    static func nominalRates(_ d: AudioObjectID) -> [Float64] {
-        array(d, addr(kAudioDevicePropertyAvailableNominalSampleRates), AudioValueRange.self).map { $0.mMinimum }
-    }
-
-    static func hogOwner(_ d: AudioObjectID) -> pid_t {
-        var h = pid_t(0); var a = addr(kAudioDevicePropertyHogMode); var z = UInt32(4)
-        AudioObjectGetPropertyData(d, &a, 0, nil, &z, &h); return h
-    }
-
-    static func releaseHog(_ d: AudioObjectID) -> OSStatus {
-        var none = pid_t(-1); var a = addr(kAudioDevicePropertyHogMode)
-        return AudioObjectSetPropertyData(d, &a, 0, nil, 4, &none)
-    }
-
-    /// Selects the output stream owning `kAudioDevicePropertyPreferredChannelsForStereo`.
-    static func selectPreferredOutputStream(_ d: AudioObjectID) -> DACStreamSelection.SelectedStream? {
-        let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
-        guard !outStreams.isEmpty else { return nil }
-        let infos: [DACStreamSelection.StreamInfo] = outStreams.map { s in
-            let start = uint32(s, kAudioStreamPropertyStartingChannel, kAudioObjectPropertyScopeGlobal)
-            let vch = channels(s)
-            let ch = vch > 0 ? vch : physicalAndVirtual(s).0.mChannelsPerFrame
-            return DACStreamSelection.StreamInfo(id: s, startingChannel: start, channelCount: ch)
-        }
-        var pref = [UInt32](repeating: 0, count: 2)
-        var a = addr(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
-        var z = UInt32(8)
-        let stereo: (UInt32, UInt32)? = AudioObjectGetPropertyData(d, &a, 0, nil, &z, &pref) == noErr && pref[0] >= 1 && pref[1] >= 1 ? (pref[0], pref[1]) : nil
-        return DACStreamSelection.select(streams: infos, preferredStereo: stereo)
-    }
-
-    /// Some process (Music, stepped aside) still has IO running on the device.
-    static func runningSomewhere(_ d: AudioObjectID) -> Bool {
-        var v = UInt32(0); var a = addr(kAudioDevicePropertyDeviceIsRunningSomewhere); var z = UInt32(4)
-        return AudioObjectGetPropertyData(d, &a, 0, nil, &z, &v) == noErr && v != 0
-    }
-
-    static func availablePhysicalFormats(_ s: AudioStreamID) -> [AudioStreamRangedDescription] {
-        array(s, addr(kAudioStreamPropertyAvailablePhysicalFormats), AudioStreamRangedDescription.self)
-    }
-
-    static func fmt(_ f: AudioStreamBasicDescription) -> String {
-        "\(f.mSampleRate) Hz \(f.mChannelsPerFrame) ch \(f.mBitsPerChannel) bit flags \(f.mFormatFlags)"
-    }
-
-    static func formats(_ s: AudioStreamID) -> String {
-        var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var a = addr(kAudioStreamPropertyPhysicalFormat); AudioObjectGetPropertyData(s, &a, 0, nil, &z, &pf)
-        a = addr(kAudioStreamPropertyVirtualFormat); AudioObjectGetPropertyData(s, &a, 0, nil, &z, &vf)
-        return "phys \(fmt(pf)) / virt \(fmt(vf))"
-    }
-
-    static func physicalAndVirtual(_ s: AudioStreamID) -> (AudioStreamBasicDescription, AudioStreamBasicDescription) {
-        var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var a = addr(kAudioStreamPropertyPhysicalFormat); AudioObjectGetPropertyData(s, &a, 0, nil, &z, &pf)
-        a = addr(kAudioStreamPropertyVirtualFormat); AudioObjectGetPropertyData(s, &a, 0, nil, &z, &vf)
-        return (pf, vf)
-    }
-
-    static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {
-        DACFormatPolicy.same(a, b)
-    }
-
-    /// Restores each non-mixable output stream to a valid mixable format: tries clearing
-    /// `kAudioFormatFlagIsNonMixable` first, then falls back to selecting a valid mixable format from
-    /// `availablePhysicalFormats` for DACs without an identical mixable twin.
-    static func setMixable(_ d: AudioObjectID) -> OSStatus {
-        let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
-        guard !outStreams.isEmpty else { return -1 }
-        var firstErr: OSStatus = noErr
-        for s in outStreams {
-            var f = AudioStreamBasicDescription(); var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-            var a = addr(kAudioStreamPropertyPhysicalFormat)
-            let gst = AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f)
-            if gst != noErr {
-                if firstErr == noErr { firstErr = gst }
-                continue
-            }
-            guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { continue }
-            var candidate = f
-            candidate.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
-            var sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &candidate)
-            if sst != noErr, var fallback = DACFormatPolicy.mixableFormat(for: f, available: availablePhysicalFormats(s)) {
-                sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &fallback)
-            }
-            if sst != noErr, firstErr == noErr { firstErr = sst }
-        }
-        return firstErr
-    }
-
-    static func setCFNumber(_ d: AudioObjectID, _ sel: AudioObjectPropertySelector, _ n: NSNumber) -> OSStatus {
-        var a = addr(sel); let num: CFNumber = n
-        var ref = Unmanaged.passUnretained(num)
-        return withExtendedLifetime(num) { AudioObjectSetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<Unmanaged<CFNumber>>.size), &ref) }
-    }
-
-    /// The plug-in's custom properties take a CFPropertyListRef.
-    static func setScalar(_ d: AudioObjectID, _ s: Double, _ sel: AudioObjectPropertySelector) -> OSStatus {
-        var a = addr(sel); let num: CFNumber = s as NSNumber
-        var ref = Unmanaged.passUnretained(num)
-        return withExtendedLifetime(num) { AudioObjectSetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<Unmanaged<CFNumber>>.size), &ref) }
-    }
-
-    /// Turns a scope's streams off for one IOProc (so it isn't a client of them).
-    static func streamUsageOff(_ dev: AudioObjectID, _ proc: AudioDeviceIOProcID, _ scope: AudioObjectPropertyScope) -> OSStatus {
-        var a = addr(kAudioDevicePropertyIOProcStreamUsage, scope); var z: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(dev, &a, 0, nil, &z) == noErr, z > 0 else { return -1 }
-        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(z), alignment: 8); defer { raw.deallocate() }
-        let u = raw.assumingMemoryBound(to: AudioHardwareIOProcStreamUsage.self)
-        u.pointee.mIOProc = unsafeBitCast(proc, to: UnsafeMutableRawPointer.self)
-        var st = AudioObjectGetPropertyData(dev, &a, 0, nil, &z, raw)
-        guard st == noErr else { return st }
-        let flags = (raw + MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn)!).assumingMemoryBound(to: UInt32.self)
-        for i in 0..<Int(u.pointee.mNumberStreams) { flags[i] = 0 }
-        st = AudioObjectSetPropertyData(dev, &a, 0, nil, z, raw)
-        return st
-    }
-}
+// Core Audio HAL helpers (CA, HALAudioDevice, CoreAudioDeviceObserver) live in CoreAudioHAL.swift.
 
 // MARK: - Volume forwarding
 
@@ -4335,10 +4173,10 @@ final class MusicSettingsCheck: ObservableObject {
     /// Main thread.
     func checkAgain() { recheck.store(1, ordering: .releasing) }
 
-    /// Main thread; the AppleScript runs off it.
+    /// Main thread; the AppleEvent runs off it.
     func setMusicVolumeTo100() {
         DispatchQueue.global(qos: .userInitiated).async {
-            _ = OsascriptRunner.run("tell application \"Music\" to set sound volume to 100", timeout: 10)
+            _ = MusicAppleEvents.setSoundVolume(100, timeout: 5)
             self.recheck.store(1, ordering: .releasing)
         }
     }

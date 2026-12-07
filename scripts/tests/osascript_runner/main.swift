@@ -9,6 +9,11 @@ check("output", OsascriptRunner.run("return \"100\" as string", timeout: 10) == 
 
 check("edge whitespace kept", OsascriptRunner.run("return \" /tmp/x \"", timeout: 10) == .output(" /tmp/x "))
 
+// #108 argv argument passing avoids AppleScript/shell string interpolation even with special characters
+let tricky = "/tmp/a'b \"c\" $HOME `id` ; rm -rf /"
+let argvScript = "on run argv\nreturn item 1 of argv\nend run"
+check("argv special chars preserved verbatim", OsascriptRunner.run(argvScript, arguments: [tricky], timeout: 10) == .output(tricky))
+
 if case .failed = OsascriptRunner.run("this is not applescript (", timeout: 10) {} else { check("syntax error fails", false) }
 
 let started = Date()

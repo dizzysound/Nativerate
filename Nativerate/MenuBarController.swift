@@ -28,9 +28,6 @@ class MenuBarController {
     var bitPerfectCheck: BitPerfectCheck!
 
     @ObservationIgnored
-    private var rendererEngine: RendererEngine!
-
-    @ObservationIgnored
     private var virtualEngine: VirtualDeviceEngine!
 
     @ObservationIgnored
@@ -51,10 +48,7 @@ class MenuBarController {
         self.bitPerfectCheck = BitPerfectCheck(outputDevice: { [weak outputDevices] in
             (outputDevices?.selectedOutputDevice ?? outputDevices?.defaultOutputDevice)?.id
         })
-        let engine = RendererEngine(outputDevices: outputDevices)
-        let vEngine = VirtualDeviceEngine(outputDevices: outputDevices)
-        self.rendererEngine = engine
-        self.virtualEngine = vEngine
+        self.virtualEngine = VirtualDeviceEngine(outputDevices: outputDevices)
         // an earlier run that died can leave the virtual device as the default output
         VirtualDeviceEngine.recoverOutput()
         self.rendererCancellable = Defaults.shared.$userPreferRendererEngine
@@ -65,18 +59,12 @@ class MenuBarController {
             }
     }
 
-    /// Exclusive Mode needs the virtual output device (HAL plug-in): it's what allows hog mode and
-    /// integer output on the DAC. Without the plug-in nothing starts and the setting goes off (the
-    /// menu only offers Exclusive Mode once the driver is installed). The process-tap engine is a
-    /// developer path only (RendererForceTapEngine).
+    /// Exclusive Mode uses the virtual output device (LSOutput.driver HAL plug-in), which enables
+    /// hog mode and non-mixable integer output on the DAC. Without the plug-in nothing starts and
+    /// the setting goes off (the menu only offers Exclusive Mode once the driver is installed).
     private func startRenderer() {
         startGeneration += 1
         let gen = startGeneration
-        if UserDefaults.standard.bool(forKey: "RendererForceTapEngine") {
-            rendererEngine.startupNote = "RendererForceTapEngine is set; using the process-tap engine"
-            rendererEngine.start()
-            return
-        }
         if VirtualDeviceEngine.findDevice() != nil {
             virtualEngine.start()
             DriverUpdatePrompt.shared.showIfOutdated()
@@ -109,13 +97,8 @@ class MenuBarController {
 
     private func stopRendererEngines(completion: (() -> Void)? = nil) {
         startGeneration += 1
-        let group = DispatchGroup()
-        group.enter()
-        virtualEngine.stopAsync { group.leave() }
-        group.enter()
-        rendererEngine.stopAsync { group.leave() }
-        if let completion {
-            group.notify(queue: .main, execute: completion)
+        virtualEngine.stopAsync {
+            completion?()
         }
     }
 
@@ -150,7 +133,6 @@ class MenuBarController {
     func stopRenderer(forTermination: Bool = true) {
         startGeneration += 1
         virtualEngine.stop(forTermination: forTermination)
-        rendererEngine.stop(forTermination: forTermination)
         mrController?.stop()
     }
 }

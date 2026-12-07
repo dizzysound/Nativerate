@@ -1,0 +1,260 @@
+//
+//  MusicLogObserver.swift
+//  Nativerate
+//
+//  Single shared unified-log observer for Music's Core Audio decoder (`Input format:`) and
+//  Sound Check (`Sound Check o`) lines. Replaces duplicate `OSLogStore.local()` polling and
+//  per-engine `/usr/bin/log stream` subprocesses with one bounded, properly reaped stream
+//  featuring raw-byte line framing, EOF cleanup, and exponential backoff.
+//
+
+import Foundation
+
+final class MusicLogObserver: @unchecked Sendable {
+    static let shared = MusicLogObserver()
+
+    static let predicate = "process == \"Music\" AND ((eventMessage CONTAINS \"Input format:\" AND NOT eventMessage CONTAINS \"Encoder.cpp\") OR eventMessage CONTAINS \"Sound Check o\")"
+    private static let maxPartialBytes = 65_536
+    private static let maxRecentEntries = 200
+    private static let maxQuickDeaths = 5
+
+    struct RecentEntry: Sendable {
+        let monotonic: MonotonicInstant
+        let wallClock: Date
+        let message: String
+    }
+
+    private struct Subscriber {
+        let id: UUID
+        let onLines: @Sendable (MonotonicInstant, [String]) -> Void
+        let onNote: @Sendable (String) -> Void
+    }
+
+    private let lock = NSLock()
+    private var process: Process?
+    private var pipe: Pipe?
+    private var startedAt = MonotonicInstant.now
+    private var lastLineAt: MonotonicInstant?
+    private var quickDeaths = 0
+    private var active = false
+    private var stoppedForTermination = false
+    private var subscribers: [Subscriber] = []
+    private var recentEntries: [RecentEntry] = []
+
+    private init() {}
+
+    /// Ensures the shared `/usr/bin/log stream` process is running (used by standard mode and Exclusive Mode).
+    func ensureStarted() {
+        lock.lock()
+        guard !stoppedForTermination else { lock.unlock(); return }
+        let needsSpawn = !active || process == nil || process?.isRunning == false
+        active = true
+        lock.unlock()
+        if needsSpawn {
+            spawnStream()
+        }
+    }
+
+    /// Attaches a real-time subscriber (e.g. `VirtualDeviceEngine`) and starts the stream if not running.
+    /// Returns a token to pass to `unsubscribe(_:)`.
+    func subscribe(
+        onLines: @escaping @Sendable (MonotonicInstant, [String]) -> Void,
+        onNote: @escaping @Sendable (String) -> Void
+    ) -> UUID {
+        let id = UUID()
+        lock.lock()
+        subscribers.append(Subscriber(id: id, onLines: onLines, onNote: onNote))
+        let shouldStart = !stoppedForTermination && (!active || process == nil || process?.isRunning == false)
+        active = true
+        lock.unlock()
+        if shouldStart {
+            spawnStream()
+        }
+        return id
+    }
+
+    func unsubscribe(_ id: UUID) {
+        lock.lock()
+        subscribers.removeAll { $0.id == id }
+        lock.unlock()
+    }
+
+    /// Replaces the running `/usr/bin/log stream` (e.g. on idle step-aside or when no line arrived on take-back).
+    func restart(reason: String) {
+        lock.lock()
+        guard !stoppedForTermination else { lock.unlock(); return }
+        quickDeaths = 0
+        active = true
+        let subs = subscribers
+        lock.unlock()
+        for s in subs { s.onNote("decoder log stream restarted: \(reason)") }
+        spawnStream()
+    }
+
+    /// Stops and reaps the stream cleanly (called on app termination).
+    func stop(forTermination: Bool = true) {
+        lock.lock()
+        active = false
+        if forTermination { stoppedForTermination = true }
+        let old = process; process = nil
+        let oldPipe = pipe; pipe = nil
+        lock.unlock()
+        terminateProcess(old, pipe: oldPipe)
+    }
+
+    /// Returns recent entries captured within `maxAge` seconds (most recent first) for standard-mode detection.
+    func recentEntries(within maxAge: TimeInterval = 10.0) -> [RecentEntry] {
+        let cutoff = MonotonicInstant.now.addingTimeInterval(-maxAge)
+        lock.lock()
+        let matches = recentEntries.filter { $0.monotonic >= cutoff }
+        lock.unlock()
+        return matches.reversed()
+    }
+
+    /// Diagnostic summary matching the engine log format.
+    func statusSummary() -> String {
+        lock.lock()
+        let running = process?.isRunning == true
+        let started = startedAt
+        let last = lastLineAt
+        lock.unlock()
+        let lastStr = last.map { "last line \(Int(MonotonicInstant.now.timeIntervalSince($0))) s ago" } ?? "no line yet this run"
+        return "decoder log stream \(running ? "running, started \(Int(MonotonicInstant.now.timeIntervalSince(started))) s ago" : "NOT running"), \(lastStr)"
+    }
+
+    /// Computes exponential backoff delay (1 s, 2 s, 4 s, 8 s, 16 s, capped at 30 s) for consecutive quick exits.
+    static func backoffDelay(quickDeaths: Int, livedSeconds: TimeInterval) -> TimeInterval {
+        guard livedSeconds < 30 else { return 1.0 }
+        let exponent = max(0, min(quickDeaths - 1, 5))
+        return min(30.0, pow(2.0, Double(exponent)))
+    }
+
+    // MARK: - Process lifecycle
+
+    private func spawnStream() {
+        lock.lock()
+        let canRun = active && !stoppedForTermination
+        lock.unlock()
+        guard canRun else { return }
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+        p.arguments = ["stream", "--style", "compact", "--predicate", Self.predicate]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+
+        var partial = Data() // touched only on this pipe's serial readability handler
+        out.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let chunk = h.availableData
+            if chunk.isEmpty {
+                h.readabilityHandler = nil
+                return
+            }
+            guard let self else {
+                h.readabilityHandler = nil
+                return
+            }
+            partial.append(chunk)
+            if partial.count > Self.maxPartialBytes {
+                partial.removeAll(keepingCapacity: false)
+                return
+            }
+            var lines: [String] = []
+            while let nl = partial.firstIndex(of: 0x0A) {
+                lines.append(String(decoding: partial[partial.startIndex..<nl], as: UTF8.self))
+                partial.removeSubrange(partial.startIndex...nl)
+            }
+            guard !lines.isEmpty else { return }
+            self.deliver(lines: lines)
+        }
+
+        p.terminationHandler = { [weak self] proc in
+            guard let self else { return }
+            self.lock.lock()
+            let current = self.process === proc && self.active && !self.stoppedForTermination
+            let lived = MonotonicInstant.now.timeIntervalSince(self.startedAt)
+            if current {
+                self.quickDeaths = lived < 30 ? self.quickDeaths + 1 : 0
+            }
+            let deaths = self.quickDeaths
+            let giveUp = deaths > Self.maxQuickDeaths
+            let subs = self.subscribers
+            self.lock.unlock()
+
+            guard current else { return }
+            let note = giveUp
+                ? "decoder log stream keeps ending quickly (status \(proc.terminationStatus)); not starting it again until the next step-aside or a take-back without a decoder line of its own"
+                : "decoder log stream ended (status \(proc.terminationStatus), after \(Int(lived)) s); starting it again"
+            for s in subs { s.onNote(note) }
+            guard !giveUp else { return }
+
+            let delay = Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived)
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let still = self.process === proc && self.active && !self.stoppedForTermination
+                self.lock.unlock()
+                if still { self.spawnStream() }
+            }
+        }
+
+        do {
+            try p.run()
+        } catch {
+            out.fileHandleForReading.readabilityHandler = nil
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
+            lock.lock()
+            let subs = subscribers
+            lock.unlock()
+            for s in subs { s.onNote("could not start the decoder log stream: \(error)") }
+            return
+        }
+        try? out.fileHandleForWriting.close()
+
+        lock.lock()
+        if !active || stoppedForTermination {
+            lock.unlock()
+            terminateProcess(p, pipe: out)
+            return
+        }
+        let old = process
+        let oldPipe = pipe
+        process = p
+        pipe = out
+        startedAt = .now
+        lock.unlock()
+
+        terminateProcess(old, pipe: oldPipe)
+    }
+
+    private func deliver(lines: [String]) {
+        let now = MonotonicInstant.now
+        let wall = Date()
+        lock.lock()
+        lastLineAt = now
+        for line in lines where line.contains("Input format:") {
+            recentEntries.append(RecentEntry(monotonic: now, wallClock: wall, message: line))
+        }
+        if recentEntries.count > Self.maxRecentEntries {
+            recentEntries.removeFirst(recentEntries.count - Self.maxRecentEntries)
+        }
+        let subs = subscribers
+        lock.unlock()
+
+        for s in subs {
+            s.onLines(now, lines)
+        }
+    }
+
+    private func terminateProcess(_ proc: Process?, pipe: Pipe?) {
+        pipe?.fileHandleForReading.readabilityHandler = nil
+        try? pipe?.fileHandleForReading.close()
+        proc?.terminationHandler = nil
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+}

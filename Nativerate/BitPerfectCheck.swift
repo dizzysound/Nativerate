@@ -13,7 +13,6 @@ import AppKit
 import Combine
 import CoreAudio
 import Foundation
-import SimplyCoreAudio
 import SwiftUI
 
 final class BitPerfectCheck: ObservableObject {
@@ -93,8 +92,7 @@ final class BitPerfectCheck: ObservableObject {
 
         if !isMusicRunning {
             items.append(Item(id: "volume", ok: nil, text: "Music volume: Music isn't running"))
-        } else if let output = runScript("tell application \"Music\" to return sound volume as string"),
-                  let volume = Int(output) {
+        } else if let volume = MusicAppleEvents.soundVolume() {
             items.append(Item(id: "volume", ok: volume == 100,
                               text: volume == 100 ? "Music volume 100%" : "Music volume \(volume)% (scales the samples)"))
         } else {
@@ -163,42 +161,15 @@ final class BitPerfectCheck: ObservableObject {
     /// False when Music isn't running, has no current track, or can't be asked.
     private static func currentTrackIsSubscriptionStream() -> Bool {
         guard isMusicRunning else { return false }
-        let script = """
-        tell application "Music"
-            if player state is stopped then return ""
-            set t to current track
-            set c to ""
-            try
-                set c to cloud status of t as string
-            end try
-            set f to "0"
-            try
-                if class of t is file track and location of t is not missing value then set f to "1"
-            end try
-            return c & "|" & f
-        end tell
-        """
-        guard let output = runScript(script), !output.isEmpty else { return false }
-        let parts = output.split(separator: "|", omittingEmptySubsequences: false)
-        guard parts.count == 2 else { return false }
-        return SourceInference.isSubscriptionStream(cloud: String(parts[0]), localFile: parts[1] == "1")
+        guard let state = MusicAppleEvents.playerState(), state != "stopped" else { return false }
+        let cloud = MusicAppleEvents.currentTrackCloudStatus() ?? ""
+        let isFileTrack = MusicAppleEvents.currentTrackClass() == MusicAppleEvents.classFileTrack
+        let hasLocation = isFileTrack && (MusicAppleEvents.currentTrackLocationPath().map { !$0.isEmpty } ?? false)
+        return SourceInference.isSubscriptionStream(cloud: cloud, localFile: hasLocation)
     }
 
     private static var isMusicRunning: Bool {
-        // "tell application" would launch Music if it isn't running
-        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty
-    }
-
-    private static func runScript(_ source: String) -> String? {
-        switch OsascriptRunner.run(source, timeout: 10) {
-        case .output(let output):
-            return output
-        case .failed(let message):
-            print("[BitPerfectCheck] AppleScript - \(message)")
-        case .timedOut:
-            print("[BitPerfectCheck] AppleScript - timed out")
-        }
-        return nil
+        MusicAppleEvents.isMusicRunning
     }
 
     /// The device offers PCM formats, all of them float (no integer format to play).

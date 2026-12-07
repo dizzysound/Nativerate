@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wrap the SwiftPM build in a minimal ad-hoc-signed .app so Bundle.main has an Info.plist.
 # Uses its own bundle id (and so its own defaults domain) to stay clear of the installed app.
-# CONFIG=release builds optimized (RendererEngine's IO loop wants it at high sample rates).
+# CONFIG=release builds optimized (Exclusive Mode's IO loop wants it at high sample rates).
 # SANITIZE=address: ASan build. BUILD_PATH=<dir>: SwiftPM build path.
 # For distributing to another Mac, use make_xcode_dev_app.sh (embeds MediaRemoteAdapter safely inside the app).
 set -euo pipefail

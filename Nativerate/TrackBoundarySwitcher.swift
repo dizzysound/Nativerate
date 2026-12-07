@@ -16,7 +16,6 @@ import AudioToolbox
 import Combine
 import CoreAudio
 import Foundation
-import SimplyCoreAudio
 
 class TrackBoundarySwitcher {
 
@@ -93,7 +92,7 @@ class TrackBoundarySwitcher {
                 Self.setCurrentTrackKind(.unknown)
                 self?.queue.async {
                     guard !Defaults.preferRendererEngine else { return }
-                    self?.switchCurrentTrack(pauseMusic: false, persistentID: nil, received: Date(), generation: nil)
+                    self?.switchCurrentTrack(pauseMusic: false, persistentID: nil, received: .now, generation: nil)
                 }
             }
     }
@@ -134,7 +133,7 @@ class TrackBoundarySwitcher {
         latestPersistentID = persistentID
         latestLock.unlock()
 
-        let received = Date()
+        let received = MonotonicInstant.now
         queue.async { [weak self] in
             self?.switchCurrentTrack(pauseMusic: true, persistentID: MusicPlayer.hexPersistentID(persistentID), received: received, generation: gen)
         }
@@ -156,7 +155,7 @@ class TrackBoundarySwitcher {
         }
     }
 
-    private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: Date, generation: Int?) {
+    private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: MonotonicInstant, generation: Int?) {
         guard !Defaults.preferRendererEngine, !isSuperseded(generation) else { return }
         // Stop any previous switch's keepAlive before starting a new switch (never stacked on `queue`).
         pendingKeepAlive?.stop()
@@ -202,7 +201,7 @@ class TrackBoundarySwitcher {
             return self.isCancelled || self.isSuperseded(generation) || Defaults.preferRendererEngine
         }
 
-        let switched = Date()
+        let switched = MonotonicInstant.now
         let ready: Bool
         if let keepAlive {
             ready = DeviceFormat.waitUntilReady(device.id, format: format, checkBitDepth: checkBitDepth,
@@ -227,8 +226,8 @@ class TrackBoundarySwitcher {
         }
         let gap = Defaults.switchGapValue
         print("[TrackBoundary] device ready \(Self.ms(since: switched)) after switching; \(gap.rawValue) gap \(Int(gap.extraWait * 1000)) ms")
-        let gapEnd = Date().addingTimeInterval(gap.extraWait)
-        while Date() < gapEnd, !cancelledCheck() {
+        let gapEnd = MonotonicInstant.now.addingTimeInterval(gap.extraWait)
+        while MonotonicInstant.now < gapEnd, !cancelledCheck() {
             Thread.sleep(forTimeInterval: 0.01)
         }
 
@@ -254,39 +253,22 @@ class TrackBoundarySwitcher {
         return scripts.lookupLocalTrack(attempts: 5)
     }
 
-    private static func ms(since date: Date) -> String {
-        String(format: "%.0f ms", Date().timeIntervalSince(date) * 1000)
+    private static func ms(since instant: MonotonicInstant) -> String {
+        String(format: "%.0f ms", MonotonicInstant.now.timeIntervalSince(instant) * 1000)
     }
 }
 
 enum DeviceFormat {
 
     static func nominalSampleRate(_ device: AudioObjectID) -> Float64? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var rate: Float64 = 0
-        var size = UInt32(MemoryLayout<Float64>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr else { return nil }
-        return rate
+        CA.nominalSampleRate(device)
     }
 
     static func physicalFormat(_ device: AudioObjectID) -> AudioStreamBasicDescription? {
-        let stream: AudioStreamID
-        if let preferred = CA.selectPreferredOutputStream(device)?.stream {
-            stream = preferred
-        } else {
-            var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
-            var size: UInt32 = 0
-            guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
-            var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
-            guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &streams) == noErr, let first = streams.first else { return nil }
-            stream = first
+        guard let stream = CA.selectPreferredOutputStream(device)?.stream ?? CA.streams(device, kAudioObjectPropertyScopeOutput).first else {
+            return nil
         }
-
-        var address = AudioObjectPropertyAddress(mSelector: kAudioStreamPropertyPhysicalFormat, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var format = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        guard AudioObjectGetPropertyData(stream, &address, 0, nil, &size, &format) == noErr else { return nil }
-        return format
+        return CA.physicalFormat(stream)
     }
 
     /// Both the device's nominal rate and its output stream's physical format report the target.
@@ -302,19 +284,12 @@ enum DeviceFormat {
     }
 
     static func isRunning(_ device: AudioObjectID) -> Bool {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunning, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var running: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
+        CA.isRunning(device)
     }
 
     /// The HAL's measurement of the device clock; only meaningful while the device runs.
     static func actualSampleRate(_ device: AudioObjectID) -> Float64? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyActualSampleRate, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var rate: Float64 = 0
-        var size = UInt32(MemoryLayout<Float64>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr, rate > 0 else { return nil }
-        return rate
+        CA.actualSampleRate(device)
     }
 
     // Measured on a Neumann MT 48 (track-boundary-switch/log.md in the private Nativerate-research repo): nominal rate and physical
@@ -330,8 +305,8 @@ enum DeviceFormat {
     static func waitUntilFormatMatches(_ device: AudioObjectID, format: AudioStreamBasicDescription, checkBitDepth: Bool,
                                        timeout: TimeInterval = TrackBoundarySwitcher.readyTimeout,
                                        cancelled: () -> Bool = { false }) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline, !cancelled() {
+        let deadline = MonotonicInstant.now.addingTimeInterval(timeout)
+        while MonotonicInstant.now < deadline, !cancelled() {
             if matches(device, format: format, checkBitDepth: checkBitDepth) {
                 return true
             }
@@ -345,33 +320,34 @@ enum DeviceFormat {
                                timeout: TimeInterval = TrackBoundarySwitcher.readyTimeout,
                                cancelled: () -> Bool = { false },
                                stalled: () -> Void = {}) -> Bool {
-        let start = Date()
+        let start = MonotonicInstant.now
         let deadline = start.addingTimeInterval(timeout)
-        var runningSince: Date?
-        var stoppedSince: Date?
+        var runningSince: MonotonicInstant?
+        var stoppedSince: MonotonicInstant?
         var measured = false
         var starts = 0, restarts = 0
         var lastRestart = start
         var wasRunning = true // the device is usually running (our silent output) when the switch begins
-        while Date() < deadline, !cancelled() {
+        while MonotonicInstant.now < deadline, !cancelled() {
+            let now = MonotonicInstant.now
             let running = isRunning(device)
             if running, !wasRunning { starts += 1 }
             wasRunning = running
-            stoppedSince = running ? nil : (stoppedSince ?? Date())
+            stoppedSince = running ? nil : (stoppedSince ?? now)
             // The MT 48 sometimes keeps stopping and restarting for seconds after a switch.
             // Normal start-up flapping ends by ~1.5 s, so only restart the keep-alive after that.
-            if let stoppedSince, Date().timeIntervalSince(start) >= stallAfter,
-               Date().timeIntervalSince(stoppedSince) >= stallStopped,
-               Date().timeIntervalSince(lastRestart) >= stallRestartInterval {
+            if let stoppedSince, now.timeIntervalSince(start) >= stallAfter,
+               now.timeIntervalSince(stoppedSince) >= stallStopped,
+               now.timeIntervalSince(lastRestart) >= stallRestartInterval {
                 restarts += 1
-                lastRestart = Date()
+                lastRestart = now
                 print("[TrackBoundary] device keeps stopping (\(starts) starts); restarting silent output")
                 stalled()
             }
             if matches(device, format: format, checkBitDepth: checkBitDepth), running {
-                let since = runningSince ?? Date()
+                let since = runningSince ?? now
                 runningSince = since
-                let steadyFor = Date().timeIntervalSince(since)
+                let steadyFor = now.timeIntervalSince(since)
                 if let actual = actualSampleRate(device) {
                     // right after a restart the HAL reports the nominal rate exactly, before measuring
                     if actual != format.mSampleRate { measured = true }
@@ -396,7 +372,7 @@ enum DeviceFormat {
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
-        print("[TrackBoundary] not ready: matches=\(matches(device, format: format, checkBitDepth: checkBitDepth)) running=\(isRunning(device)) nominal=\(nominalSampleRate(device) ?? 0) actual=\(actualSampleRate(device) ?? 0) measured=\(measured) starts=\(starts) restarts=\(restarts) steadyFor=\(runningSince.map { String(format: "%.2f s", Date().timeIntervalSince($0)) } ?? "not running")")
+        print("[TrackBoundary] not ready: matches=\(matches(device, format: format, checkBitDepth: checkBitDepth)) running=\(isRunning(device)) nominal=\(nominalSampleRate(device) ?? 0) actual=\(actualSampleRate(device) ?? 0) measured=\(measured) starts=\(starts) restarts=\(restarts) steadyFor=\(runningSince.map { String(format: "%.2f s", MonotonicInstant.now.timeIntervalSince($0)) } ?? "not running")")
         return false
     }
 }
@@ -497,75 +473,52 @@ enum MusicPlayer {
         UInt64(hex, radix: 16).map { Int64(bitPattern: $0) }
     }
 
-    /// Runs bounded out-of-process `osascript` commands safely from any background queue.
+    /// Direct timed AppleEvent commands for Music, safe from any background queue without subprocess forks.
     final class CompiledScripts {
-        private static let pauseSource = "tell application \"Music\" to pause"
-        private static let localSampleRateSource = """
-        tell application "Music"
-            if player state is stopped then return ""
-            set t to current track
-            if class of t is not file track then return ""
-            try
-                if cloud status of t is subscription then return ""
-            end try
-            if location of t is missing value then return ""
-            return (sample rate of t) as string
-        end tell
-        """
-
-        private func run(_ source: String, timeout: TimeInterval = 5) -> String? {
-            guard LocalTrack.isMusicRunning else { return nil }
-            switch OsascriptRunner.run(source, timeout: timeout) {
-            case .output(let text):
-                return text
-            case .failed(let message):
-                print("[APPLESCRIPT] - \(message)")
-                return nil
-            case .timedOut:
-                print("[APPLESCRIPT] - timed out")
-                return nil
-            }
+        func pause() -> Bool {
+            MusicAppleEvents.pause()
         }
 
-        func pause() -> Bool {
-            run(Self.pauseSource) != nil
+        private func queryLocalSampleRate() -> LocalTrack.Lookup {
+            guard let state = MusicAppleEvents.playerState() else { return .unknown }
+            if state == "stopped" { return .notLocal }
+            guard let trackClass = MusicAppleEvents.currentTrackClass() else { return .unknown }
+            guard trackClass == MusicAppleEvents.classFileTrack else { return .notLocal }
+            if MusicAppleEvents.currentTrackCloudStatus() == "subscription" { return .notLocal }
+            guard let path = MusicAppleEvents.currentTrackLocationPath(), !path.isEmpty else { return .notLocal }
+            guard let sampleRate = MusicAppleEvents.currentTrackSampleRate(), sampleRate > 0 else { return .notLocal }
+            return .local(CMPlayerStats(sampleRate: sampleRate, bitDepth: 24, date: Date(), priority: 100))
         }
 
         func lookupLocalTrack(attempts: Int) -> LocalTrack.Lookup {
-            guard LocalTrack.isMusicRunning else { return .notLocal }
-            var output = run(Self.localSampleRateSource)
-            for _ in 1..<max(attempts, 1) where output == nil {
-                guard LocalTrack.isMusicRunning else { return .notLocal }
+            guard MusicAppleEvents.isMusicRunning else { return .notLocal }
+            var result = queryLocalSampleRate()
+            for _ in 1..<max(attempts, 1) {
+                guard case .unknown = result, MusicAppleEvents.isMusicRunning else { break }
                 Thread.sleep(forTimeInterval: 0.1)
-                output = run(Self.localSampleRateSource)
+                result = queryLocalSampleRate()
             }
-            guard let output else { return .unknown }
-            guard let sampleRate = Double(output), sampleRate > 0 else { return .notLocal }
-            return .local(CMPlayerStats(sampleRate: sampleRate, bitDepth: 24, date: Date(), priority: 100))
+            return result
         }
     }
 
-    /// Atomically checks that Music is still paused on `persistentID`, rewinds to 0, and plays
-    /// in a single `osascript` invocation (eliminates the check-then-play TOCTOU race and never launches Music).
+    /// Checks via direct timed AppleEvents that Music is still paused on `persistentID`, then rewinds
+    /// to 0 and plays. Never launches Music if it isn't running.
     static func restartIfPaused(on persistentID: String) -> Bool {
-        guard LocalTrack.isMusicRunning else { return false }
+        guard MusicAppleEvents.isMusicRunning else { return false }
         let safeID = persistentID.filter { $0.isHexDigit }
         guard !safeID.isEmpty else { return false }
-        let script = """
-        tell application "Music"
-            set s to (player state as string)
-            set pid to (persistent ID of current track as string)
-            if s is "paused" and pid is "\(safeID)" then
-                set player position to 0
-                play
-                return "resumed"
-            end if
-            return s & " " & pid
-        end tell
-        """
-        let result = LocalTrack.runScript(script)
-        if result != "resumed" {
-            print("[TrackBoundary] not resuming: Music reports \(result ?? "an error")")
+        guard let state = MusicAppleEvents.playerState(),
+              let pid = MusicAppleEvents.currentTrackPersistentID() else {
+            print("[TrackBoundary] not resuming: Music did not respond")
+            return false
+        }
+        guard state == "paused", pid.caseInsensitiveCompare(safeID) == .orderedSame else {
+            print("[TrackBoundary] not resuming: Music reports \(state) \(pid)")
+            return false
+        }
+        guard MusicAppleEvents.setPlayerPosition(0), MusicAppleEvents.play() else {
+            print("[TrackBoundary] not resuming: rewind/play AppleEvent failed")
             return false
         }
         return true

@@ -47,8 +47,8 @@ check("cancelled: nothing said", said, 0)
 
 // the listener's play and pause while Music is held paused. Paused notices are not read at all (Music posts
 // them in twos and threes, and late); what the listener did is read from the state the pause script reports.
-let t0 = Date(timeIntervalSinceReferenceDate: 1000)
-func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+let t0 = MonotonicInstant(seconds: 1000)
+func at(_ s: TimeInterval) -> MonotonicInstant { t0.addingTimeInterval(s) }
 typealias Watch = StallPolicy.ListenerWatch
 // the switch's first pause script returns at 0.03 s, Music's state read by it is `prior`
 func watch(prior: String? = "playing", byCaller: Bool = false) -> Watch {

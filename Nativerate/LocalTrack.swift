@@ -16,42 +16,35 @@ import AudioToolbox
 
 enum LocalTrack {
 
-    // Returns "" unless the current track is a local file with a location on disk.
-    // Apple Music tracks (streamed or downloaded) are left to the log-based detection.
-    private static let locationScript = """
-    tell application "Music"
-        if player state is stopped then return ""
-        set t to current track
-        if class of t is not file track then return ""
-        try
-            if cloud status of t is subscription then return ""
-        end try
-        set loc to location of t
-    end tell
-    if loc is missing value then return ""
-    return POSIX path of loc
-    """
-
-    private static let sampleRateScript = "tell application \"Music\" to get sample rate of current track"
-
     static var isMusicRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty
+        MusicAppleEvents.isMusicRunning
     }
 
     enum Lookup {
         case local(CMPlayerStats)
         case notLocal
-        case unknown // Music errored, e.g. "Can't get current track" mid track change
+        case unknown // Music errored, e.g. mid track change
+    }
+
+    /// Queries Music via direct timed AppleEvents for the current local file's POSIX path.
+    /// Returns `""` when stopped or non-local (subscription/stream/no location), or `nil` when Music did not respond.
+    private static func queryLocalPath() -> String? {
+        guard let state = MusicAppleEvents.playerState() else { return nil }
+        if state == "stopped" { return "" }
+        guard let trackClass = MusicAppleEvents.currentTrackClass() else { return nil }
+        guard trackClass == MusicAppleEvents.classFileTrack else { return "" }
+        if MusicAppleEvents.currentTrackCloudStatus() == "subscription" { return "" }
+        return MusicAppleEvents.currentTrackLocationPath() ?? ""
     }
 
     /// `attempts` > 1 retries while Music errors.
     static func lookupCurrent(attempts: Int = 1) -> Lookup {
-        // "tell application" would launch Music if it isn't running
+        // Never launch Music if it isn't running
         guard isMusicRunning else { return .notLocal }
-        var path = runScript(locationScript)
+        var path = queryLocalPath()
         for _ in 1..<max(attempts, 1) where path == nil {
             Thread.sleep(forTimeInterval: 0.1)
-            path = runScript(locationScript)
+            path = queryLocalPath()
         }
         guard let path else { return .unknown }
         guard !path.isEmpty else { return .notLocal }
@@ -62,8 +55,8 @@ enum LocalTrack {
         }
 
         // file unreadable (e.g. privacy-protected folder); fall back to Music's metadata
-        if let output = runScript(sampleRateScript), let sampleRate = Double(output), sampleRate > 0, sampleRate.isFinite {
-            print("[LocalTrack] \(path) -> AppleScript sample rate \(sampleRate)")
+        if let sampleRate = MusicAppleEvents.currentTrackSampleRate(), sampleRate > 0, sampleRate.isFinite {
+            print("[LocalTrack] \(path) -> AppleEvent sample rate \(sampleRate)")
             return .local(CMPlayerStats(sampleRate: sampleRate, bitDepth: 24, date: Date(), priority: 100))
         }
         return .notLocal
@@ -111,21 +104,5 @@ enum LocalTrack {
 
     static func bitDepth(of asbd: AudioStreamBasicDescription) -> Int {
         knownSourceBits(of: asbd) ?? 24
-    }
-
-    /// nil on error; "" when the script succeeded without returning text (e.g. "pause").
-    static func runScript(_ source: String) -> String? {
-        let output: String
-        switch OsascriptRunner.run(source, timeout: 10) {
-        case .output(let text):
-            output = text
-        case .failed(let message):
-            print("[APPLESCRIPT] - \(message)")
-            return nil
-        case .timedOut:
-            print("[APPLESCRIPT] - timed out")
-            return nil
-        }
-        return output == "missing value" ? nil : output
     }
 }

@@ -46,7 +46,7 @@ check("Sound Check off line parses", SoundCheckLine.parse(offLine) == SoundCheck
 check("other lines do not parse", SoundCheckLine.parse("MEMixerChannel.cpp:4476  mForceSoundCheck 0, gSoundCheckEnabled 1, mLoudnessDict {") == nil, true)
 check("scalar 0.434 changes samples", SoundCheckLine(on: true, scalar: 0.434).changesSamples, true)
 check("scalar 1.000 leaves samples alone", SoundCheckLine(on: true, scalar: 1.0).changesSamples, false)
-let t0 = Date()
+let t0 = MonotonicInstant(seconds: 1000)
 let scaled = SoundCheckLine(on: true, scalar: 0.434)
 let unity = SoundCheckLine(on: true, scalar: 1.0)
 var history = SoundCheckHistory()
@@ -202,6 +202,55 @@ do {
     rapid.trackStarted(at: t0.addingTimeInterval(4))   // rapid skip to Track B
     rapid.record(unity, at: t0.addingTimeInterval(5))  // Track B's own post-start unity line
     check("#103 rapid skip: Track B's own post-start unity line beats Track A's ambiguous late scaled line", rapid.changesSamples() == false, true)
+}
+
+// MARK: - #120 Reject Music AAC encoder Input format lines
+do {
+    let encLine = "Music[42555] [com.apple.coreaudio:ac] ACMP4AACBaseEncoder.cpp:311 (0x77afceca40) Input format:  2 ch,  44100 Hz, Float32, interleaved"
+    check("#120 ACMP4AACBaseEncoder line rejected", DecoderInputFormat.parse(encLine) == nil, true)
+    check("#120 raw Float32 interleaved encoder input rejected", DecoderInputFormat.parse("Input format: 2 ch, 44100 Hz, Float32, interleaved") == nil, true)
+    check("#120 generic Encoder.cpp component rejected", DecoderInputFormat.parse("AudioConverterEncoder.cpp:42 Input format: 2 ch, 48000 Hz, 'aac '") == nil, true)
+    let decLine = "Music[42555] [com.apple.coreaudio:ac] ACMP4AACBaseDecoder.cpp:250 Input format: 2 ch, 44100 Hz, 'aac ' (0x00000000) 0 bits/channel, 1024 frames/packet"
+    check("#120 genuine AAC decoder line still parses lossy", DecoderInputFormat.parse(decLine) == DecoderInputFormat(rate: 44100, bits: nil, lossless: false), true)
+}
+
+// MARK: - #121 Unverified library fallback (never silently treated as local file)
+do {
+    let failedLookup = SourceInference.resolveLibrarySource(expectedName: "One Slip (Remix 2019)", reported: nil)
+    check("#121 nil trackSource -> streamed=true (unverified)", failedLookup.streamed && !failedLookup.lossy && failedLookup.filePath == nil, true)
+    check("#121 nil trackSource logs diagnostic note", failedLookup.note.contains("unavailable"), true)
+
+    let mismatch = SourceInference.resolveLibrarySource(
+        expectedName: "One Slip (Remix 2019)",
+        reported: (name: "Father, Son", kind: "Apple Lossless audio file", cloud: "", localFile: true, filePath: "/tmp/father.m4a")
+    )
+    check("#121 name mismatch -> streamed=true (unverified, ignores stale filePath)", mismatch.streamed && !mismatch.lossy && mismatch.filePath == nil, true)
+    check("#121 name mismatch logs diagnostic note", mismatch.note.contains("mismatch"), true)
+
+    let localALAC = SourceInference.resolveLibrarySource(
+        expectedName: "Track",
+        reported: (name: "Track", kind: "Apple Lossless audio file", cloud: "", localFile: true, filePath: "/tmp/t.m4a")
+    )
+    check("#121 confirmed local ALAC -> streamed=false, lossy=false, keeps path", !localALAC.streamed && !localALAC.lossy && localALAC.filePath == "/tmp/t.m4a", true)
+
+    let subStream = SourceInference.resolveLibrarySource(
+        expectedName: "One Slip (Remix 2019)",
+        reported: (name: "One Slip (Remix 2019)", kind: "Apple Music AAC audio file", cloud: "subscription", localFile: false, filePath: nil)
+    )
+    check("#121 subscription stream -> streamed=true, lossy=false", subStream.streamed && !subStream.lossy, true)
+
+    let uploadedAAC = SourceInference.resolveLibrarySource(
+        expectedName: "Old MP3",
+        reported: (name: "Old MP3", kind: "AAC audio file", cloud: "uploaded", localFile: false, filePath: nil)
+    )
+    check("#121 uploaded AAC -> streamed=false, lossy=true", !uploadedAAC.streamed && uploadedAAC.lossy, true)
+}
+
+// MARK: - #122 Defer lossy decoder lines while holding a stream at the gate
+do {
+    check("#122 lossy line during stream hold is deferred", SourceInference.shouldDeferLossyDuringHold(lossless: false, holdingForStream: true), true)
+    check("#122 lossless line during stream hold decides immediately", SourceInference.shouldDeferLossyDuringHold(lossless: true, holdingForStream: true), false)
+    check("#122 lossy line when not holding for stream decides immediately", SourceInference.shouldDeferLossyDuringHold(lossless: false, holdingForStream: false), false)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }

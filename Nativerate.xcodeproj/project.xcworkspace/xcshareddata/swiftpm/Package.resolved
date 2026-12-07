@@ -1,5 +1,4 @@
 {
-  "originHash" : "df48c7bcb0a42b5b79b051da3c3e5b19bf96d6ef4e7d190893258cc81108facb",
   "pins" : [
     {
       "identity" : "mediaremote-adapter",
@@ -10,14 +9,6 @@
       }
     },
     {
-      "identity" : "simplycoreaudio",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/rnine/SimplyCoreAudio.git",
-      "state" : {
-        "revision" : "343d463cffef1f30458d02ce2dc441138e9e0134"
-      }
-    },
-    {
       "identity" : "sweep",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/JohnSundell/Sweep.git",
@@ -25,16 +16,7 @@
         "revision" : "801c2878e4c6c5baf32fe132e1f3f3af6f9fd1b0",
         "version" : "0.4.0"
       }
-    },
-    {
-      "identity" : "swift-atomics",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-atomics.git",
-      "state" : {
-        "revision" : "3e95ba32cd1b4c877f6163e8eea54afc4e63bf9f",
-        "version" : "0.0.3"
-      }
     }
   ],
-  "version" : 3
+  "version" : 2
 }

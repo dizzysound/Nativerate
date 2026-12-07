@@ -8,7 +8,6 @@
 import Combine
 import SwiftUI
 import CoreAudio
-import SimplyCoreAudio
 
 /// A menu-style MenuBarExtra is a native NSMenu: an Image(systemName: "checkmark") inside a Button's
 /// label is not drawn there (on the Babyface bench, macOS 27, no option showed as selected). Toggles
@@ -27,6 +26,7 @@ struct MenuView: View {
     @ObservedObject private var otherApps = OtherAppsOutput.shared
     @ObservedObject private var renderer = RendererOutput.shared
     @ObservedObject private var dacInfo = DACInfoCache.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLogin.shared
     
     /// Hover text for TPDF dither: what it does and what it means for the DAC in use (the title
     /// used to carry the DAC's depth, which read as the track's).
@@ -141,8 +141,14 @@ struct MenuView: View {
     // only while it's on.
     private var settingsMenu: some View {
         Menu {
-            Section("Menu bar") {
-                Toggle("Show sample rate", isOn: Binding(get: { !defaults.userPreferIconStatusBarItem }, set: { defaults.userPreferIconStatusBarItem = !$0 }))
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(get: { launchAtLogin.isEnabled }, set: { launchAtLogin.setEnabled($0) }))
+                if launchAtLogin.requiresApproval {
+                    Button("Approve in Login Items…") {
+                        launchAtLogin.openLoginItemsSettings()
+                    }
+                }
+                Toggle("Show sample rate in menu bar", isOn: Binding(get: { !defaults.userPreferIconStatusBarItem }, set: { defaults.userPreferIconStatusBarItem = !$0 }))
             }
 
             Section("Playback") {

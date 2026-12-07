@@ -14,7 +14,7 @@ class MediaRemoteController {
     
     private let controller: MediaController
     private var stopped = false
-    private var startedAt = Date()
+    private var startedAt = MonotonicInstant.now
     private var quickRestarts = 0
 
     private static let maxQuickRestarts = 10
@@ -58,7 +58,7 @@ class MediaRemoteController {
     /// again: after 1 s, doubling (to 60 s) while it keeps dying within 30 s of a start.
     private func listenerTerminated() {
         guard !stopped else { return }
-        quickRestarts = Date().timeIntervalSince(startedAt) < 30 ? quickRestarts + 1 : 0
+        quickRestarts = MonotonicInstant.now.timeIntervalSince(startedAt) < 30 ? quickRestarts + 1 : 0
         if quickRestarts > Self.maxQuickRestarts {
             print("[MediaRemoteController] MediaRemoteAdapter helper crashed \(quickRestarts) times in a row; stopping automatic restarts")
             return
@@ -67,7 +67,7 @@ class MediaRemoteController {
         print("[MediaRemoteController] MediaRemoteAdapter helper exited; restarting in \(Int(delay)) s")
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, !self.stopped else { return }
-            self.startedAt = Date()
+            self.startedAt = MonotonicInstant.now
             self.controller.startListening()
         }
     }

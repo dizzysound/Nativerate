@@ -3,13 +3,15 @@
 set -e
 cd "$(dirname "$0")"
 out=$(mktemp -d)
-xcrun swiftc -o "$out/source_inference" ../../Nativerate/SourceInference.swift source_inference/main.swift
+xcrun swiftc -o "$out/source_inference" ../../Nativerate/MonotonicClock.swift ../../Nativerate/SourceInference.swift source_inference/main.swift
 "$out/source_inference"
-xcrun swiftc -o "$out/stall_policy" ../../Nativerate/StallPolicy.swift stall_policy/main.swift
+xcrun swiftc -o "$out/stall_policy" ../../Nativerate/MonotonicClock.swift ../../Nativerate/StallPolicy.swift stall_policy/main.swift
 "$out/stall_policy"
 xcrun swiftc -o "$out/engine_slot" ../../Nativerate/EngineSlot.swift engine_slot/main.swift
 "$out/engine_slot"
-xcrun swiftc -o "$out/osascript_runner" ../../Nativerate/OsascriptRunner.swift osascript_runner/main.swift
+xcrun swiftc -o "$out/osascript_runner" ../../Nativerate/MonotonicClock.swift ../../Nativerate/OsascriptRunner.swift osascript_runner/main.swift
 "$out/osascript_runner"
 xcrun swiftc -o "$out/output_format" ../../Nativerate/OutputFormat.swift output_format/main.swift
 "$out/output_format"
+xcrun swiftc -o "$out/modernization" ../../Nativerate/MonotonicClock.swift ../../Nativerate/StallPolicy.swift ../../Nativerate/OutputFormat.swift ../../Nativerate/CoreAudioHAL.swift ../../Nativerate/MusicAppleEvents.swift ../../Nativerate/MusicLogObserver.swift modernization/main.swift
+"$out/modernization"

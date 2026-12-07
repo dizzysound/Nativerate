@@ -17,13 +17,14 @@
 static int gFail = 0;
 #define CHECK(c, ...) do { if(!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); gFail++; } else { printf("ok: " __VA_ARGS__); printf("\n"); } } while(0)
 
-static UInt64 gRequestedChange = 0;
+static _Atomic UInt64 gRequestedChange = 0;
 static atomic_int gInSetProp = 0;
-static pthread_t gSetPropThread;
+static _Atomic uintptr_t gSetPropThread = 0;
 static atomic_int gSyncPropChangedCount = 0;
 static atomic_int gLatencyNotified = 0;
 static OSStatus H_PropertiesChanged(AudioServerPlugInHostRef h, AudioObjectID o, UInt32 n, const AudioObjectPropertyAddress* a) {
-    if(atomic_load(&gInSetProp) && pthread_equal(pthread_self(), gSetPropThread)) atomic_fetch_add(&gSyncPropChangedCount, 1);
+    pthread_t expected = (pthread_t)atomic_load(&gSetPropThread);
+    if(atomic_load(&gInSetProp) && expected != NULL && pthread_equal(pthread_self(), expected)) atomic_fetch_add(&gSyncPropChangedCount, 1);
     for(UInt32 i = 0; i < n && a != NULL; i++) {
         if(a[i].mSelector == kAudioDevicePropertyLatency) atomic_fetch_add(&gLatencyNotified, 1);
     }
@@ -32,7 +33,7 @@ static OSStatus H_PropertiesChanged(AudioServerPlugInHostRef h, AudioObjectID o,
 static OSStatus H_Copy(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef* d) { *d = NULL; return 0; }
 static OSStatus H_Write(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef d) { return 0; }
 static OSStatus H_Delete(AudioServerPlugInHostRef h, CFStringRef k) { return 0; }
-static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { gRequestedChange = action; return 0; }
+static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { atomic_store(&gRequestedChange, action); return 0; }
 static AudioServerPlugInHostInterface gHost = { H_PropertiesChanged, H_Copy, H_Write, H_Delete, H_Request };
 
 enum { kDev = 3, kIn = 4, kOut = 8 };
@@ -170,7 +171,7 @@ int main(int argc, char** argv)
     Float64 r = 96000; UInt32 nChanged = 0; AudioObjectPropertyAddress changed[2];
     CHECK(I->SetPropertyData(drv, kDev, 0, &a, 0, NULL, sizeof r, &r) == 0, "set 96k accepted");
     usleep(100000);
-    CHECK(gRequestedChange == 96000, "config change requested (%llu)", gRequestedChange);
+    CHECK(atomic_load(&gRequestedChange) == 96000, "config change requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
     CHECK(I->PerformDeviceConfigurationChange(drv, kDev, 96000, NULL) == 0, "perform 96k");
     sz = sizeof r; I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, &r);
     CHECK(r == 96000, "nominal rate now %.0f", r);
@@ -497,8 +498,8 @@ int main(int argc, char** argv)
     printf("   after freeze: sampleNow %.0f (frozen near %.0f), seed %.0f (was %llu)\n", snow, fs0, seedNow, fseed0);
     CHECK(seedNow > fseed0, "seed bumped after freeze");
     // config hold: request, then Perform blocks until released
-    gRequestedChange = 0; SETHOLD(2); CHECK(hs == 0, "config hold accepted");
-    usleep(100000); CHECK(gRequestedChange == 1, "config change (hold) requested (%llu)", gRequestedChange);
+    atomic_store(&gRequestedChange, 0); SETHOLD(2); CHECK(hs == 0, "config hold accepted");
+    usleep(100000); CHECK(atomic_load(&gRequestedChange) == 1, "config change (hold) requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
     __block double performSecs = -1;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     dispatch_async(dispatch_get_global_queue(0, 0), ^{ UInt64 t = mach_absolute_time(); I->PerformDeviceConfigurationChange(drv, kDev, 1, NULL); performSecs = (mach_absolute_time() - t) / gTicksPerSec; dispatch_semaphore_signal(done); });
@@ -627,7 +628,7 @@ int main(int argc, char** argv)
             AudioServerPlugInClientInfo browser = { 21, 777, false, NULL }, rend = { 22, 4242, false, NULL };
             I->AddDeviceClient(drv, kDev, &browser); I->AddDeviceClient(drv, kDev, &rend);
             pid = 4242; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
-            gSetPropThread = pthread_self();
+            atomic_store(&gSetPropThread, (uintptr_t)pthread_self());
             atomic_store(&gSyncPropChangedCount, 0);
             atomic_store(&gInSetProp, 1);
             pid = 0; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
@@ -639,7 +640,7 @@ int main(int argc, char** argv)
             CHECK(bz2 == sizeof(AudioObjectID), "and back 2 s later (device list size %u)", bz2);
             I->RemoveDeviceClient(drv, kDev, &browser); I->RemoveDeviceClient(drv, kDev, &rend);
             pid = 4242; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
-            gSetPropThread = pthread_self();
+            atomic_store(&gSetPropThread, (uintptr_t)pthread_self());
             atomic_store(&gSyncPropChangedCount, 0);
             atomic_store(&gInSetProp, 1);
             pid = 0; n = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid); I->SetPropertyData(drv, kDev, 0, &aa, 0, NULL, sizeof n, &n); CFRelease(n);
@@ -657,12 +658,12 @@ int main(int argc, char** argv)
         CHECK(factory(NULL, badUUID) == NULL, "#104 LSOutput_Create rejects unknown type UUID");
         CFRelease(badUUID);
 
-        // 2. Firmware version matches Info.plist ("1.3.0")
+        // 2. Firmware version matches Info.plist ("1.4.0")
         AudioObjectPropertyAddress fwa = { kAudioObjectPropertyFirmwareVersion, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
         CFStringRef fw = NULL; UInt32 fwsz = sizeof fw; char fwb[64] = "";
         OSStatus fwst = I->GetPropertyData(drv, 2 /* kObjectID_Box */, 0, &fwa, 0, NULL, fwsz, &fwsz, &fw);
         if(fw) { CFStringGetCString(fw, fwb, sizeof fwb, kCFStringEncodingUTF8); CFRelease(fw); }
-        CHECK(fwst == 0 && strcmp(fwb, "1.3.0") == 0, "#104 firmware version matches Info.plist 1.3.0 (got %s)", fwb);
+        CHECK(fwst == 0 && strcmp(fwb, "1.4.0") == 0, "#104 firmware version matches Info.plist 1.4.0 (got %s)", fwb);
 
         // 3. NaN / Inf volume values are rejected and do not poison gVolume_*_Master_Value
         AudioObjectPropertyAddress va = { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
@@ -685,14 +686,14 @@ int main(int argc, char** argv)
         Float64 curR = 0; UInt32 rsz = sizeof curR;
         I->GetPropertyData(drv, kDev, 0, &nra, 0, NULL, rsz, &rsz, &curR);
         Float64 rateB = (curR == 96000.0) ? 44100.0 : 96000.0;
-        gRequestedChange = 0;
+        atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
         usleep(50000);
-        CHECK(gRequestedChange == (UInt64)rateB, "#103 rate change A->B requested (%llu)", gRequestedChange);
-        gRequestedChange = 0;
+        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#103 rate change A->B requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
+        atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof curR, &curR);
         usleep(50000);
-        CHECK(gRequestedChange == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", gRequestedChange, curR);
+        CHECK(atomic_load(&gRequestedChange) == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), curR);
         // Settle config change back to curR
         I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
 

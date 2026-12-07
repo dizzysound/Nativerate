@@ -234,9 +234,20 @@ typedef struct
 	UInt64									freezeDeadlineHost;
 	int										frozen;
 } LSClockSnapshot;
+typedef struct
+{
+	_Atomic uint64_t						anchorSampleBits;
+	_Atomic uint64_t						anchorHost;
+	_Atomic uint64_t						ticksPerFrameBits;
+	_Atomic uint64_t						seed;
+	_Atomic uint64_t						resetEpoch;
+	_Atomic uint64_t						resetNumberTimeStamps;
+	_Atomic uint64_t						freezeDeadlineHost;
+	_Atomic uint64_t						frozen;
+} LSClockSnapshotSlot;
 #define										kClock_SnapSlots				16
 #define										kClock_SnapMask					(kClock_SnapSlots - 1)
-static LSClockSnapshot						gClock_Snaps[kClock_SnapSlots];
+static LSClockSnapshotSlot					gClock_Snaps[kClock_SnapSlots];
 static _Atomic uint64_t						gClock_PubGen					= 0;
 static UInt64								gClock_ResetEpoch				= 0;
 //	Immutable RT-published zero-timestamp cache: prevents retroactive outHostTime shifts on mid-period
@@ -248,7 +259,14 @@ typedef struct
 	uint64_t								hostTime;
 	uint64_t								seed;
 } LSZTSCache;
-static LSZTSCache							gRT_ZTSRing[kClock_SnapSlots];
+typedef struct
+{
+	_Atomic uint64_t						epoch;
+	_Atomic uint64_t						nts;
+	_Atomic uint64_t						hostTime;
+	_Atomic uint64_t						seed;
+} LSZTSCacheSlot;
+static LSZTSCacheSlot						gRT_ZTSRing[kClock_SnapSlots];
 static _Atomic uint64_t						gRT_ZTSWriteCursor				= 1;
 static _Atomic uint64_t						gRT_ZTSPub						= 0;	//	(pubGen << 4) | slotIdx
 static _Atomic uint64_t						gClock_JumpSeedOffset			= 0;
@@ -370,28 +388,35 @@ static void LS_PublishClockSnapshot(bool inResetTimeStamps)
 	{
 		++gClock_ResetEpoch;
 	}
-	LSClockSnapshot theSnap;
-	theSnap.anchorSample = gClock_AnchorSample;
-	theSnap.anchorHost = gClock_AnchorHost;
-	theSnap.ticksPerFrame = gDevice_HostTicksPerFrame;
-	theSnap.seed = gClock_Seed;
-	theSnap.resetEpoch = gClock_ResetEpoch;
-	theSnap.resetNumberTimeStamps = gDevice_NumberTimeStamps;
-	theSnap.freezeDeadlineHost = gHold_FreezeDeadlineHost;
-	theSnap.frozen = (atomic_load_explicit(&gHold_State, memory_order_relaxed) == 1) ? 1 : 0;
 	uint64_t theNext = atomic_load_explicit(&gClock_PubGen, memory_order_relaxed) + 1;
-	gClock_Snaps[theNext & kClock_SnapMask] = theSnap;
+	LSClockSnapshotSlot* theSlot = &gClock_Snaps[theNext & kClock_SnapMask];
+	atomic_store_explicit(&theSlot->anchorSampleBits, LS_DoubleToBits(gClock_AnchorSample), memory_order_relaxed);
+	atomic_store_explicit(&theSlot->anchorHost, gClock_AnchorHost, memory_order_relaxed);
+	atomic_store_explicit(&theSlot->ticksPerFrameBits, LS_DoubleToBits(gDevice_HostTicksPerFrame), memory_order_relaxed);
+	atomic_store_explicit(&theSlot->seed, gClock_Seed, memory_order_relaxed);
+	atomic_store_explicit(&theSlot->resetEpoch, gClock_ResetEpoch, memory_order_relaxed);
+	atomic_store_explicit(&theSlot->resetNumberTimeStamps, gDevice_NumberTimeStamps, memory_order_relaxed);
+	atomic_store_explicit(&theSlot->freezeDeadlineHost, gHold_FreezeDeadlineHost, memory_order_relaxed);
+	atomic_store_explicit(&theSlot->frozen, (atomic_load_explicit(&gHold_State, memory_order_relaxed) == 1) ? 1 : 0, memory_order_relaxed);
 	atomic_store_explicit(&gClock_PubGen, theNext, memory_order_release);
 }
 
-//	RT-safe lock-free read of the latest published clock snapshot.
+//	RT-safe lock-free read of the latest published clock snapshot (C11 atomic fields: zero data races).
 static LSClockSnapshot LS_ReadClockSnapshot(void)
 {
 	LSClockSnapshot theSnap;
 	for(;;)
 	{
 		uint64_t theGen1 = atomic_load_explicit(&gClock_PubGen, memory_order_acquire);
-		theSnap = gClock_Snaps[theGen1 & kClock_SnapMask];
+		const LSClockSnapshotSlot* theSlot = &gClock_Snaps[theGen1 & kClock_SnapMask];
+		theSnap.anchorSample = LS_BitsToDouble(atomic_load_explicit(&theSlot->anchorSampleBits, memory_order_relaxed));
+		theSnap.anchorHost = atomic_load_explicit(&theSlot->anchorHost, memory_order_relaxed);
+		theSnap.ticksPerFrame = LS_BitsToDouble(atomic_load_explicit(&theSlot->ticksPerFrameBits, memory_order_relaxed));
+		theSnap.seed = atomic_load_explicit(&theSlot->seed, memory_order_relaxed);
+		theSnap.resetEpoch = atomic_load_explicit(&theSlot->resetEpoch, memory_order_relaxed);
+		theSnap.resetNumberTimeStamps = atomic_load_explicit(&theSlot->resetNumberTimeStamps, memory_order_relaxed);
+		theSnap.freezeDeadlineHost = atomic_load_explicit(&theSlot->freezeDeadlineHost, memory_order_relaxed);
+		theSnap.frozen = (int)atomic_load_explicit(&theSlot->frozen, memory_order_relaxed);
 		atomic_thread_fence(memory_order_acquire);
 		uint64_t theGen2 = atomic_load_explicit(&gClock_PubGen, memory_order_acquire);
 		if((theGen2 - theGen1) < (kClock_SnapSlots / 2))
@@ -401,14 +426,18 @@ static LSClockSnapshot LS_ReadClockSnapshot(void)
 	}
 }
 
-//	RT-safe lock-free read of the latest cached zero-timestamp.
+//	RT-safe lock-free read of the latest cached zero-timestamp (C11 atomic fields: zero data races).
 static LSZTSCache LS_ReadZTSCache(uint64_t* outPub)
 {
 	LSZTSCache theCache;
 	for(;;)
 	{
 		uint64_t thePub1 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
-		theCache = gRT_ZTSRing[thePub1 & kClock_SnapMask];
+		const LSZTSCacheSlot* theSlot = &gRT_ZTSRing[thePub1 & kClock_SnapMask];
+		theCache.epoch = atomic_load_explicit(&theSlot->epoch, memory_order_relaxed);
+		theCache.nts = atomic_load_explicit(&theSlot->nts, memory_order_relaxed);
+		theCache.hostTime = atomic_load_explicit(&theSlot->hostTime, memory_order_relaxed);
+		theCache.seed = atomic_load_explicit(&theSlot->seed, memory_order_relaxed);
 		atomic_thread_fence(memory_order_acquire);
 		uint64_t thePub2 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
 		if(((thePub2 >> 4) - (thePub1 >> 4)) < (kClock_SnapSlots / 2))
@@ -2215,7 +2244,7 @@ static OSStatus	NullAudio_GetBoxPropertyData(AudioServerPlugInDriverRef inDriver
 		case kAudioObjectPropertyFirmwareVersion:
 			//	This is the human readable firmware version of the box (matches Info.plist).
 			FailWithAction(inDataSize < sizeof(CFStringRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "NullAudio_GetBoxPropertyData: not enough space for the return value of kAudioObjectPropertyFirmwareVersion for the box");
-			*((CFStringRef*)outData) = CFSTR("1.3.0");
+			*((CFStringRef*)outData) = CFSTR("1.4.0");
 			*outDataSize = sizeof(CFStringRef);
 			break;
 			
@@ -5165,7 +5194,11 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 		}
 
 		uint64_t theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
-		gRT_ZTSRing[theSlot] = theNext;
+		LSZTSCacheSlot* theDest = &gRT_ZTSRing[theSlot];
+		atomic_store_explicit(&theDest->epoch, theNext.epoch, memory_order_relaxed);
+		atomic_store_explicit(&theDest->nts, theNext.nts, memory_order_relaxed);
+		atomic_store_explicit(&theDest->hostTime, theNext.hostTime, memory_order_relaxed);
+		atomic_store_explicit(&theDest->seed, theNext.seed, memory_order_relaxed);
 		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
 		if(atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire))
 		{

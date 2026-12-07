@@ -7,7 +7,6 @@
 
 import SwiftUI
 import OSLog
-import SimplyCoreAudio
 
 struct ContentView: View {
     @EnvironmentObject var outputDevices: OutputDevices

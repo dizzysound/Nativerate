@@ -32,6 +32,54 @@ enum SourceInference {
         default: return false
         }
     }
+
+    struct LibraryResolution: Equatable {
+        let lossy: Bool
+        let streamed: Bool
+        let filePath: String?
+        let note: String
+    }
+
+    /// Resolves Music's library metadata for `expectedName`.
+    /// #121: A failed lookup or mismatched track name must never silently masquerade as a verified local file;
+    /// log the failure/mismatch and treat it as an unverified stream so the gate holds for the track's own decoder line.
+    static func resolveLibrarySource(
+        expectedName: String,
+        reported: (name: String, kind: String, cloud: String, localFile: Bool, filePath: String?)?
+    ) -> LibraryResolution {
+        guard let s = reported else {
+            return LibraryResolution(
+                lossy: false,
+                streamed: true,
+                filePath: nil,
+                note: "library: unavailable (trackSource failed); treating as unverified stream"
+            )
+        }
+        if !expectedName.isEmpty && s.name != expectedName {
+            return LibraryResolution(
+                lossy: false,
+                streamed: true,
+                filePath: nil,
+                note: "library: name mismatch (got \"\(s.name)\", expected \"\(expectedName)\"); treating as unverified stream"
+            )
+        }
+        let lossyKind = s.kind.contains("AAC") || s.kind == "MPEG audio file"
+        let lossy = lossyKind && (s.localFile || s.cloud == "uploaded")
+        let streamed = !s.localFile && s.cloud != "uploaded"
+        let note = "library: \(s.kind), \(s.cloud.isEmpty ? "no cloud status" : s.cloud), \(s.localFile ? "file on disk" : "no file on disk")\(lossy ? ": lossy" : "")"
+        return LibraryResolution(
+            lossy: lossy,
+            streamed: streamed,
+            filePath: s.localFile ? s.filePath : nil,
+            note: note
+        )
+    }
+
+    /// #122: While holding a stream at the gate for its own decoder line, defer a lossy decoder line
+    /// until either a lossless line arrives or the 3 s hold times out.
+    static func shouldDeferLossyDuringHold(lossless: Bool, holdingForStream: Bool) -> Bool {
+        !lossless && holdingForStream
+    }
 }
 
 /// Consistent parser for Music's `optimizeSongVolume` (Sound Check) preference across all call sites.
@@ -52,6 +100,8 @@ enum MusicSoundCheckPref: Equatable {
 
 /// Parses Core Audio's `Input format:` log line using exact codec FourCCs (`'alac'`, `'qlac'`, `'flac'`,
 /// `'lpcm'`) instead of broad substring matching like `contains("lac")`.
+/// #120: Rejects encoder log lines (e.g. `ACMP4AACBaseEncoder.cpp:311 ... Input format: 2 ch, 44100 Hz, Float32, interleaved`)
+/// and raw floating-point PCM encoder inputs, which belong to Sync Library uploads rather than playback decoders.
 struct DecoderInputFormat: Equatable {
     let rate: Double
     let bits: Int?
@@ -59,7 +109,14 @@ struct DecoderInputFormat: Equatable {
 
     static func parse(_ line: String) -> DecoderInputFormat? {
         guard let r = line.range(of: "Input format:") else { return nil }
+        let prefix = line[..<r.lowerBound]
+        if prefix.range(of: "Encoder", options: .caseInsensitive) != nil {
+            return nil
+        }
         let rest = line[r.upperBound...]
+        if rest.range(of: #"\bFloat(?:32|64)\b"#, options: .regularExpression) != nil {
+            return nil
+        }
         guard let hz = rest.range(of: #"[0-9]+(?:\.[0-9]+)? Hz"#, options: .regularExpression),
               let rate = Double(rest[hz].dropLast(3)),
               rate > 0, rate.isFinite else { return nil }
@@ -117,18 +174,18 @@ struct SoundCheckLine: Equatable {
 /// lines (it keeps a lossless track from being labeled lossy for samples Music scaled). Without a track start,
 /// or a line for the track, nothing is known.
 struct SoundCheckHistory {
-    private var entries: [(at: Date, line: SoundCheckLine)] = []
-    private var trackStart: Date?
-    private var previousTrackStart: Date?
+    private var entries: [(at: MonotonicInstant, line: SoundCheckLine)] = []
+    private var trackStart: MonotonicInstant?
+    private var previousTrackStart: MonotonicInstant?
     private var previousHadLineBeforeStart = false
     private var trackHadLineBeforeStart = false
 
-    mutating func record(_ line: SoundCheckLine, at: Date) {
+    mutating func record(_ line: SoundCheckLine, at: MonotonicInstant) {
         entries.append((at, line))
         if entries.count > 50 { entries.removeFirst(entries.count - 50) }
     }
 
-    mutating func trackStarted(at: Date, grace: TimeInterval = 5) {
+    mutating func trackStarted(at: MonotonicInstant, grace: TimeInterval = 5) {
         previousTrackStart = trackStart
         previousHadLineBeforeStart = trackHadLineBeforeStart
         trackStart = at
@@ -144,7 +201,7 @@ struct SoundCheckHistory {
     /// the engine started, so such a line counts only when it is recent (`firstStartWindow`). A line inside the
     /// window that is the unseen earlier track's late setup cannot be told from the track's own pre-roll setup:
     /// no field of the line is known to name a track, so that narrow case still takes it.
-    private func lineBeforeStart(_ start: Date, after previous: Date?, grace: TimeInterval) -> SoundCheckLine? {
+    private func lineBeforeStart(_ start: MonotonicInstant, after previous: MonotonicInstant?, grace: TimeInterval) -> SoundCheckLine? {
         let floor = previous.map { $0.addingTimeInterval(grace) } ?? start.addingTimeInterval(-Self.firstStartWindow)
         return entries.last(where: { $0.at <= start && $0.at > floor })?.line
     }
@@ -154,7 +211,7 @@ struct SoundCheckHistory {
     /// The line logged before `start` that is the track's own, including a scaled one the previous track's grace
     /// window makes ambiguous. A track found that way still counts as having had a line before its start, so a
     /// run of fast skips keeps the scaled signal.
-    private func preStartLine(_ start: Date, grace: TimeInterval) -> SoundCheckLine? {
+    private func preStartLine(_ start: MonotonicInstant, grace: TimeInterval) -> SoundCheckLine? {
         if let before = lineBeforeStart(start, after: previousTrackStart, grace: grace) { return before }
         guard let prev = previousTrackStart, previousHadLineBeforeStart else { return nil }
         return entries.last(where: { $0.at > prev && $0.at <= start && $0.line.changesSamples })?.line

@@ -8,24 +8,20 @@
 import Combine
 import CoreAudio
 import Foundation
-import SimplyCoreAudio
 import CoreAudioTypes
 import MediaRemoteAdapter
 
 class OutputDevices: ObservableObject {
-    @Published var selectedOutputDevice: AudioDevice? // auto if nil
-    @Published var defaultOutputDevice: AudioDevice?
-    @Published var outputDevices = [AudioDevice]()
+    @Published var selectedOutputDevice: HALAudioDevice? // auto if nil
+    @Published var defaultOutputDevice: HALAudioDevice?
+    @Published var outputDevices = [HALAudioDevice]()
     @Published var currentSampleRate: Float64?
     @Published var currentBitDepth: Int?
     @Published var enableBitDepthDetection = Defaults.shared.userPreferBitDepthDetection
     
     private var enableBitDepthDetectionCancellable: AnyCancellable?
     
-    private let coreAudio = SimplyCoreAudio()
-    
-    private var changesCancellable: AnyCancellable?
-    private var defaultChangesCancellable: AnyCancellable?
+    private var halObserver: CoreAudioDeviceObserver?
     private var timerCancellable: AnyCancellable?
     private var outputSelectionCancellable: AnyCancellable?
     
@@ -41,11 +37,11 @@ class OutputDevices: ObservableObject {
     private var previousTrack: MediaTrack?
     private var currentTrack: MediaTrack?
     private var switchedCurrentTrack = false
-    private var cachedSelectedDevice: AudioDevice?
-    private var cachedDefaultDevice: AudioDevice?
+    private var cachedSelectedDevice: HALAudioDevice?
+    private var cachedDefaultDevice: HALAudioDevice?
 
     /// Thread-safe snapshot of the active output device (selected device, or default output).
-    var activeOutputDevice: AudioDevice? {
+    var activeOutputDevice: HALAudioDevice? {
         stateLock.lock(); defer { stateLock.unlock() }
         return cachedSelectedDevice ?? cachedDefaultDevice
     }
@@ -53,53 +49,46 @@ class OutputDevices: ObservableObject {
     var timerActive = false
     var timerCalls = 0
     
-    /// Not the engine's own devices: the "Nativerate" virtual output (LSOutput_UID; "LosslessSwitcher" before plug-in 1.2) and the
-    /// process-tap engine's private aggregate "Nativerate renderer" (visible to this process
-    /// only). Selecting either would point the app at itself.
-    static func selectable(_ devices: [AudioDevice]) -> [AudioDevice] {
+    /// Not the engine's own devices: the "Nativerate" virtual output (LSOutput_UID; "LosslessSwitcher" before plug-in 1.2)
+    /// or any private aggregate created by Nativerate. Selecting either would point the app at itself.
+    static func selectable(_ devices: [HALAudioDevice]) -> [HALAudioDevice] {
         devices.filter { $0.uid != VirtualDeviceEngine.deviceUID && !$0.name.hasPrefix("Nativerate") && !$0.name.hasPrefix("LosslessSwitcher") && !VirtualDeviceEngine.isPrivateAggregate($0.name) }
     }
 
     init() {
-        self.outputDevices = Self.selectable(self.coreAudio.allOutputDevices)
+        self.outputDevices = Self.selectable(HALAudioDevice.allOutputDevices())
         // the saved Selected Device (AppDelegate.handleDevicesMenu restored it before the SwiftUI menu)
         if let uid = Defaults.shared.selectedDeviceUID {
             self.selectedOutputDevice = self.outputDevices.first { $0.uid == uid }
         }
-        self.defaultOutputDevice = self.coreAudio.defaultOutputDevice
+        self.defaultOutputDevice = HALAudioDevice.defaultOutputDevice()
         stateLock.lock()
         cachedSelectedDevice = self.selectedOutputDevice
         cachedDefaultDevice = self.defaultOutputDevice
         stateLock.unlock()
         self.getDeviceSampleRate()
         
-        changesCancellable =
-            NotificationCenter.default.publisher(for: .deviceListChanged)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    guard let self else { return }
-                    let updated = Self.selectable(self.coreAudio.allOutputDevices)
-                    self.outputDevices = updated
-                    // Re-resolve selectedOutputDevice by UID on hotplug so an unplugged DAC clears its
-                    // stale AudioObjectID and a replugged DAC re-binds to its new AudioObjectID.
-                    let uid = Defaults.shared.selectedDeviceUID
-                    let resolved = uid.flatMap { target in updated.first { $0.uid == target } }
-                    if self.selectedOutputDevice?.id != resolved?.id {
-                        self.selectedOutputDevice = resolved
-                        self.stateLock.lock(); self.cachedSelectedDevice = resolved; self.stateLock.unlock()
-                    }
+        self.halObserver = CoreAudioDeviceObserver(
+            onDevicesChanged: { [weak self] allDevices in
+                guard let self else { return }
+                let updated = Self.selectable(allDevices)
+                self.outputDevices = updated
+                // Re-resolve selectedOutputDevice by UID on hotplug so an unplugged DAC clears its
+                // stale AudioObjectID and a replugged DAC re-binds to its new AudioObjectID.
+                let uid = Defaults.shared.selectedDeviceUID
+                let resolved = uid.flatMap { target in updated.first { $0.uid == target } }
+                if self.selectedOutputDevice?.id != resolved?.id {
+                    self.selectedOutputDevice = resolved
+                    self.stateLock.lock(); self.cachedSelectedDevice = resolved; self.stateLock.unlock()
                 }
-        
-        defaultChangesCancellable =
-            NotificationCenter.default.publisher(for: .defaultOutputDeviceChanged)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    guard let self else { return }
-                    let def = self.coreAudio.defaultOutputDevice
-                    self.defaultOutputDevice = def
-                    self.stateLock.lock(); self.cachedDefaultDevice = def; self.stateLock.unlock()
-                    self.getDeviceSampleRate()
-                }
+            },
+            onDefaultOutputChanged: { [weak self] def in
+                guard let self else { return }
+                self.defaultOutputDevice = def
+                self.stateLock.lock(); self.cachedDefaultDevice = def; self.stateLock.unlock()
+                self.getDeviceSampleRate()
+            }
+        )
         
         // @Published emits before the property changes, so read the new device from the value,
         // not self.selectedOutputDevice (still the old one here)
@@ -121,8 +110,7 @@ class OutputDevices: ObservableObject {
     }
     
     deinit {
-        changesCancellable?.cancel()
-        defaultChangesCancellable?.cancel()
+        halObserver?.stop()
         outputSelectionCancellable?.cancel()
         timerCancellable?.cancel()
         enableBitDepthDetectionCancellable?.cancel()
@@ -153,7 +141,7 @@ class OutputDevices: ObservableObject {
         getDeviceSampleRate(of: self.selectedOutputDevice ?? self.defaultOutputDevice)
     }
 
-    func getDeviceSampleRate(of device: AudioDevice?) {
+    func getDeviceSampleRate(of device: HALAudioDevice?) {
         guard let sampleRate = device?.nominalSampleRate else { return }
         self.updateSampleRate(sampleRate, bitDepth: nil)
     }
@@ -204,7 +192,7 @@ class OutputDevices: ObservableObject {
         let allStats = self.getAllStats()
         guard let defaultDevice = self.activeOutputDevice else { return }
 
-        if let first = allStats.first, defaultDevice.nominalSampleRates != nil {
+        if let first = allStats.first, !defaultDevice.nominalSampleRates.isEmpty {
             let sampleRate = Float64(first.sampleRate)
 
             // Only prevent a downward oscillation *after* we already switched this same track once
@@ -245,9 +233,9 @@ class OutputDevices: ObservableObject {
     }
 
     /// The device format closest to what the track needs, honoring the sample-rate-multiples preference.
-    func suitableFormat(for stat: CMPlayerStats, device: AudioDevice) -> AudioStreamBasicDescription? {
+    func suitableFormat(for stat: CMPlayerStats, device: HALAudioDevice) -> AudioStreamBasicDescription? {
         guard let available = self.getRangedFormats(device: device) else { return nil }
-        let nominal = device.nominalSampleRates ?? []
+        let nominal = device.nominalSampleRates
         let chosen = DACFormatPolicy.suitableFormat(
             targetRate: Float64(stat.sampleRate),
             sourceBitDepth: stat.bitDepth,
@@ -261,14 +249,14 @@ class OutputDevices: ObservableObject {
     }
     
     /// Runs `apply` on processQueue, serialized with the regular detection path. For callers on other queues.
-    func applySerialized(_ suitableFormat: AudioStreamBasicDescription, device: AudioDevice?, force: Bool = false) {
+    func applySerialized(_ suitableFormat: AudioStreamBasicDescription, device: HALAudioDevice?, force: Bool = false) {
         processQueue.sync {
             self.apply(suitableFormat, device: device, force: force)
         }
     }
 
     /// `force` sets the rate even when `previousSampleRate` already matches, for callers that checked the device itself.
-    func apply(_ suitableFormat: AudioStreamBasicDescription, device: AudioDevice?, force: Bool = false) {
+    func apply(_ suitableFormat: AudioStreamBasicDescription, device: HALAudioDevice?, force: Bool = false) {
         guard let device else { return }
         let bitDepthEnabled = Defaults.preferBitDepthDetection
         stateLock.lock(); let prev = previousSampleRate; stateLock.unlock()
@@ -278,7 +266,7 @@ class OutputDevices: ObservableObject {
         }
         else if force || suitableFormat.mSampleRate != prev { // bit depth disabled
             if device.nominalSampleRate != suitableFormat.mSampleRate || force {
-                device.setNominalSampleRate(suitableFormat.mSampleRate)
+                _ = device.setNominalSampleRate(suitableFormat.mSampleRate)
                 applied = (device.nominalSampleRate == suitableFormat.mSampleRate) || (CA.nominal(device.id) == suitableFormat.mSampleRate)
             }
         }
@@ -286,34 +274,31 @@ class OutputDevices: ObservableObject {
         self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
     }
     
-    private func preferredOutputStream(for device: AudioDevice) -> AudioStream? {
-        let streams = device.streams(scope: .output)
-        if let targetID = CA.selectPreferredOutputStream(device.id)?.stream,
-           let matched = streams?.first(where: { $0.id == targetID }) {
-            return matched
-        }
-        return streams?.first
+    private func preferredOutputStream(for device: HALAudioDevice) -> AudioStreamID? {
+        device.preferredOutputStream
     }
 
-    func getRangedFormats(device: AudioDevice) -> [AudioStreamRangedDescription]? {
+    func getRangedFormats(device: HALAudioDevice) -> [AudioStreamRangedDescription]? {
         // Non-mixable formats are meant for a single client with exclusive (hog mode) access, as
         // "integer mode" players use them; Music plays through the mixer, so only mixable linear PCM
         // formats are candidates here.
-        preferredOutputStream(for: device)?.availablePhysicalFormats?
+        guard let stream = preferredOutputStream(for: device) else { return nil }
+        let formats = CA.availablePhysicalFormats(stream)
             .filter { $0.mFormat.mFormatID == kAudioFormatLinearPCM && $0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 }
+        return formats.isEmpty ? nil : formats
     }
 
-    func getFormats(bestStat: CMPlayerStats, device: AudioDevice) -> [AudioStreamBasicDescription]? {
+    func getFormats(bestStat: CMPlayerStats, device: HALAudioDevice) -> [AudioStreamBasicDescription]? {
         getRangedFormats(device: device)?.map(\.mFormat)
     }
     
     @discardableResult
-    func setFormats(device: AudioDevice?, format: AudioStreamBasicDescription?) -> Bool {
+    func setFormats(device: HALAudioDevice?, format: AudioStreamBasicDescription?) -> Bool {
         guard let device, let format else { return false }
         guard let stream = preferredOutputStream(for: device) else { return false }
-        if let current = stream.physicalFormat, DACFormatPolicy.same(current, format) { return false }
-        stream.physicalFormat = format
-        if let updated = stream.physicalFormat {
+        if let current = CA.physicalFormat(stream), DACFormatPolicy.same(current, format) { return false }
+        _ = CA.setPhysicalFormat(stream, format)
+        if let updated = CA.physicalFormat(stream) {
             return updated.mSampleRate == format.mSampleRate
         }
         return CA.nominal(device.id) == format.mSampleRate

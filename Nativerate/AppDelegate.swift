@@ -63,6 +63,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationWillTerminate(_ notification: Notification) {
         MenuBarController.shared.stopRenderer(forTermination: true)
+        MusicLogObserver.shared.stop(forTermination: true)
         OsascriptRunner.terminateAllActive()
         if let token = appNapActivity {
             ProcessInfo.processInfo.endActivity(token)
