@@ -249,19 +249,18 @@ final class VirtualDeviceEngine {
     // 0.999999967, 62% off the 24-bit grid), but at low level by little: 0.00% of them past 3/8 of a
     // step, against 23-25% for any real level change down to -0.01 dB (simulated on the same file).
     private let gridLow = Atomic<Int>(0), gridFar24 = Atomic<Int>(0)
-    private var gridLast = (0, 0, 0, 0, 0, 0)     // A's counters at the last check
-    private var gridLastAt = MonotonicInstant.distantPast     // and when
-    private var gridTotal = (0, 0, 0, 0, 0, 0)    // clean windows of this track
-    private var gridPending: (Int, Int, Int, Int, Int, Int)? // the last clean window, counted once the next is clean too
-    private var gridNear = false // the verdict's depth is near its grid (rounded in the playback path), not on it
+    private var gridLast = GridCounts.zero     // A's counters at the last check
+    private var gridLastAt = MonotonicInstant.distantPast     // and when (the next window starts here)
+    // the clean windows of this track, their verdict, and the await after a lossless decoder (#124: pure, tested)
+    private var gridMeter = GridDepthMeter()
+    private var gridVerdict: Int? { gridMeter.verdict } // 16, 24, or 0 = on neither grid
+    private var gridNear: Bool { gridMeter.near } // the verdict's depth is near its grid (rounded in the playback path), not on it
     private var lastInfoAt = MonotonicInstant.distantPast
+    // #124: the last decoder line of the playing track (a seek, a rewind or a decoder handover): a measuring
+    // window that starts within 1 s of it holds the handover, which is off the grid
+    private var lastDecoderLineAt = MonotonicInstant.distantPast
     /// Music's play/pause notices in arrival order, collected while a switch waits for the DAC.
     private var noticeTap: [(playing: Bool, at: MonotonicInstant)]?
-    private var gridSince: MonotonicInstant?
-    private var gridVerdict: Int? // 16, 24, or 0 = on neither grid
-    // after a lossless upgrade: skip windows until one is on the 24-bit grid (Music still plays the
-    // buffered lossy start for a second or two after the ALAC line), at most until this time
-    private var gridAwaitClean: MonotonicInstant?
     private var logBits: Int?     // the depth Music's log gave for the track
     private var depthFromLine = false // the track's depth came from a decoder line of its own: later lines in its window are the next track's
     private var depthAdopted = false // that line came in the track's window, not right after the line the decision was taken on: it may be the next track's, so the grid can still correct it
@@ -654,10 +653,10 @@ final class VirtualDeviceEngine {
         decoderRates = []; preRollLines = []
         lossyTrackAt = nil; lossyStartAt = nil; pendingUpgrade = nil
         armAt = nil; armedAt = nil; lateArmAt = nil; armForSkip = false
-        gridLast = (0, 0, 0, 0, 0, 0); gridLastAt = .distantPast
-        gridTotal = (0, 0, 0, 0, 0, 0); gridPending = nil; gridNear = false
-        lastInfoAt = .distantPast; noticeTap = nil; gridSince = nil
-        gridVerdict = nil; gridAwaitClean = nil; logBits = nil
+        gridLast = .zero; gridLastAt = .distantPast
+        gridMeter = GridDepthMeter(); lastDecoderLineAt = .distantPast
+        lastInfoAt = .distantPast; noticeTap = nil
+        logBits = nil
         depthFromLine = false; depthAdopted = false; decisionLineAt = nil
         takeBackLine = false; takeBackLossyAt = nil; wantBits = nil; appliedWant = nil
         sourceLossy = false; sourceKnown = true; trackStartedLossy = false
@@ -873,8 +872,7 @@ final class VirtualDeviceEngine {
             if let up = pendingUpgrade, playing, !inRoutine {
                 pendingUpgrade = nil
                 trackRate = up.rate
-                resetGrid()
-                gridAwaitClean = MonotonicInstant.now.addingTimeInterval(5)
+                restartGridAwaiting(5)
                 depthFromLine = up.bits != nil
                 depthAdopted = false
                 decisionLineAt = up.lineAt
@@ -2015,18 +2013,27 @@ final class VirtualDeviceEngine {
         RendererOutput.shared.set(nearGrid: !sourceLossy && gridNear ? gridVerdict ?? 0 : 0)
     }
 
-    private func gridCounters() -> (Int, Int, Int, Int, Int, Int) {
-        (gridNZ.load(ordering: .acquiring), gridOff16.load(ordering: .acquiring), gridOff24.load(ordering: .acquiring), gridFar16.load(ordering: .acquiring),
-         gridLow.load(ordering: .acquiring), gridFar24.load(ordering: .acquiring))
+    private func gridCounters() -> GridCounts {
+        GridCounts(nz: gridNZ.load(ordering: .acquiring), off16: gridOff16.load(ordering: .acquiring), off24: gridOff24.load(ordering: .acquiring),
+                   far16: gridFar16.load(ordering: .acquiring), low: gridLow.load(ordering: .acquiring), far24: gridFar24.load(ordering: .acquiring))
     }
 
     /// A new track (or decoder): measure its depth from here.
     private func resetGrid() {
         gridLast = gridCounters(); gridLastAt = MonotonicInstant.now
-        gridTotal = (0, 0, 0, 0, 0, 0); gridPending = nil
-        gridSince = MonotonicInstant.now; gridVerdict = nil; gridNear = false; gridAwaitClean = nil; gridInferredLossy = false
+        gridMeter.reset(at: MonotonicInstant.now); gridInferredLossy = false
         RendererOutput.shared.set(offGrid: false)
         RendererOutput.shared.set(nearGrid: 0)
+    }
+
+    /// A lossless decoder took over, or a stream decided lossless went back to its lossy rendition: measure from
+    /// here, skipping windows until one is on the 24-bit grid (or near the 16-bit one), at most `seconds`. An await
+    /// armed before for longer is kept (#124: the take-back's lossless line must not cut the lossy line's 10 s short).
+    private func restartGridAwaiting(_ seconds: TimeInterval) {
+        let prior = gridMeter.awaitUntil
+        resetGrid()
+        if let prior { gridMeter.awaitClean(until: prior) }
+        gridMeter.awaitClean(until: MonotonicInstant.now.addingTimeInterval(seconds))
     }
 
     /// No decoder line of its own: Music's library can still say the track is lossy, when it's an AAC or
@@ -2053,55 +2060,35 @@ final class VirtualDeviceEngine {
     }
 
     /// Every 0.5 s: counts the window if Music played steadily through it (Music ramps the level at a
-    /// pause, ~50 ms off every grid on the pastor Mac: a window within 1 s of a play, pause or track
-    /// notice is dropped, and so is the window before a pause). From 2 s into the track, with 0.5 s of
+    /// pause, ~50 ms off every grid on the pastor Mac: a window starting within 1 s of a play, pause or
+    /// track notice, or of a decoder line of the track (#124), is dropped, and so is the window before a pause). From 2 s into the track, with 0.5 s of
     /// nonzero samples counted, the depth the samples need; only ever up (16 -> 24 -> neither).
     private func checkGrid() {
         let snap = gridCounters()
-        let win = (snap.0 &- gridLast.0, snap.1 &- gridLast.1, snap.2 &- gridLast.2, snap.3 &- gridLast.3, snap.4 &- gridLast.4, snap.5 &- gridLast.5)
+        let win = GridCounts.window(from: gridLast, to: snap)
         let now = MonotonicInstant.now
-        let span = now.timeIntervalSince(gridLastAt)
+        let start = gridLastAt
         gridLast = snap; gridLastAt = now
-        guard let since = gridSince else { return }
+        guard let since = gridMeter.since else { return }
         // A window over 1 s long spans a switch (the routine blocks this loop, then watches Music for
         // 1 s while its notices still come in, so the notice test alone passes). It holds the track's
         // first ~0.07 s played into the old rate and Music's first buffer after the rewind, both off
         // every grid (Executor, 2026-10-04, Kind & Generous after a 96k track: 9368 and 706 samples past
         // 1/64 of a 16-bit step, every later buffer within 0.002 of one): "neither", not 16 bit.
-        let clean = playing && !inRoutine && span <= 1 && now.timeIntervalSince(lastInfoAt) > 1 && now.timeIntervalSince(since) >= 1
-        if let until = gridAwaitClean {
-            if clean && win.0 > 0 && (win.2 == 0 || win.3 == 0) { // on the 24-bit grid, or near the 16-bit one
-                gridAwaitClean = nil
-                log("source depth: on the 24-bit grid \(String(format: "%.1f", now.timeIntervalSince(since))) s after the lossless decoder; measuring")
-            } else if now < until {
-                gridPending = nil
-                return
-            } else {
-                gridAwaitClean = nil
-                log("source depth: no window on the 24-bit grid within 5 s of the lossless decoder; measuring anyway")
-            }
+        // #124: a window that starts within 1 s of a notice or a decoder line of the track (a seek, a rewind,
+        // a decoder handover) is dropped too: those windows were 74-90% on the grid.
+        let clean = SourceInference.gridWindowIsClean(playing: playing, inRoutine: inRoutine, start: start, end: now, measuringSince: since,
+                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt)
+        let step = gridMeter.add(win, clean: clean, at: now, minNonzero: Int(curRate))
+        switch step.await {
+        case .onGrid(let after)?: log("source depth: on the 24-bit grid \(String(format: "%.1f", after)) s after the lossless decoder; measuring")
+        case .expired(let after)?: log("source depth: no window on the 24-bit grid within \(String(format: "%.1f", after)) s of the lossless decoder; measuring anyway")
+        case nil: break
         }
-        if clean {
-            if let p = gridPending { gridTotal = (gridTotal.0 + p.0, gridTotal.1 + p.1, gridTotal.2 + p.2, gridTotal.3 + p.3, gridTotal.4 + p.4, gridTotal.5 + p.5) }
-            gridPending = win
-        } else {
-            gridPending = nil
-        }
-        guard now.timeIntervalSince(since) >= 2 else { return }
-        let (nz, o16, o24, f16, low, f24) = gridTotal
-        guard nz >= Int(curRate) else { return }
-        // Off every grid but all within 1/64 of a 16-bit step: a 16-bit source rounded on the way
-        // (macOS 26), not a level change. Still 16 bit, just not bit-exact.
-        let near16 = o24 > 0 && f16 == 0
-        // The same for a 24-bit source: under 1% of the low-level samples past 3/8 of a step (a real
-        // level change puts ~24% there), with enough of them to tell.
-        let near24 = o24 > 0 && !near16 && low >= 2000 && f24 * 100 < low
-        let near = near16 || near24
-        let v = near16 ? 16 : near24 ? 24 : o24 > 0 ? 0 : o16 > 0 ? 24 : 16
-        // only ever up: 16 -> 16 near -> 24 -> 24 near -> neither
-        let rank = { (v: Int, n: Bool) in v == 16 ? (n ? 1 : 0) : v == 24 ? (n ? 3 : 2) : 4 }
-        if let g = gridVerdict, rank(v, near) <= rank(g, gridNear) { return }
-        gridVerdict = v; gridNear = near
+        guard step.newVerdict, let v = gridMeter.verdict else { return }
+        let t = gridMeter.total
+        let (nz, o16, o24, low, f24) = (t.nz, t.off16, t.off24, t.low, t.far24)
+        let near16 = gridMeter.near16, near24 = gridMeter.near24
         // Off every grid, and it's not known to be lossless: lossy if the track started on a lossy
         // decoder (it can stay on it after a lossless line: coffee, "Me and My Nothin'"), or if it has no
         // decoder line of its own, nothing readable in Music changes samples and the newest decoder line
@@ -2205,6 +2192,10 @@ final class VirtualDeviceEngine {
             preRollLines.append(at)
         }
         if decoderRates.count > 200 { decoderRates.removeFirst(100) }
+        // #124: a line of the playing track (in its own window, or at its rate: a seek or a decoder handover; not
+        // the next track's pre-roll) starts a handover the next measuring windows must not see
+        let playingTracksLine = !preRoll && (rate == trackRate || at <= (ownLinesUntil ?? .distantPast))
+        if playingTracksLine { lastDecoderLineAt = at }
         // ALAC logs a 'qlac' line without the depth, then 'alac ... from N-bit source': a line in the
         // track's own window at its rate fills in the depth the menu shows
         // Music logs the next track's decoder within ~1 s of a skip (pastor, 2026-10-17: Old Brown Shoe, 16 bit,
@@ -2234,8 +2225,16 @@ final class VirtualDeviceEngine {
         if !lossless, takeBackLine, rate == trackRate, let own = ownLinesUntil, at <= own { takeBackLossyAt = at }
         else if lossless, takeBackLossyAt != nil, rate == trackRate, let own = ownLinesUntil, at <= own {
             takeBackLossyAt = nil
-            resetGrid()
-            gridAwaitClean = MonotonicInstant.now.addingTimeInterval(5)
+            restartGridAwaiting(5)
+        }
+        // #124: a stream decided lossless that logs a lossy line again (after the engine's rewind, or a seek) plays
+        // its AAC rendition first: Age of Anxiety I, 96k/24, rewound to 0.001, played ~3.5 s of the 48k AAC (on
+        // neither grid) before the ALAC, and the 5 s await armed before the rewind ran out 1 s before ALAC took
+        // over, so the AAC samples settled the track at "neither". Measure over, and wait up to 10 s for the
+        // lossless rendition back on the grid. The line's rate need not be the track's (the AAC one was 48k).
+        if !lossless, !sourceLossy, sourceKnown, awaiting == nil, playingTracksLine {
+            if gridMeter.awaitUntil == nil { log("lossy decoder line (\(Int(rate)) Hz) for a track decided lossless: measuring the depth again once the lossless rendition is back on the grid (up to 10 s)") }
+            restartGridAwaiting(10)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
         // lossless stream runs at another one. The upgrade switches again, as for a lossy start. Not gated on

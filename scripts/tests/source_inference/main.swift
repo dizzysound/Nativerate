@@ -269,5 +269,84 @@ do {
     check("#125 the same line after 0.5 s is logged", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.6), true)
 }
 
+// MARK: - #124 Grid windows next to a decoder line, and the lossy rendition after a rewind
+do {
+    let base = MonotonicInstant(seconds: 5000)
+    func at(_ s: TimeInterval) -> MonotonicInstant { base.addingTimeInterval(s) }
+    func clean(start: TimeInterval, notice: TimeInterval? = nil, line: TimeInterval? = nil, since: TimeInterval = -10) -> Bool {
+        SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(start), end: at(start + 0.5), measuringSince: at(since),
+                                          lastNoticeAt: notice.map(at) ?? .distantPast, lastDecoderLineAt: line.map(at) ?? .distantPast)
+    }
+    // a seek: Music logs a new decoder line, and the window that starts 0.3 s later still holds the handover
+    check("#124 window starting 0.3 s after a decoder line is not clean", clean(start: 0.3, line: 0), false)
+    check("#124 window starting 1.2 s after a decoder line is clean", clean(start: 1.2, line: 0), true)
+    check("#124 window holding a decoder line is not clean", clean(start: 0, line: 0.2), false)
+    // the notice test used the window's end: a window starting 0.8 s after a notice ended 1.3 s after it and counted
+    check("#124 window starting 0.8 s after a notice is not clean", clean(start: 0.8, notice: 0), false)
+    check("#124 window starting 1.1 s after a notice is clean", clean(start: 1.1, notice: 0), true)
+    check("#124 no notice, no line: clean", clean(start: 0), true)
+    check("#124 the first second after a reset is not clean", clean(start: 0.2, since: 0), false)
+    check("#124 a window over 1 s long is not clean", SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(0), end: at(1.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+    check("#124 not playing is not clean", SourceInference.gridWindowIsClean(playing: false, inRoutine: false, start: at(0), end: at(0.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+    check("#124 in a switch is not clean", SourceInference.gridWindowIsClean(playing: true, inRoutine: true, start: at(0), end: at(0.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+
+    // 0.5 s windows at 96 kHz, stereo: 96000 nonzero samples each
+    let aac = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 700) // on neither grid
+    let alac24 = GridCounts(nz: 96000, off16: 95000, off24: 0, far16: 94000, low: 3000, far24: 0)  // on the 24-bit grid
+    let levelChange = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 720) // ~24% past 3/8 of a step
+
+    // Runs 0.5 s windows from `from` to `to`, each judged by the engine's rule; returns the meter.
+    func run(_ m: inout GridDepthMeter, from: TimeInterval, to: TimeInterval, counts: GridCounts, line: TimeInterval?, notice: TimeInterval?) {
+        var t = from
+        while t + 0.5 <= to + 1e-9 {
+            let since = m.since ?? at(t)
+            let c = SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(t), end: at(t + 0.5), measuringSince: since,
+                                                      lastNoticeAt: notice.map(at) ?? .distantPast, lastDecoderLineAt: line.map(at) ?? .distantPast)
+            _ = m.add(counts, clean: c, at: at(t + 0.5), minNonzero: 96000)
+            t += 0.5
+        }
+    }
+
+    // Age of Anxiety I (engine-seek.log): the lossless 96k line decided the track and armed the 5 s await at 2.17;
+    // the switch rewound to 0.001 and played at 4.83; Music logged a lossy 48k line at 4.99 (Paused/Playing notices
+    // 4.99) and played its AAC rendition for ~3.5 s, then the ALAC one on the 24-bit grid.
+    var age = GridDepthMeter()
+    age.reset(at: at(2.17)); age.awaitClean(until: at(7.17))
+    // #124 (b): the lossy line for a track decided lossless starts measuring over and waits 10 s
+    age.reset(at: at(4.99)); age.awaitClean(until: at(14.99))
+    run(&age, from: 4.99, to: 8.49, counts: aac, line: 4.99, notice: 4.99)
+    check("#124 Age of Anxiety: no verdict during the AAC rendition", age.verdict == nil, true)
+    run(&age, from: 8.49, to: 12.49, counts: alac24, line: 4.99, notice: 4.99)
+    check("#124 Age of Anxiety: 24 bit once ALAC plays", age.verdict == 24, true)
+    check("#124 Age of Anxiety: on the grid, not near it", age.near, false)
+
+    // the same trace with only the old 5 s await armed before the rewind: it expires during the AAC rendition
+    var old = GridDepthMeter()
+    old.reset(at: at(2.17)); old.awaitClean(until: at(7.17))
+    run(&old, from: 4.99, to: 8.49, counts: aac, line: nil, notice: 4.99)
+    run(&old, from: 8.49, to: 12.49, counts: alac24, line: nil, notice: 4.99)
+    check("#124 old await armed before the rewind: the AAC rendition settles it at neither", old.verdict == 0, true)
+
+    // a later await never shortens an earlier, longer one (the take-back's 5 s after the lossy line's 10 s)
+    var keep = GridDepthMeter()
+    keep.reset(at: at(0)); keep.awaitClean(until: at(10)); keep.awaitClean(until: at(5))
+    check("#124 the longer await is kept", keep.awaitUntil == at(10), true)
+
+    // a genuine level change: off every grid in every clean window, no decoder line: still neither
+    var level = GridDepthMeter()
+    level.reset(at: at(0))
+    run(&level, from: 0, to: 6, counts: levelChange, line: nil, notice: nil)
+    check("#124 genuine level change: neither", level.verdict == 0, true)
+    check("#124 genuine level change: not near", level.near, false)
+
+    // the verdict still only ranks up: a 24-bit track that goes off every grid later is neither
+    var up = GridDepthMeter()
+    up.reset(at: at(0))
+    run(&up, from: 0, to: 4, counts: alac24, line: nil, notice: nil)
+    check("#124 ranks: 24 first", up.verdict == 24, true)
+    run(&up, from: 4, to: 8, counts: levelChange, line: nil, notice: nil)
+    check("#124 ranks: then neither", up.verdict == 0, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

@@ -92,6 +92,126 @@ enum SourceInference {
     }
 }
 
+/// A measuring window's sample counts (the engine's A counters, or their sum over windows): nonzero samples,
+/// those off the 16-bit grid, off the 24-bit grid, off the 16-bit grid by more than 1/64 of a step, the
+/// low-level ones (under 1/16 FS), and those more than 3/8 of a 24-bit step off its grid.
+struct GridCounts: Equatable {
+    var nz = 0, off16 = 0, off24 = 0, far16 = 0, low = 0, far24 = 0
+
+    static let zero = GridCounts()
+
+    static func + (a: GridCounts, b: GridCounts) -> GridCounts {
+        GridCounts(nz: a.nz + b.nz, off16: a.off16 + b.off16, off24: a.off24 + b.off24, far16: a.far16 + b.far16, low: a.low + b.low, far24: a.far24 + b.far24)
+    }
+
+    /// The counters wrap, so a window is the wrapping difference of two snapshots.
+    static func window(from a: GridCounts, to b: GridCounts) -> GridCounts {
+        GridCounts(nz: b.nz &- a.nz, off16: b.off16 &- a.off16, off24: b.off24 &- a.off24, far16: b.far16 &- a.far16, low: b.low &- a.low, far24: b.far24 &- a.far24)
+    }
+}
+
+extension SourceInference {
+    /// How long after a Music notice or a decoder line of the playing track a measuring window must start.
+    static let gridQuietAfterEvent: TimeInterval = 1
+
+    /// #124: Whether a 0.5 s measuring window counts toward the track's depth. Music played steadily through it
+    /// (not paused, no switch running), it is not over 1 s long (one that spans a switch holds the old rate's
+    /// tail and Music's first buffer after the rewind, both off every grid), it ends 1 s or more after measuring
+    /// (re)started, and it STARTS 1 s or more after the last play/pause/track notice and the last decoder line of
+    /// the playing track. Music ramps the level at a pause (~50 ms off every grid), and every seek or decoder
+    /// handover gives one or two windows only 74-90% on the grid (Age of Anxiety I and Down In It, recorded while
+    /// seeking): the verdict only ranks up, so one such window used to settle the track. The notice test used the
+    /// window's end, which let a window starting 0.5 s after a notice count.
+    static func gridWindowIsClean(playing: Bool, inRoutine: Bool, start: MonotonicInstant, end: MonotonicInstant, measuringSince: MonotonicInstant,
+                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant) -> Bool {
+        playing && !inRoutine
+            && end.timeIntervalSince(start) <= 1
+            && end.timeIntervalSince(measuringSince) >= 1
+            && start.timeIntervalSince(lastNoticeAt) >= gridQuietAfterEvent
+            && start.timeIntervalSince(lastDecoderLineAt) >= gridQuietAfterEvent
+    }
+}
+
+/// The track's source depth from its samples: clean windows add up (each one counted once the next is clean
+/// too, so the window before a pause is dropped), and from 2 s after measuring started, with as many nonzero
+/// samples as the rate gives in 0.5 s, the depth they need. The verdict only ever goes up
+/// (16 -> 16 near -> 24 -> 24 near -> neither). While an await is armed (a lossless decoder just took over, or a
+/// stream decided lossless logged a lossy line again: Music plays its AAC rendition first), nothing is counted
+/// until a clean window is on the 24-bit grid or near the 16-bit one, or the await runs out.
+struct GridDepthMeter {
+    enum AwaitOutcome: Equatable {
+        case onGrid(after: TimeInterval) // seconds since measuring restarted
+        case expired(after: TimeInterval)
+    }
+
+    struct Step: Equatable {
+        var await: AwaitOutcome? = nil
+        var newVerdict = false
+    }
+
+    private(set) var since: MonotonicInstant?
+    private(set) var total = GridCounts.zero
+    private(set) var pending: GridCounts?
+    private(set) var verdict: Int? // 16, 24, or 0 = on neither grid
+    private(set) var near = false  // the verdict's depth is near its grid (rounded in the playback path), not on it
+    private(set) var near16 = false, near24 = false
+    private(set) var awaitUntil: MonotonicInstant?
+
+    /// Measuring starts over at `at` (a new track or decoder), with no await.
+    mutating func reset(at: MonotonicInstant) {
+        self = GridDepthMeter()
+        since = at
+    }
+
+    /// Waits for a clean window on the grid until `until`; an await already armed for longer is kept, so a
+    /// shorter one armed after it (the take-back's lossless line) cannot cut it short.
+    mutating func awaitClean(until: MonotonicInstant) {
+        awaitUntil = max(awaitUntil ?? until, until)
+    }
+
+    mutating func cancelAwait() { awaitUntil = nil }
+
+    /// One window; `minNonzero`: the nonzero samples a verdict needs (the rate's worth: 0.5 s of stereo).
+    mutating func add(_ win: GridCounts, clean: Bool, at now: MonotonicInstant, minNonzero: Int) -> Step {
+        guard let since else { return Step() }
+        var step = Step()
+        if let until = awaitUntil {
+            if clean && win.nz > 0 && (win.off24 == 0 || win.far16 == 0) { // on the 24-bit grid, or near the 16-bit one
+                awaitUntil = nil
+                step.await = .onGrid(after: now.timeIntervalSince(since))
+            } else if now < until {
+                pending = nil
+                return step
+            } else {
+                awaitUntil = nil
+                step.await = .expired(after: now.timeIntervalSince(since))
+            }
+        }
+        if clean {
+            if let p = pending { total = total + p }
+            pending = win
+        } else {
+            pending = nil
+        }
+        guard now.timeIntervalSince(since) >= 2, total.nz >= minNonzero else { return step }
+        let t = total
+        // Off every grid but all within 1/64 of a 16-bit step: a 16-bit source rounded on the way
+        // (macOS 26), not a level change. Still 16 bit, just not bit-exact.
+        let n16 = t.off24 > 0 && t.far16 == 0
+        // The same for a 24-bit source: under 1% of the low-level samples past 3/8 of a step (a real
+        // level change puts ~24% there), with enough of them to tell.
+        let n24 = t.off24 > 0 && !n16 && t.low >= 2000 && t.far24 * 100 < t.low
+        let n = n16 || n24
+        let v = n16 ? 16 : n24 ? 24 : t.off24 > 0 ? 0 : t.off16 > 0 ? 24 : 16
+        // only ever up: 16 -> 16 near -> 24 -> 24 near -> neither
+        let rank = { (v: Int, n: Bool) in v == 16 ? (n ? 1 : 0) : v == 24 ? (n ? 3 : 2) : 4 }
+        if let g = verdict, rank(v, n) <= rank(g, near) { return step }
+        verdict = v; near = n; near16 = n16; near24 = n24
+        step.newVerdict = true
+        return step
+    }
+}
+
 /// Consistent parser for Music's `optimizeSongVolume` (Sound Check) preference across all call sites.
 /// In macOS Music, Sound Check is ON by default when the key is absent, explicitly OFF when 0/false,
 /// and explicitly ON when non-zero/true.
