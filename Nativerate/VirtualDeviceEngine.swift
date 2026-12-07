@@ -225,6 +225,7 @@ final class VirtualDeviceEngine {
     private var lastTrackID: Int64?
     private typealias DecoderLine = (date: MonotonicInstant, rate: Float64, bits: Int?, lossless: Bool)
     private var decoderRates: [DecoderLine] = []
+    private var decoderLineLog = DecoderLineLog() // #125: which decoder lines go to the log
     /// Lossless lines with a depth that came while a track played and are not its own setup: the next
     /// track's pre-roll (local files 8-12 s before the end, streams up to ~265 s), so their depth is that
     /// track's. A lossless line at the rate of a still-lossy track is its own late upgrade, not a
@@ -2185,8 +2186,7 @@ final class VirtualDeviceEngine {
         let rate = parsed.rate
         let lossless = parsed.lossless
         let bits = parsed.bits
-        let prevLine = decoderRates.last
-        if SourceInference.shouldLogDecoderLine(parsed, previous: prevLine.map { DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless) }, sincePrevious: prevLine.map { at.timeIntervalSince($0.date) } ?? 0) {
+        if decoderLineLog.shouldLog(parsed, at: at) {
             log("decoder: \(rate) Hz \(bits.map { "\($0)-bit " } ?? "")(\(lossless ? "lossless" : "lossy"))")
         }
         // Apple Music streams can start on a lossy 48k decoder and set up the lossless one seconds later.

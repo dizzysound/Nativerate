@@ -267,6 +267,23 @@ do {
     check("#125 another rate is logged", SourceInference.shouldLogDecoderLine(alac96, previous: alac24, sincePrevious: 0.2), true)
     check("#125 the same line within 0.5 s is not logged again", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.2), false)
     check("#125 the same line after 0.5 s is logged", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.6), true)
+    // the qlac wrapper's line has no depth: after a line with one at the same rate it says nothing new
+    let qlac = DecoderInputFormat(rate: 44100, bits: nil, lossless: true)
+    check("#125 depthless line after one with a depth at the same rate is not logged", SourceInference.shouldLogDecoderLine(qlac, previous: alac16, sincePrevious: 0.001), false)
+    check("#125 a depth after a depthless line is logged", SourceInference.shouldLogDecoderLine(alac16, previous: qlac, sincePrevious: 0.02), true)
+    check("#125 depthless lossless line after a lossy one is logged", SourceInference.shouldLogDecoderLine(qlac, previous: aac, sincePrevious: 0.24), true)
+    check("#125 depthless line at another rate is logged", SourceInference.shouldLogDecoderLine(DecoderInputFormat(rate: 96000, bits: nil, lossless: true), previous: alac16, sincePrevious: 0.1), true)
+    // engineS.log, Down In It 5.079-5.525: each qlac/alac pair printed every line, alternating "(lossless)" and
+    // "16-bit (lossless)"; compared with the previous LOGGED line, a pair prints once and the AAC line still shows
+    let t0 = MonotonicInstant(seconds: 100)
+    let seq: [(TimeInterval, DecoderInputFormat, Bool)] = [
+        (5.079, aac, true), (5.319, qlac, true), (5.339, alac16, true), (5.340, qlac, false), (5.340, alac16, false),
+        (5.403, aac, true), (5.525, qlac, true), (5.525, alac16, true), (5.525, qlac, false), (5.525, alac16, false),
+        (19.647, qlac, true), (19.650, alac16, true), (19.653, qlac, false), (19.655, alac16, false),
+    ]
+    var filter = DecoderLineLog()
+    let got = seq.map { filter.shouldLog($0.1, at: t0.addingTimeInterval($0.0)) }
+    check("#125 Down In It's decoder lines: one line per change", got == seq.map { $0.2 }, true)
 }
 
 // MARK: - A lossy line after the track's own lossless line is Music's AAC rendition, not a lossy source

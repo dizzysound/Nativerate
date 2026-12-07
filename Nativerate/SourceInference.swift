@@ -112,9 +112,30 @@ enum SourceInference {
     /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same
     /// rate ("Been Undone (Bright-Side Mix)", 24-bit ALAC at 44.1k) was parsed and used but never logged, and
     /// the exported log showed only lossy lines for a lossless stream.
+    /// `previous` is the last LOGGED line, and a line with no depth is the same as one with a depth: Music logs each
+    /// ALAC setup as a depthless 'qlac' line and an 'alac ... from N-bit source' line, repeatedly, and comparing with
+    /// the last parsed line printed "(lossless)" and "16-bit (lossless)" alternately, 2-4 lines per setup (engineS.log,
+    /// Down In It). A depth after a depthless line, a depth change, and lossy <-> lossless are still logged.
     static func shouldLogDecoderLine(_ line: DecoderInputFormat, previous: DecoderInputFormat?, sincePrevious: TimeInterval) -> Bool {
         guard let p = previous else { return true }
-        return p.rate != line.rate || p.lossless != line.lossless || p.bits != line.bits || sincePrevious > 0.5
+        if p.rate != line.rate || p.lossless != line.lossless || sincePrevious > 0.5 { return true }
+        guard let b = line.bits else { return false }
+        return b != p.bits
+    }
+}
+
+/// #125: The decoder lines that go to the log: each is compared with the last one logged, within 0.5 s of the last
+/// one parsed (Music's bursts).
+struct DecoderLineLog {
+    private var lastLogged: DecoderInputFormat?
+    private var lastLineAt: MonotonicInstant?
+
+    mutating func shouldLog(_ line: DecoderInputFormat, at: MonotonicInstant) -> Bool {
+        let since = lastLineAt.map { at.timeIntervalSince($0) } ?? 0
+        lastLineAt = at
+        guard SourceInference.shouldLogDecoderLine(line, previous: lastLogged, sincePrevious: since) else { return false }
+        lastLogged = line
+        return true
     }
 }
 
