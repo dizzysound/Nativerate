@@ -318,5 +318,78 @@ var acceptedAfter = false
 waitFor { acceptedAfter = handoff.begin({ 16 }, orphan: note); return acceptedAfter }
 check("handoff: accepted once the second start's work returned", acceptedAfter, true)
 
+// MARK: - #123 Resume where Music stopped, and confirm the pause
+do {
+    func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-9 } ?? false }
+    // bench: paused at 4.010 when the take-back began; Music kept playing past the missed pause and read 5.764
+    // after the DAC take-back; the old formula rewound to 5.764 - 0.051 - 0.1 = 5.613, skipping 1.6 s
+    check("#123 same track: rewind to the take-back position minus 0.1", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: false), 3.910), true)
+    check("#123 take-back position unreadable: the old formula", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 5.764, played: 0.051, newTrack: false), 5.613), true)
+    check("#123 new track: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: true), 0.001), true)
+    // torture 2026-12-06: Retrieval started, the listener sought to 91.9 while the switch held Music paused, and the
+    // switch rewound to 0.001 (it logged "was 91.930, played ~-1.289 s")
+    check("a seek during a new track's switch is kept", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 91.930, played: -1.289, newTrack: true), 91.930), true)
+    check("a missed pause's few seconds are still rewound", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 7.0, played: 0.051, newTrack: true), 0.001), true)
+    check("a new track's own position, not the take-back's, tells a seek", near(StallPolicy.resumePosition(positionAtTakeBack: 120, current: 0.2, played: 0.051, newTrack: true), 0.001), true)
+    check("#123 under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 1.5, current: 5.764, played: 0.051, newTrack: false), 0.001), true)
+    check("#123 old formula under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 1.9, played: 0.051, newTrack: false), 0.001), true)
+    check("#123 both unreadable: not rewound", StallPolicy.resumePosition(positionAtTakeBack: nil, current: nil, played: 0.051, newTrack: false) == nil, true)
+    check("#123 only the take-back position: rewound to it", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: nil, played: 0.051, newTrack: false), 3.910), true)
+
+    // polls every 0.1 s after the first send; returns the decisions and the sends
+    func confirm(_ states: [String?]) -> ([StallPolicy.PauseConfirmation.Decision], Int) {
+        let t0 = MonotonicInstant(seconds: 100)
+        var c = StallPolicy.PauseConfirmation(sentAt: t0)
+        var out: [StallPolicy.PauseConfirmation.Decision] = []
+        for (i, st) in states.enumerated() {
+            let d = c.observe(state: st, at: t0.addingTimeInterval(StallPolicy.PauseConfirmation.pollInterval * Double(i + 1)))
+            out.append(d)
+            if d == .done || d == .giveUp { break }
+        }
+        return (out, c.sends)
+    }
+    var r = confirm(["paused"])
+    check("#123 paused at the first poll: done", r.0, [.done]); check("#123 paused at once: one send", r.1, 1)
+    r = confirm(["stopped"])
+    check("#123 stopped counts as paused", r.0, [.done])
+    r = confirm(["playing", "playing", "paused"])
+    check("#123 paused within 250 ms: no resend", r.0, [.wait, .wait, .done]); check("#123 paused within 250 ms: one send", r.1, 1)
+    r = confirm(["playing", "playing", "playing", "playing", "paused"])
+    check("#123 still playing after 250 ms: resend", r.0, [.wait, .wait, .resend, .wait, .done]); check("#123 resent once: two sends", r.1, 2)
+    r = confirm(Array(repeating: "playing", count: 20))
+    check("#123 never pauses: gives up after three sends", r.0, [.wait, .wait, .resend, .wait, .wait, .resend, .wait, .wait, .giveUp]); check("#123 never pauses: three sends", r.1, 3)
+    r = confirm(["fast forwarding", "fast forwarding", "fast forwarding", "paused"])
+    check("#123 fast forwarding is playing", r.0, [.wait, .wait, .resend, .done])
+    r = confirm([nil, nil, nil, "paused"])
+    check("#123 unreadable state: resent on the same schedule", r.0, [.wait, .wait, .resend, .done])
+}
+
+do {
+    // R1, bench 2026-12-07: a switch ended with "track changed during switch; keeping Music paused", and Music's next
+    // Playing for that track was handled before the deferred one, without the engine's pause time: the switch it
+    // started read the engine's pause as the listener's and left Music paused (5 of 18 bursts of skips).
+    let t0 = MonotonicInstant(seconds: 100)
+    let paused = t0.addingTimeInterval(-2)
+    check("R1 a later Playing replaces the deferred one and keeps the engine's pause",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(0.05), deferredAt: t0, deferredPausedAt: paused) == .replaces(pausedAt: paused), true)
+    check("R1 no pause by the engine: it replaces the deferred one with none",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(0.05), deferredAt: t0, deferredPausedAt: nil) == .replaces(pausedAt: nil), true)
+    // pump() takes the inbox in one batch: an older Playing of that batch is handled after a switch a younger one started
+    check("R1 a Playing older than the deferred one is stale",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(-0.05), deferredAt: t0, deferredPausedAt: paused) == .stale, true)
+}
+
+do {
+    // bench 2026-12-07: A Story Never Told's own 48k line came 3.002 s after its Playing, 432 s before its end. The
+    // engine armed the boundary latch at once, took a quiet moment for the boundary and held the output for 4 s.
+    check("late line: mid-track, no latch until a new track's Playing", StallPolicy.armsLatchAtLine(left: 431.97), false)
+    check("late line: a pre-roll near the end still arms", StallPolicy.armsLatchAtLine(left: 11), true)
+    check("late line: unreadable time left arms, as before", StallPolicy.armsLatchAtLine(left: 0), true)
+    // a skip's Playing comes with its decoder line (within 0.01 s in the bench logs)
+    let t0 = MonotonicInstant(seconds: 100)
+    check("late line: a Playing with it is the skip", StallPolicy.playingConfirmsSkip(lineAt: t0, playingAt: t0.addingTimeInterval(0.01)), true)
+    check("late line: a Playing seconds later is not", StallPolicy.playingConfirmsSkip(lineAt: t0, playingAt: t0.addingTimeInterval(4.7)), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

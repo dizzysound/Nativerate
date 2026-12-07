@@ -253,5 +253,203 @@ do {
     check("#122 lossy line when not holding for stream decides immediately", SourceInference.shouldDeferLossyDuringHold(lossless: false, holdingForStream: false), false)
 }
 
+// MARK: - #125 Log a decoder line whenever it says something new
+do {
+    let aac = DecoderInputFormat(rate: 44100, bits: nil, lossless: false)
+    let alac24 = DecoderInputFormat(rate: 44100, bits: 24, lossless: true)
+    let alac16 = DecoderInputFormat(rate: 44100, bits: 16, lossless: true)
+    let alac96 = DecoderInputFormat(rate: 96000, bits: 24, lossless: true)
+    check("#125 first line is logged", SourceInference.shouldLogDecoderLine(aac, previous: nil, sincePrevious: 0), true)
+    // Been Undone (Bright-Side Mix): the AAC line, then the ALAC line 0.1-0.4 s later at the same rate
+    check("#125 lossless line 0.2 s after a lossy one at the same rate is logged", SourceInference.shouldLogDecoderLine(alac24, previous: aac, sincePrevious: 0.2), true)
+    check("#125 lossy line 0.2 s after a lossless one at the same rate is logged", SourceInference.shouldLogDecoderLine(aac, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 another depth at the same rate is logged", SourceInference.shouldLogDecoderLine(alac16, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 another rate is logged", SourceInference.shouldLogDecoderLine(alac96, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 the same line within 0.5 s is not logged again", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.2), false)
+    check("#125 the same line after 0.5 s is logged", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.6), true)
+    // the qlac wrapper's line has no depth: after a line with one at the same rate it says nothing new
+    let qlac = DecoderInputFormat(rate: 44100, bits: nil, lossless: true)
+    check("#125 depthless line after one with a depth at the same rate is not logged", SourceInference.shouldLogDecoderLine(qlac, previous: alac16, sincePrevious: 0.001), false)
+    check("#125 a depth after a depthless line is logged", SourceInference.shouldLogDecoderLine(alac16, previous: qlac, sincePrevious: 0.02), true)
+    check("#125 depthless lossless line after a lossy one is logged", SourceInference.shouldLogDecoderLine(qlac, previous: aac, sincePrevious: 0.24), true)
+    check("#125 depthless line at another rate is logged", SourceInference.shouldLogDecoderLine(DecoderInputFormat(rate: 96000, bits: nil, lossless: true), previous: alac16, sincePrevious: 0.1), true)
+    // engineS.log, Down In It 5.079-5.525: each qlac/alac pair printed every line, alternating "(lossless)" and
+    // "16-bit (lossless)"; compared with the previous LOGGED line, a pair prints once and the AAC line still shows
+    let t0 = MonotonicInstant(seconds: 100)
+    let seq: [(TimeInterval, DecoderInputFormat, Bool)] = [
+        (5.079, aac, true), (5.319, qlac, true), (5.339, alac16, true), (5.340, qlac, false), (5.340, alac16, false),
+        (5.403, aac, true), (5.525, qlac, true), (5.525, alac16, true), (5.525, qlac, false), (5.525, alac16, false),
+        (19.647, qlac, true), (19.650, alac16, true), (19.653, qlac, false), (19.655, alac16, false),
+    ]
+    var filter = DecoderLineLog()
+    let got = seq.map { filter.shouldLog($0.1, at: t0.addingTimeInterval($0.0)) }
+    check("#125 Down In It's decoder lines: one line per change", got == seq.map { $0.2 }, true)
+}
+
+// MARK: - A lossy line after the track's own lossless line is Music's AAC rendition, not a lossy source
+do {
+    // Down In It (44.1k/16 lossless stream): decided lossless on its own qlac line, then Music set up its AAC
+    // rendition again 0.08 s later at the same rate, in the track's window; it stayed labeled lossy
+    check("lossy line after the track's own lossless line does not mark it lossy", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: false, ownLosslessLineSeen: true), false)
+    // "Uniform": decided lossless for want of a line, then only a lossy line of its own came: lossy
+    check("a track whose only own line is lossy is lossy", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: false, ownLosslessLineSeen: false), true)
+    check("a take-back's lossless line keeps it lossless", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: true, ownLosslessLineSeen: false), false)
+    check("already lossy: not marked again", SourceInference.ownLossyLineMarksLossy(sourceLossy: true, takeBackLine: false, ownLosslessLineSeen: false), false)
+}
+
+// MARK: - Music's rate for a track stays unverified unless a fresh line of its own or a file confirms it
+do {
+    func unverified(streamed: Bool = false, ownLineAge: TimeInterval?, file: Bool = false, libLossy: Bool = false) -> Bool {
+        SourceInference.musicRateUnverified(streamed: streamed, ownLineAge: ownLineAge, verifiedFile: file, libraryLossy: libLossy)
+    }
+    // Age of Anxiety I (96k/24 stream) played by ID after seeks in Down In It: the newest 44.1k line, 12.17 s before
+    // its Playing, was taken as its own; its own 96k lossless line 0.4 s later changed nothing
+    check("a line 12 s before Playing leaves Music's rate unverified", unverified(ownLineAge: 12.17), true)
+    check("a line 0.4 s after Playing verifies Music's rate", unverified(ownLineAge: -0.4), false)
+    check("a line 2 s before Playing verifies Music's rate", unverified(ownLineAge: 2), false)
+    check("#121 no own line and no file: unverified", unverified(ownLineAge: nil), true)
+    check("#121 a stream is unverified", unverified(streamed: true, ownLineAge: nil), true)
+    check("a local file's header verifies it", unverified(ownLineAge: nil, file: true), false)
+    check("a lossy library file is not unverified", unverified(ownLineAge: nil, libLossy: true), false)
+}
+
+// MARK: - #124 Grid windows next to a decoder line, and the lossy rendition after a rewind
+do {
+    let base = MonotonicInstant(seconds: 5000)
+    func at(_ s: TimeInterval) -> MonotonicInstant { base.addingTimeInterval(s) }
+    func clean(start: TimeInterval, notice: TimeInterval? = nil, line: TimeInterval? = nil, since: TimeInterval = -10) -> Bool {
+        SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(start), end: at(start + 0.5), measuringSince: at(since),
+                                          lastNoticeAt: notice.map(at) ?? .distantPast, lastDecoderLineAt: line.map(at) ?? .distantPast)
+    }
+    // a seek: Music logs a new decoder line, and the window that starts 0.3 s later still holds the handover
+    check("#124 window starting 0.3 s after a decoder line is not clean", clean(start: 0.3, line: 0), false)
+    check("#124 window starting 1.2 s after a decoder line is clean", clean(start: 1.2, line: 0), true)
+    check("#124 window holding a decoder line is not clean", clean(start: 0, line: 0.2), false)
+    // the notice test used the window's end: a window starting 0.8 s after a notice ended 1.3 s after it and counted
+    check("#124 window starting 0.8 s after a notice is not clean", clean(start: 0.8, notice: 0), false)
+    check("#124 window starting 1.1 s after a notice is clean", clean(start: 1.1, notice: 0), true)
+    check("#124 no notice, no line: clean", clean(start: 0), true)
+    check("#124 the first second after a reset is not clean", clean(start: 0.2, since: 0), false)
+    check("#124 a window over 1 s long is not clean", SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(0), end: at(1.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+    check("#124 not playing is not clean", SourceInference.gridWindowIsClean(playing: false, inRoutine: false, start: at(0), end: at(0.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+    check("#124 in a switch is not clean", SourceInference.gridWindowIsClean(playing: true, inRoutine: true, start: at(0), end: at(0.5), measuringSince: at(-10), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast), false)
+
+    // 0.5 s windows at 96 kHz, stereo: 96000 nonzero samples each
+    let aac = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 700) // on neither grid
+    let alac24 = GridCounts(nz: 96000, off16: 95000, off24: 0, far16: 94000, low: 3000, far24: 0)  // on the 24-bit grid
+    let levelChange = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 720) // ~24% past 3/8 of a step
+
+    // Runs 0.5 s windows from `from` to `to`, each judged by the engine's rule; returns the meter.
+    func run(_ m: inout GridDepthMeter, from: TimeInterval, to: TimeInterval, counts: GridCounts, line: TimeInterval?, notice: TimeInterval?) {
+        var t = from
+        while t + 0.5 <= to + 1e-9 {
+            let since = m.since ?? at(t)
+            let c = SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(t), end: at(t + 0.5), measuringSince: since,
+                                                      lastNoticeAt: notice.map(at) ?? .distantPast, lastDecoderLineAt: line.map(at) ?? .distantPast)
+            _ = m.add(counts, clean: c, at: at(t + 0.5), minNonzero: 96000)
+            t += 0.5
+        }
+    }
+
+    // Age of Anxiety I (engine-seek.log): the lossless 96k line decided the track and armed the 5 s await at 2.17;
+    // the switch rewound to 0.001 and played at 4.83; Music logged a lossy 48k line at 4.99 (Paused/Playing notices
+    // 4.99) and played its AAC rendition for ~3.5 s, then the ALAC one on the 24-bit grid.
+    var age = GridDepthMeter()
+    age.reset(at: at(2.17)); age.awaitClean(until: at(7.17))
+    // #124 (b): the lossy line for a track decided lossless starts measuring over and waits 10 s
+    age.reset(at: at(4.99)); age.awaitClean(until: at(14.99))
+    run(&age, from: 4.99, to: 8.49, counts: aac, line: 4.99, notice: 4.99)
+    check("#124 Age of Anxiety: no verdict during the AAC rendition", age.verdict == nil, true)
+    run(&age, from: 8.49, to: 12.49, counts: alac24, line: 4.99, notice: 4.99)
+    check("#124 Age of Anxiety: 24 bit once ALAC plays", age.verdict == 24, true)
+    check("#124 Age of Anxiety: on the grid, not near it", age.near, false)
+
+    // the same trace with only the old 5 s await armed before the rewind: it expires during the AAC rendition
+    var old = GridDepthMeter()
+    old.reset(at: at(2.17)); old.awaitClean(until: at(7.17))
+    run(&old, from: 4.99, to: 8.49, counts: aac, line: nil, notice: 4.99)
+    run(&old, from: 8.49, to: 12.49, counts: alac24, line: nil, notice: 4.99)
+    check("#124 old await armed before the rewind: the AAC rendition settles it at neither", old.verdict == 0, true)
+
+    // #126, Down In It (engine-final.log): decided lossless at the DAC's rate, so no hold. Its AAC line came first
+    // (261.77), its ALAC line 0.4 s later (262.17) armed the upgrade's await, and AAC played on until about 267.7.
+    // 0.5 s windows at 44.1k stereo.
+    let aac44 = GridCounts(nz: 44100, off16: 44100, off24: 44050, far16: 43000, low: 1500, far24: 360)
+    let alac16 = GridCounts(nz: 44100, off16: 0, off24: 0, far16: 0, low: 1500, far24: 0)
+    var down = GridDepthMeter()
+    down.reset(at: at(0)); down.awaitClean(until: at(SourceInference.lossyRenditionAwait))
+    var t = 0.0
+    while t < 9 {
+        let c = SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(t), end: at(t + 0.5), measuringSince: at(0),
+                                                  lastNoticeAt: .distantPast, lastDecoderLineAt: at(0))
+        _ = down.add(t < 5.5 ? aac44 : alac16, clean: c, at: at(t + 0.5), minNonzero: 44100)
+        t += 0.5
+    }
+    check("#126 Down In It: AAC for 5.5 s after the ALAC line does not settle the depth", down.verdict == 16, true)
+
+    // a later await never shortens an earlier, longer one (the take-back's 5 s after the lossy line's 10 s)
+    var keep = GridDepthMeter()
+    keep.reset(at: at(0)); keep.awaitClean(until: at(10)); keep.awaitClean(until: at(5))
+    check("#124 the longer await is kept", keep.awaitUntil == at(10), true)
+
+    // a genuine level change: off every grid in every clean window, no decoder line: still neither
+    var level = GridDepthMeter()
+    level.reset(at: at(0))
+    run(&level, from: 0, to: 6, counts: levelChange, line: nil, notice: nil)
+    check("#124 genuine level change: neither", level.verdict == 0, true)
+    check("#124 genuine level change: not near", level.near, false)
+
+    // the verdict still only ranks up: a 24-bit track that goes off every grid later is neither
+    var up = GridDepthMeter()
+    up.reset(at: at(0))
+    run(&up, from: 0, to: 4, counts: alac24, line: nil, notice: nil)
+    check("#124 ranks: 24 first", up.verdict == 24, true)
+    run(&up, from: 4, to: 8, counts: levelChange, line: nil, notice: nil)
+    check("#124 ranks: then neither", up.verdict == 0, true)
+}
+
+do {
+    // torture 2026-12-06: Flowers of Neptune 6 was taken back and superseded by u_44100_16_a (a 16-bit WAV). The only
+    // new line was Flowers' lossy 48k one, and the file was marked lossy from it.
+    typealias L = DecoderInputFormat
+    let flowersAAC = L(rate: 48000, bits: nil, lossless: false)
+    check("take-back: another rate's lossy line is not the track's", SourceInference.takeBackSourceLine([flowersAAC], rate: 44100) == nil, true)
+    check("take-back: another rate's lossless line is not the track's", SourceInference.takeBackSourceLine([L(rate: 96000, bits: 24, lossless: true)], rate: 44100) == nil, true)
+    check("take-back: a lossy line at its rate is", SourceInference.takeBackSourceLine([L(rate: 44100, bits: nil, lossless: false)], rate: 44100) == L(rate: 44100, bits: nil, lossless: false), true)
+    check("take-back: its lossless line with a depth wins over a later AAC one",
+          SourceInference.takeBackSourceLine([L(rate: 44100, bits: 16, lossless: true), L(rate: 44100, bits: nil, lossless: false), flowersAAC], rate: 44100) == L(rate: 44100, bits: 16, lossless: true), true)
+}
+
+do {
+    // R3, bench 2026-12-07: Age of Anxiety I, a 96k/24 stream, was landed on during a take-back. Music said 44100, its
+    // own 96k line came before or after the decision, and it played at 44.1 kHz (3 of 4 tries).
+    typealias L = DecoderInputFormat
+    let age = L(rate: 96000, bits: 24, lossless: true), aac = L(rate: 48000, bits: nil, lossless: false)
+    func r(_ lines: [DecoderInputFormat], streamed: Bool = true) -> (rate: Double, unverified: Bool) {
+        SourceInference.takeBackRate(musicRate: 44100, linesSinceStart: lines, streamed: streamed)
+    }
+    check("R3 its lossless line at another rate decides", r([aac, age]).rate == 96000, true)
+    check("R3 a rate taken from its line is verified", r([aac, age]).unverified, false)
+    check("R3 no line yet: Music's rate, unverified", r([]).rate == 44100 && r([]).unverified, true)
+    check("R3 only a lossy line: Music's rate, unverified", r([aac]).rate == 44100 && r([aac]).unverified, true)
+    // a lossless line at Music's rate confirms it: the other one is the next track's (as for a new track)
+    let own = L(rate: 44100, bits: 16, lossless: true)
+    check("R3 a line at Music's rate confirms it", r([own, age]).rate == 44100 && !r([own, age]).unverified, true)
+    check("R3 a local file keeps Music's rate", r([age], streamed: false).rate == 44100 && !r([age], streamed: false).unverified, true)
+}
+
+do {
+    // a stream that drops to its lossy rendition mid-track (a slow network) changes the label, and back again
+    check("downgrade: off the grid after its lossy line is lossy",
+          SourceInference.offGridIsLossy(trackStartedLossy: false, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, lossyRendition: true, musicLeavesSamplesAlone: { true }), true)
+    check("downgrade: not when Music changes the samples",
+          SourceInference.offGridIsLossy(trackStartedLossy: false, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, lossyRendition: true, musicLeavesSamplesAlone: { false }), false)
+    check("late upgrade: a lossless line at its rate relabels",
+          SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: true, left: 200), true)
+    check("late upgrade: not the next track's pre-roll", SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: true, left: 11), false)
+    check("late upgrade: not another rate's line", SourceInference.lateLineRelabelsLossless(sourceLossy: true, lossless: true, atTrackRate: false, left: 200), false)
+    check("late upgrade: nothing to do for a lossless label", SourceInference.lateLineRelabelsLossless(sourceLossy: false, lossless: true, atTrackRate: true, left: 200), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

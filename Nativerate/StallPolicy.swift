@@ -96,6 +96,83 @@ enum StallPolicy {
         static func wasPlaying(_ state: String) -> Bool { state != "paused" && state != "stopped" }
     }
 
+    /// A track's Playing handled outside a switch while one a switch deferred (#111) still waits its turn.
+    enum LaterPlaying: Equatable {
+        case stale // older than the deferred one: dropped
+        case replaces(pausedAt: MonotonicInstant?) // newer: decided instead, with the engine's pause
+    }
+
+    /// Music posts another Playing for the new track just after the switch ends, and the engine loop reads its inbox
+    /// before it gets to the deferred one. Decided without `deferredPausedAt`, the switch it started found Music paused,
+    /// took the engine's own pause for the listener's and left it paused.
+    static func playingWhileDeferred(at: MonotonicInstant, deferredAt: MonotonicInstant, deferredPausedAt: MonotonicInstant?) -> LaterPlaying {
+        at < deferredAt ? .stale : .replaces(pausedAt: deferredPausedAt)
+    }
+
+    /// Whether a decoder line for another rate, `left` s before the playing track ends (0: unreadable), arms the
+    /// boundary latch at once. Not mid-track: the line can be the playing track's own, arriving late, and the latch
+    /// took the next quiet moment for a track boundary and held the output for 4 s. Audio that is playing is never
+    /// interrupted on a decoder line alone; a skip is latched when its Playing comes (`playingConfirmsSkip`).
+    static func armsLatchAtLine(left: TimeInterval) -> Bool { left <= 13 }
+
+    /// A skip's Playing comes with its decoder line (within 0.01 s in the bench logs).
+    static func playingConfirmsSkip(lineAt: MonotonicInstant, playingAt: MonotonicInstant) -> Bool {
+        abs(playingAt.timeIntervalSince(lineAt)) <= 1
+    }
+
+    /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
+    /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
+    /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.
+    /// The old rule measured it from the position after the take-back: `current - played - 0.1`, with `played`
+    /// the time from the Playing to the pause stamp. A pause Music missed kept it playing for seconds the formula
+    /// never subtracted (bench: paused at 4.010, read 5.764 after the take-back, rewound to 5.613, 1.6 s skipped).
+    /// That formula stays the fallback when the take-back position is unreadable and for every other switch.
+    /// A new track restarts at 0.001 (a real seek when the position reads 0.000), and so does a resumed same
+    /// track within 2 s of its start (#112). A new track whose position is `seekMargin` past anything it can have
+    /// played was sought by the listener while the switch held Music paused, and stays there.
+    static let seekMargin: TimeInterval = 10 // well past a missed pause's run-on (1.6 s on the bench)
+
+    static func resumePosition(positionAtTakeBack: Double?, current: Double?, played: TimeInterval, newTrack: Bool) -> Double? {
+        if newTrack, let c = current, c > max(played, 0) + seekMargin { return c }
+        let s: Double
+        if let p = positionAtTakeBack {
+            s = p - 0.1
+        } else if let c = current {
+            s = c - played - 0.1
+        } else {
+            return nil
+        }
+        return newTrack || s < 2 ? 0.001 : s
+    }
+
+    /// #123: Confirms a pause the engine sent by polling Music's player state every `pollInterval`: a pause Music
+    /// misses (0.21's direct AppleEvent pause right after Music's own Playing: "paused again" at 8 of 12 switches on
+    /// the bench) is sent again once Music still plays `resendAfter` after the last send, up to `maxSends` sends in
+    /// all, then given up on (the switch's own "paused again" watch is still the safety net). An unreadable state
+    /// is treated as still playing: sending pause to a paused Music changes nothing.
+    struct PauseConfirmation {
+        static let pollInterval: TimeInterval = 0.1
+        static let resendAfter: TimeInterval = 0.25
+        static let maxSends = 3
+
+        enum Decision: Equatable { case done, wait, resend, giveUp }
+
+        private(set) var sends = 1
+        private var lastSendAt: MonotonicInstant
+
+        init(sentAt: MonotonicInstant) { lastSendAt = sentAt }
+
+        /// `state`: Music's player state at this poll (nil: unreadable). `.resend` counts the send it asks for.
+        mutating func observe(state: String?, at now: MonotonicInstant) -> Decision {
+            if let state, !ListenerWatch.wasPlaying(state) { return .done }
+            guard now.timeIntervalSince(lastSendAt) >= Self.resendAfter - 1e-9 else { return .wait }
+            guard sends < Self.maxSends else { return .giveUp }
+            sends += 1
+            lastSendAt = now
+            return .resend
+        }
+    }
+
     /// The clock lock holds the ring's fill for good, so a ring that filled up while the DAC stalled is cut
     /// back to the target first. Not while a track boundary is pending: the marker is a ring position.
     static func shouldTrimBeforeLock(fill: Int, target: Int, boundaryPending: Bool) -> Bool {

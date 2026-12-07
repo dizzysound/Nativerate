@@ -16,7 +16,11 @@ enum SourceInference {
     /// case: the lossless decoder plays, and off the grids can be Music's volume or Sound Check (pastor Mac,
     /// 2026-10-29: "Love In The Past Tense", 24 bit at 96k, AAC at the start, labeled lossy; its plain 24-bit
     /// tracks are off both grids too). The start then counts only when nothing readable in Music changes samples.
-    static func offGridIsLossy(trackStartedLossy: Bool, upgradedToLossless: Bool = false, sourceKnown: Bool, newestDecoderLossy: Bool, musicLeavesSamplesAlone: () -> Bool) -> Bool {
+    ///
+    /// `lossyRendition`: a track decided lossless logged a lossy line and no lossless one since (a stream that drops
+    /// to AAC on a slow network). Off the grids after the await for the lossless audio, it is playing that rendition.
+    static func offGridIsLossy(trackStartedLossy: Bool, upgradedToLossless: Bool = false, sourceKnown: Bool, newestDecoderLossy: Bool, lossyRendition: Bool = false, musicLeavesSamplesAlone: () -> Bool) -> Bool {
+        if lossyRendition { return musicLeavesSamplesAlone() }
         if trackStartedLossy { return !upgradedToLossless || musicLeavesSamplesAlone() }
         return !sourceKnown && newestDecoderLossy && musicLeavesSamplesAlone()
     }
@@ -79,6 +83,215 @@ enum SourceInference {
     /// until either a lossless line arrives or the 3 s hold times out.
     static func shouldDeferLossyDuringHold(lossless: Bool, holdingForStream: Bool) -> Bool {
         !lossless && holdingForStream
+    }
+
+    /// How long before a track's Playing a decoder line can be its own setup and still verify Music's rate for it
+    /// (the depth test in the engine, depthTrusted, uses the same 3 s).
+    static let ownLineGrace: TimeInterval = 3
+
+    /// #121: Whether Music's rate for a new track is unverified, so that a lossless line of its own at another rate
+    /// in its window upgrades it. `ownLineAge`: how long before the Playing the line taken as the track's own came
+    /// (negative: after it), nil with none. A line older than `ownLineGrace` verifies nothing: Age of Anxiety I, a
+    /// 96k/24 stream played by ID after seeks in Down In It, took that track's 44.1k line 12.17 s before its Playing
+    /// as its own (it was the newest at Music's catalog rate of 44100), skipped the library lookup, and its own 96k
+    /// line 0.4 s later changed nothing. Such a line can also be a real pre-roll; it still decides the rate and the
+    /// depth, only the upgrade stays open.
+    static func musicRateUnverified(streamed: Bool, ownLineAge: TimeInterval?, verifiedFile: Bool, libraryLossy: Bool) -> Bool {
+        guard let age = ownLineAge else { return streamed || (!verifiedFile && !libraryLossy) }
+        return streamed || age > ownLineGrace
+    }
+
+    /// Whether a lossy decoder line of the playing track (at its rate, in its own window) marks its source lossy.
+    /// Not once the track's own lossless line has come: an Apple Music lossless stream sets up its AAC rendition
+    /// and its ALAC decoder in pairs, again on every seek, rewind or rebuffer (Down In It, 44.1k/16: decided
+    /// lossless on its qlac line, AAC again 0.08 s later, labeled lossy for the whole track). That line only re-arms
+    /// the grid's await for the lossless rendition (#124). A track whose only own lines are lossy ("Uniform") is
+    /// lossy; a take-back's lossless line counts as the track's own too.
+    static func ownLossyLineMarksLossy(sourceLossy: Bool, takeBackLine: Bool, ownLosslessLineSeen: Bool) -> Bool {
+        !sourceLossy && !takeBackLine && !ownLosslessLineSeen
+    }
+
+    /// The decoder line that tells a taken-back new track's source, from those since its Playing (oldest first):
+    /// only one at the rate it plays at (another rate's is another track's or another decoder's), the lossless one
+    /// with a depth first (a stream sets up its AAC rendition beside it).
+    static func takeBackSourceLine(_ lines: [DecoderInputFormat], rate: Double) -> DecoderInputFormat? {
+        let own = lines.filter { $0.rate == rate }
+        return own.last(where: { $0.lossless && $0.bits != nil }) ?? own.last
+    }
+
+    /// The rate of a taken-back new track Music gives a rate for, from the decoder lines since its Playing, and whether
+    /// that rate stays unverified, so that its own lossless line at another rate upgrades it (as musicRateUnverified
+    /// does for a new track). Music's rate for a stream is read before its decoder exists and can be another's: Age of
+    /// Anxiety I, 96k/24, landed on during a take-back, said 44100 and played at 44.1 kHz. A lossless line at Music's
+    /// rate confirms it (another rate's is then the next track's); else a stream's lossless line at another rate decides.
+    static func takeBackRate(musicRate: Double, linesSinceStart: [DecoderInputFormat], streamed: Bool) -> (rate: Double, unverified: Bool) {
+        let lossless = linesSinceStart.filter { $0.lossless }
+        guard streamed, !lossless.contains(where: { $0.rate == musicRate }) else { return (musicRate, false) }
+        guard let own = lossless.last else { return (musicRate, true) }
+        return (own.rate, false)
+    }
+
+    /// A lossless line for a track labeled lossy, too late to be an upgrade that switches: the label alone follows it,
+    /// and the samples check it. Only at the track's rate, and not in its last 13 s, when the line is the next track's.
+    static func lateLineRelabelsLossless(sourceLossy: Bool, lossless: Bool, atTrackRate: Bool, left: TimeInterval) -> Bool {
+        sourceLossy && lossless && atTrackRate && left > 13
+    }
+
+    /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
+    /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
+    /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same
+    /// rate ("Been Undone (Bright-Side Mix)", 24-bit ALAC at 44.1k) was parsed and used but never logged, and
+    /// the exported log showed only lossy lines for a lossless stream.
+    /// `previous` is the last LOGGED line, and a line with no depth is the same as one with a depth: Music logs each
+    /// ALAC setup as a depthless 'qlac' line and an 'alac ... from N-bit source' line, repeatedly, and comparing with
+    /// the last parsed line printed "(lossless)" and "16-bit (lossless)" alternately, 2-4 lines per setup (engineS.log,
+    /// Down In It). A depth after a depthless line, a depth change, and lossy <-> lossless are still logged.
+    static func shouldLogDecoderLine(_ line: DecoderInputFormat, previous: DecoderInputFormat?, sincePrevious: TimeInterval) -> Bool {
+        guard let p = previous else { return true }
+        if p.rate != line.rate || p.lossless != line.lossless || sincePrevious > 0.5 { return true }
+        guard let b = line.bits else { return false }
+        return b != p.bits
+    }
+}
+
+/// #125: The decoder lines that go to the log: each is compared with the last one logged, within 0.5 s of the last
+/// one parsed (Music's bursts).
+struct DecoderLineLog {
+    private var lastLogged: DecoderInputFormat?
+    private var lastLineAt: MonotonicInstant?
+
+    mutating func shouldLog(_ line: DecoderInputFormat, at: MonotonicInstant) -> Bool {
+        let since = lastLineAt.map { at.timeIntervalSince($0) } ?? 0
+        lastLineAt = at
+        guard SourceInference.shouldLogDecoderLine(line, previous: lastLogged, sincePrevious: since) else { return false }
+        lastLogged = line
+        return true
+    }
+}
+
+/// A measuring window's sample counts (the engine's A counters, or their sum over windows): nonzero samples,
+/// those off the 16-bit grid, off the 24-bit grid, off the 16-bit grid by more than 1/64 of a step, the
+/// low-level ones (under 1/16 FS), and those more than 3/8 of a 24-bit step off its grid.
+struct GridCounts: Equatable {
+    var nz = 0, off16 = 0, off24 = 0, far16 = 0, low = 0, far24 = 0
+
+    static let zero = GridCounts()
+
+    static func + (a: GridCounts, b: GridCounts) -> GridCounts {
+        GridCounts(nz: a.nz + b.nz, off16: a.off16 + b.off16, off24: a.off24 + b.off24, far16: a.far16 + b.far16, low: a.low + b.low, far24: a.far24 + b.far24)
+    }
+
+    /// The counters wrap, so a window is the wrapping difference of two snapshots.
+    static func window(from a: GridCounts, to b: GridCounts) -> GridCounts {
+        GridCounts(nz: b.nz &- a.nz, off16: b.off16 &- a.off16, off24: b.off24 &- a.off24, far16: b.far16 &- a.far16, low: b.low &- a.low, far24: b.far24 &- a.far24)
+    }
+}
+
+extension SourceInference {
+    /// How long after a Music notice or a decoder line of the playing track a measuring window must start.
+    static let gridQuietAfterEvent: TimeInterval = 1
+
+    /// How long the grid waits for a stream's lossless rendition before it measures whatever plays: after a lossy
+    /// line of a track decided lossless (#124), and after the lossless line that upgrades one (#126: Down In It,
+    /// AAC line first, ALAC 0.4 s later, still off the grid when a 5 s wait ran out, labeled lossy for the whole
+    /// track; healthy upgrades come on the grid 4.4-4.6 s in).
+    static let lossyRenditionAwait: TimeInterval = 10
+
+    /// #124: Whether a 0.5 s measuring window counts toward the track's depth. Music played steadily through it
+    /// (not paused, no switch running), it is not over 1 s long (one that spans a switch holds the old rate's
+    /// tail and Music's first buffer after the rewind, both off every grid), it ends 1 s or more after measuring
+    /// (re)started, and it STARTS 1 s or more after the last play/pause/track notice and the last decoder line of
+    /// the playing track. Music ramps the level at a pause (~50 ms off every grid), and every seek or decoder
+    /// handover gives one or two windows only 74-90% on the grid (Age of Anxiety I and Down In It, recorded while
+    /// seeking): the verdict only ranks up, so one such window used to settle the track. The notice test used the
+    /// window's end, which let a window starting 0.5 s after a notice count.
+    static func gridWindowIsClean(playing: Bool, inRoutine: Bool, start: MonotonicInstant, end: MonotonicInstant, measuringSince: MonotonicInstant,
+                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant) -> Bool {
+        playing && !inRoutine
+            && end.timeIntervalSince(start) <= 1
+            && end.timeIntervalSince(measuringSince) >= 1
+            && start.timeIntervalSince(lastNoticeAt) >= gridQuietAfterEvent
+            && start.timeIntervalSince(lastDecoderLineAt) >= gridQuietAfterEvent
+    }
+}
+
+/// The track's source depth from its samples: clean windows add up (each one counted once the next is clean
+/// too, so the window before a pause is dropped), and from 2 s after measuring started, with as many nonzero
+/// samples as the rate gives in 0.5 s, the depth they need. The verdict only ever goes up
+/// (16 -> 16 near -> 24 -> 24 near -> neither). While an await is armed (a lossless decoder just took over, or a
+/// stream decided lossless logged a lossy line again: Music plays its AAC rendition first), nothing is counted
+/// until a clean window is on the 24-bit grid or near the 16-bit one, or the await runs out.
+struct GridDepthMeter {
+    enum AwaitOutcome: Equatable {
+        case onGrid(after: TimeInterval) // seconds since measuring restarted
+        case expired(after: TimeInterval)
+    }
+
+    struct Step: Equatable {
+        var await: AwaitOutcome? = nil
+        var newVerdict = false
+    }
+
+    private(set) var since: MonotonicInstant?
+    private(set) var total = GridCounts.zero
+    private(set) var pending: GridCounts?
+    private(set) var verdict: Int? // 16, 24, or 0 = on neither grid
+    private(set) var near = false  // the verdict's depth is near its grid (rounded in the playback path), not on it
+    private(set) var near16 = false, near24 = false
+    private(set) var awaitUntil: MonotonicInstant?
+
+    /// Measuring starts over at `at` (a new track or decoder), with no await.
+    mutating func reset(at: MonotonicInstant) {
+        self = GridDepthMeter()
+        since = at
+    }
+
+    /// Waits for a clean window on the grid until `until`; an await already armed for longer is kept, so a
+    /// shorter one armed after it (the take-back's lossless line) cannot cut it short.
+    mutating func awaitClean(until: MonotonicInstant) {
+        awaitUntil = max(awaitUntil ?? until, until)
+    }
+
+    mutating func cancelAwait() { awaitUntil = nil }
+
+    /// One window; `minNonzero`: the nonzero samples a verdict needs (the rate's worth: 0.5 s of stereo).
+    mutating func add(_ win: GridCounts, clean: Bool, at now: MonotonicInstant, minNonzero: Int) -> Step {
+        guard let since else { return Step() }
+        var step = Step()
+        if let until = awaitUntil {
+            if clean && win.nz > 0 && (win.off24 == 0 || win.far16 == 0) { // on the 24-bit grid, or near the 16-bit one
+                awaitUntil = nil
+                step.await = .onGrid(after: now.timeIntervalSince(since))
+            } else if now < until {
+                pending = nil
+                return step
+            } else {
+                awaitUntil = nil
+                step.await = .expired(after: now.timeIntervalSince(since))
+            }
+        }
+        if clean {
+            if let p = pending { total = total + p }
+            pending = win
+        } else {
+            pending = nil
+        }
+        guard now.timeIntervalSince(since) >= 2, total.nz >= minNonzero else { return step }
+        let t = total
+        // Off every grid but all within 1/64 of a 16-bit step: a 16-bit source rounded on the way
+        // (macOS 26), not a level change. Still 16 bit, just not bit-exact.
+        let n16 = t.off24 > 0 && t.far16 == 0
+        // The same for a 24-bit source: under 1% of the low-level samples past 3/8 of a step (a real
+        // level change puts ~24% there), with enough of them to tell.
+        let n24 = t.off24 > 0 && !n16 && t.low >= 2000 && t.far24 * 100 < t.low
+        let n = n16 || n24
+        let v = n16 ? 16 : n24 ? 24 : t.off24 > 0 ? 0 : t.off16 > 0 ? 24 : 16
+        // only ever up: 16 -> 16 near -> 24 -> 24 near -> neither
+        let rank = { (v: Int, n: Bool) in v == 16 ? (n ? 1 : 0) : v == 24 ? (n ? 3 : 2) : 4 }
+        if let g = verdict, rank(v, n) <= rank(g, near) { return step }
+        verdict = v; near = n; near16 = n16; near24 = n24
+        step.newVerdict = true
+        return step
     }
 }
 
