@@ -5,7 +5,7 @@
 #   sudo chown -R root:wheel /Library/Audio/Plug-Ins/HAL/LSOutput.driver
 #   sudo chmod -R a+rX /Library/Audio/Plug-Ins/HAL/LSOutput.driver
 #   sudo xattr -cr /Library/Audio/Plug-Ins/HAL/LSOutput.driver
-#   sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod
+#   sudo killall coreaudiod
 set -euo pipefail
 SRC_DIR="${0:A:h}"
 OUT_DIR="${OUT_DIR:-$SRC_DIR}"
