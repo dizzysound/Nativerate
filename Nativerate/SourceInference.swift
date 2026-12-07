@@ -161,6 +161,12 @@ extension SourceInference {
     /// How long after a Music notice or a decoder line of the playing track a measuring window must start.
     static let gridQuietAfterEvent: TimeInterval = 1
 
+    /// How long the grid waits for a stream's lossless rendition before it measures whatever plays: after a lossy
+    /// line of a track decided lossless (#124), and after the lossless line that upgrades one (#126: Down In It,
+    /// AAC line first, ALAC 0.4 s later, still off the grid when a 5 s wait ran out, labeled lossy for the whole
+    /// track; healthy upgrades come on the grid 4.4-4.6 s in).
+    static let lossyRenditionAwait: TimeInterval = 10
+
     /// #124: Whether a 0.5 s measuring window counts toward the track's depth. Music played steadily through it
     /// (not paused, no switch running), it is not over 1 s long (one that spans a switch holds the old rate's
     /// tail and Music's first buffer after the rewind, both off every grid), it ends 1 s or more after measuring

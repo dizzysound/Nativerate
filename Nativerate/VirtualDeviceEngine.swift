@@ -874,7 +874,7 @@ final class VirtualDeviceEngine {
             if let up = pendingUpgrade, playing, !inRoutine {
                 pendingUpgrade = nil
                 trackRate = up.rate
-                restartGridAwaiting(5)
+                restartGridAwaiting(SourceInference.lossyRenditionAwait)
                 depthFromLine = up.bits != nil
                 depthAdopted = false
                 decisionLineAt = up.lineAt
@@ -2248,7 +2248,7 @@ final class VirtualDeviceEngine {
         // lossless rendition back on the grid. The line's rate need not be the track's (the AAC one was 48k).
         if !lossless, !sourceLossy, sourceKnown, awaiting == nil, playingTracksLine {
             if gridMeter.awaitUntil == nil { log("lossy decoder line (\(Int(rate)) Hz) for a track decided lossless: measuring the depth again once the lossless rendition is back on the grid (up to 10 s)") }
-            restartGridAwaiting(10)
+            restartGridAwaiting(SourceInference.lossyRenditionAwait)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
         // lossless stream runs at another one. The upgrade switches again, as for a lossy start. Not gated on

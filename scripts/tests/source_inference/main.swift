@@ -371,6 +371,22 @@ do {
     run(&old, from: 8.49, to: 12.49, counts: alac24, line: nil, notice: 4.99)
     check("#124 old await armed before the rewind: the AAC rendition settles it at neither", old.verdict == 0, true)
 
+    // #126, Down In It (engine-final.log): decided lossless at the DAC's rate, so no hold. Its AAC line came first
+    // (261.77), its ALAC line 0.4 s later (262.17) armed the upgrade's await, and AAC played on until about 267.7.
+    // 0.5 s windows at 44.1k stereo.
+    let aac44 = GridCounts(nz: 44100, off16: 44100, off24: 44050, far16: 43000, low: 1500, far24: 360)
+    let alac16 = GridCounts(nz: 44100, off16: 0, off24: 0, far16: 0, low: 1500, far24: 0)
+    var down = GridDepthMeter()
+    down.reset(at: at(0)); down.awaitClean(until: at(SourceInference.lossyRenditionAwait))
+    var t = 0.0
+    while t < 9 {
+        let c = SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(t), end: at(t + 0.5), measuringSince: at(0),
+                                                  lastNoticeAt: .distantPast, lastDecoderLineAt: at(0))
+        _ = down.add(t < 5.5 ? aac44 : alac16, clean: c, at: at(t + 0.5), minNonzero: 44100)
+        t += 0.5
+    }
+    check("#126 Down In It: AAC for 5.5 s after the ALAC line does not settle the depth", down.verdict == 16, true)
+
     // a later await never shortens an earlier, longer one (the take-back's 5 s after the lossy line's 10 s)
     var keep = GridDepthMeter()
     keep.reset(at: at(0)); keep.awaitClean(until: at(10)); keep.awaitClean(until: at(5))
