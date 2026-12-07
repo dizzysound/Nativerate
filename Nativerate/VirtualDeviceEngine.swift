@@ -1880,7 +1880,13 @@ final class VirtualDeviceEngine {
             // #121: Treat any track decided from Music's catalog rate with neither its own decoder line
             // nor a verified local file on disk as unverified, so a lossless decoder line at another rate
             // inside the track's window always triggers the upgrade path (even if it matches the previous track).
-            musicRateUnverified = lib.streamed || (own == nil && fileStats == nil && !libLossy)
+            // A line taken as its own but older than its Playing by more than a short grace (a seek's in the
+            // previous track, or a pre-roll) verifies nothing: its own line can still change the rate.
+            let ownLineAge = own.map { at.timeIntervalSince($0.date) }
+            musicRateUnverified = SourceInference.musicRateUnverified(streamed: lib.streamed, ownLineAge: ownLineAge, verifiedFile: fileStats != nil, libraryLossy: libLossy)
+            if let age = ownLineAge, age > SourceInference.ownLineGrace {
+                log("new track \(name): its newest line at \(Int(r)) Hz is \(String(format: "%.3f", age)) s older than its Playing; Music's rate stays unverified until its own line comes")
+            }
             // the stream's own line came 1.8 s after Playing (pastor, 2026-10-18), 0.2 s inside the 2 s window
             if musicRateUnverified { ownLinesUntil = max(ownLinesUntil ?? .distantPast, at.addingTimeInterval(3)) }
             // No line of its own because Music reused the decoder in use (it logs one per decoder, and a

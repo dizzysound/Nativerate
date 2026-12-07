@@ -280,6 +280,22 @@ do {
     check("already lossy: not marked again", SourceInference.ownLossyLineMarksLossy(sourceLossy: true, takeBackLine: false, ownLosslessLineSeen: false), false)
 }
 
+// MARK: - Music's rate for a track stays unverified unless a fresh line of its own or a file confirms it
+do {
+    func unverified(streamed: Bool = false, ownLineAge: TimeInterval?, file: Bool = false, libLossy: Bool = false) -> Bool {
+        SourceInference.musicRateUnverified(streamed: streamed, ownLineAge: ownLineAge, verifiedFile: file, libraryLossy: libLossy)
+    }
+    // Age of Anxiety I (96k/24 stream) played by ID after seeks in Down In It: the newest 44.1k line, 12.17 s before
+    // its Playing, was taken as its own; its own 96k lossless line 0.4 s later changed nothing
+    check("a line 12 s before Playing leaves Music's rate unverified", unverified(ownLineAge: 12.17), true)
+    check("a line 0.4 s after Playing verifies Music's rate", unverified(ownLineAge: -0.4), false)
+    check("a line 2 s before Playing verifies Music's rate", unverified(ownLineAge: 2), false)
+    check("#121 no own line and no file: unverified", unverified(ownLineAge: nil), true)
+    check("#121 a stream is unverified", unverified(streamed: true, ownLineAge: nil), true)
+    check("a local file's header verifies it", unverified(ownLineAge: nil, file: true), false)
+    check("a lossy library file is not unverified", unverified(ownLineAge: nil, libLossy: true), false)
+}
+
 // MARK: - #124 Grid windows next to a decoder line, and the lossy rendition after a rewind
 do {
     let base = MonotonicInstant(seconds: 5000)

@@ -81,6 +81,22 @@ enum SourceInference {
         !lossless && holdingForStream
     }
 
+    /// How long before a track's Playing a decoder line can be its own setup and still verify Music's rate for it
+    /// (the depth test in the engine, depthTrusted, uses the same 3 s).
+    static let ownLineGrace: TimeInterval = 3
+
+    /// #121: Whether Music's rate for a new track is unverified, so that a lossless line of its own at another rate
+    /// in its window upgrades it. `ownLineAge`: how long before the Playing the line taken as the track's own came
+    /// (negative: after it), nil with none. A line older than `ownLineGrace` verifies nothing: Age of Anxiety I, a
+    /// 96k/24 stream played by ID after seeks in Down In It, took that track's 44.1k line 12.17 s before its Playing
+    /// as its own (it was the newest at Music's catalog rate of 44100), skipped the library lookup, and its own 96k
+    /// line 0.4 s later changed nothing. Such a line can also be a real pre-roll; it still decides the rate and the
+    /// depth, only the upgrade stays open.
+    static func musicRateUnverified(streamed: Bool, ownLineAge: TimeInterval?, verifiedFile: Bool, libraryLossy: Bool) -> Bool {
+        guard let age = ownLineAge else { return streamed || (!verifiedFile && !libraryLossy) }
+        return streamed || age > ownLineGrace
+    }
+
     /// Whether a lossy decoder line of the playing track (at its rate, in its own window) marks its source lossy.
     /// Not once the track's own lossless line has come: an Apple Music lossless stream sets up its AAC rendition
     /// and its ALAC decoder in pairs, again on every seek, rewind or rebuffer (Down In It, 44.1k/16: decided
