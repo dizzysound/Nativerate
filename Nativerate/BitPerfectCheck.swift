@@ -114,7 +114,7 @@ final class BitPerfectCheck: ObservableObject {
             let text: String
             if soundCheck.changesSamples {
                 text = scPref.isEnabled ? "Sound Check on: Music scales this track's samples by \(scalar) (changes levels)"
-                    : "Music scales this track's samples by \(scalar) (changes levels) although Sound Check is off in Music's settings; Nativerate can't switch this off"
+                    : "Music scales this track's samples by \(scalar) (changes levels) although Sound Check is off in Music's settings (Apple Music stations do this); Nativerate can't switch this off"
             } else {
                 text = soundCheck.on ? "Sound Check on, but it leaves this track's level alone (scalar \(scalar))" : "Sound Check off"
             }

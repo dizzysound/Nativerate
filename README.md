@@ -84,6 +84,7 @@ equal to them. Both were recorded at the virtual device and compared against the
 DAC's rate or take the DAC for itself; Nativerate does both, for Apple Music streams as well as local files.
 
 **Sound Check.** The Music settings window, its notification and the top menu line warn about Sound Check when Music's own setting is on. The Bit-perfect check window reports any Sound Check scaling Music logs for the current track, with its scalar.
+- Apple Music stations apply Sound Check even with the setting off, and Nativerate can't switch it off. For bit-perfect playback, play albums or playlists. Tested on macOS 27.2.1 (December 2026): Discovery Station and an artist station were scaled track by track; New Music Mix and library playlists were not. Other stations and mixes were not tested.
 - Music's Sound Check line is only written when a track starts, so the window cannot see a change made mid-track until the next track.
 
 The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Output device**,
