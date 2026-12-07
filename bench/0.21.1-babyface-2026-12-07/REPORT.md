@@ -5,7 +5,7 @@ MacBookPro18,3, macOS 27.2.1 (26B131), SIP on, RME Babyface Pro (USB). The relea
 Driver: `tools/bench.py`, run over SSH against the Mac's own Music library (Apple Music streams and local files; nothing was imported). It samples Music's state and the DAC's nominal rate about every 1.4 s. Logs: `logs/`; `engine-exclusive.log` is the one engine log covering every Exclusive Mode phase. No DAC output was recorded, so rate results are the DAC's nominal rate and the engine log.
 
 ## Verdict
-Exclusive Mode and Standard mode work on this Mac and DAC. One defect was found and fixed: the driver installer (#132, PR #133). Nothing else needed a code change; the open items are at the end.
+Exclusive Mode and Standard mode work on this Mac and DAC. Three defects were found: the driver installer (#132, fixed, PR #133 merged), a skipped-to stream's own decoder line being discarded (fix in PR #136), and a stream playing at Music's wrong catalog rate (#135, open).
 
 ## Driver installer (#132)
 0.21 dropped the `killall coreaudiod` fallback, and SIP refuses `launchctl kickstart` for coreaudiod, so installing the driver here ended in an error with the new files in place and coreaudiod not restarted. `sudo killall coreaudiod` cleared it. PR #133's installer has not been run through the administrator prompt.
@@ -44,11 +44,20 @@ The second row is how the code works: Standard mode reads Apple Lossless decoder
 - **3902877, label follows a late lossless line:** seen once, on this Mac before the bench (08:50:16, release app): `a late lossless line at 44100 Hz: the label follows it; playback is left alone`, then a 16 bit verdict. That log is not included.
 - **3902877, mid-track decoder line leaves playback alone:** logged repeatedly (Music preparing the next track); nothing was held.
 - **3902877, lossy label after a lossy rendition:** not seen.
-- **The 3 s window:** in single plays a stream's own line came at most 1.58 s after Playing. In two rapid `next` rounds it came 3.16 s and 3.40 s after, past the window; Music's rate decided, which matched, and the track restarted from 0.001 after the switch.
+- **The 3 s window:** in single plays a stream's own line came at most 1.58 s after Playing. An earlier version of this report said two lines in rapid `next` rounds came 3.16 s and 3.40 s late. That was wrong: the unified log shows each stream's own line arrived 1.2 to 1.4 s **before** the Playing the engine acted on. The engine discarded it as the previous track's and held the track; the "late" line followed the engine's own pause. See PR #136.
 - **The 10 s wait for lossless audio:** at most 3.5 s here.
 
+## Live run of the skip fix (533e646, PR #136)
+48 rapid-skip rounds and 15 single streams, Developer ID build, same Mac and DAC. Raw logs of this run are not included.
+- The new rule applied 23 times, none to a stream at the wrong rate.
+- 90 switches completed; no "paused again", unconfirmed pause or 4 s held latch; no underruns.
+- 11 skip rounds ended paused. 3 waits for a decoder line ran out (not analyzed).
+- Two rounds ended at 44.1 kHz on 48 and 96 kHz streams, through a path the fix does not change (#135).
+
 ## Open
+- #135: wrong catalog rate and the stream's own line before Playing.
 - PR #133's installer has not been run live.
+- PR #136 is not merged.
 - The one underrun event above.
 - A depth verdict can be taken while the gate holds the output; it corrected itself both times.
 - One switch logged `played ~-0.475 s`: a switch queued behind an interrupted one reuses the earlier pause time. The rewind still went to 0.001 (read from the code; log text only).
