@@ -1,0 +1,36 @@
+[  0.000] log started 2026-12-06 18:55:53.561 -06:00; Nativerate 0.21 (build 18, commit 607c08a), com.dizzysound.Nativerate; macOS Version 27.2.1 (Build 26B131), Mac17,8
+[  0.001] engine started (virtual device)
+[  0.001] at launch: recovering the output after an unclean exit: DAC MT 48, mixable 0, default output (was Nativerate) 0
+[  0.001] microphone permission: granted
+[  0.020] virtual device has no 'LSac' (plug-in older than 1.1): it stays eligible as the default output after the engine stops; update it from the menu
+[  0.030] default output -> virtual device: 0
+[  0.030] virtual device 125 @ 0.0 Hz; scalar reset 560947818
+[  0.030] IOProc A: 560227702
+[  0.032] virtual device scalar reset: 560947818
+[  0.032] setup failed; waiting for audio devices to change or retrying in 5 s
+[  0.032] virtual device not found; waiting up to 6 s for it to appear
+[  2.255] virtual device appeared after 2.222 s
+[  2.259] attached (pid 74428): 0
+[  2.263] default output -> virtual device: 0
+[  2.271] virtual device 172 @ 44100.0 Hz; scalar reset 0
+[  2.281] A: output streams off: 0
+[  2.302] start A: 0
+[  2.304] DAC MT 48 (AppleUSBAudioEngine:Neumann:Neumann MT48:010085:1,2) @ 44100.0 Hz, stream 121 (ch 1-16, stereo 1/2), hog owner -1, my pid 74428, os_workgroup active
+[  2.306] hog DAC: 0, hogged
+[  2.310] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[  2.311] virtual device latency -> 0 frames: 0
+[  2.375] B: DAC inputs off: 0
+[  2.431] start B: 0
+[  2.947] DAC ready after 0.514 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[  2.950] volume: DAC has no settable output volume; the volume keys change nothing (audio stays at unity); mute outputs silence; slider -> 1.0000: 0, mute -> 0: 0
+[  2.952] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[  2.952] format listeners: 0 0
+[  2.953] other apps and alert sounds: MacBook Pro Speakers (built-in speakers (automatic))
+[  3.219] music only: 'LSmx' = 42555 (Music; was 0): 0
+[  3.460] clock: DAC scalar 0.999979 not steady yet; following it until the lock
+[  3.463] other apps -> MacBook Pro Speakers at 44100 Hz (AVAudioEngine + varispeed; target fill 2205 frames)
+[  3.465] lip sync: other apps' delay 3920 frames = player ring 2205 + MacBook Pro Speakers 1203 + loopback read 512
+[  3.467] virtual device latency -> 3920 frames: 0
+[  7.026] clock: DAC scalar steady at 0.999991 after 3.6 s
+[  7.026] clock lock: phase0 5861.857, fill 21538, cycles A 407 B 396
+[ 10.072] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 2170 (target 2205), varispeed 0.999909, dry 0x, over 0; plug-in: ProcessOutput calls 3193536, Music's 640709, other apps' frames 1227155436, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3618472 frames in 435 cycles

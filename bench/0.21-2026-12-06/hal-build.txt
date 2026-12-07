@@ -1,0 +1,5 @@
+/Users/chrisgillespie/Work/2026-12-06-nativerate-0.21-bench/src/HALPlugin/LSOutput.driver: replacing existing signature
+Identifier=com.dizzysound.LSOutput
+Signature=adhoc
+TeamIdentifier=not set
+rc=0

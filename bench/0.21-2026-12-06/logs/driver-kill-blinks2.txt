@@ -1,0 +1,5 @@
+2026-12-06 18:53:40.998 e back
+2026-12-06 18:53:56.447 e withdrawn so coreaudiod picks another default output
+2026-12-06 18:53:58.577 e back
+2026-12-06 18:54:14.772 e withdrawn so coreaudiod picks another default output
+2026-12-06 18:54:16.903 e back

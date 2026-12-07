@@ -1,0 +1,9 @@
+18:39:32.025 play u_96000_24_d.wav rc=0
+18:39:39.051 probe: playing|u_96000_24_d|6.692999839783 DAC 96000.0
+18:39:39.394 probe: paused|u_96000_24_d|6.806000232697 DAC 96000.0
+18:39:39.607 paused; waiting 75 s
+382:[371.235] hog released: 0, owner -1
+386:[371.486] decoder log stream restarted: stepping aside (decoder log stream running, started 110 s ago, last line 67 s ago)
+18:40:54.776 play (resume)
+18:40:56.754 probe: playing|u_96000_24_d|7.808000087738 DAC 96000.0
+18:40:58.993 probe: playing|u_96000_24_d|10.048999786377 DAC 96000.0

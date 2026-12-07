@@ -1,0 +1,119 @@
+[267.980] playerInfo: Playing Age of Anxiety I
+[268.057] library: Apple Music AAC audio file, subscription, no file on disk
+[268.059] new track Age of Anxiety I: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[268.081] playerInfo: Playing Age of Anxiety I
+[268.564] decoder: 48000.0 Hz (lossy)
+[268.564] holding Age of Anxiety I: saw lossy decoder 48000 Hz while waiting for lossless line (keeping ? bit until timeout)
+[268.565] holding Age of Anxiety I: saw lossy decoder 48000 Hz while waiting for lossless line (keeping ? bit until timeout)
+[268.910] new track Age of Anxiety I: decoder 96000.0 Hz lossless (seen -0.928 s before Playing), DAC 88200 Hz -> switch to 96000
+[268.915] switch 13: Age of Anxiety I needs 96000 Hz (DAC 88200); not latched: cut at the play position; paused; boundary reached 0.005 s
+[270.060] playerInfo: Playing Age of Anxiety I
+[270.060] decoder: 48000.0 Hz (lossy)
+[271.480] decoder: 48000.0 Hz (lossy)
+[271.481] decoder: 48000.0 Hz (lossy)
+[271.482] playerInfo: Playing Age of Anxiety I
+[273.533] source depth from the samples: neither 16 nor 24 bit (on neither the 16- nor the 24-bit grid (99279 of 99328 samples): Music changes them (volume, Sound Check, EQ) or the source is float); Music's log
+[293.193] playerInfo: Playing Trade Winds
+[293.218] new track Trade Winds: the newest decoder line says 96000 Hz, Music says 44100 Hz for the track; Music's decides
+[293.248] library: Apple Music AAC audio file, subscription, no file on disk
+[293.250] new track Trade Winds: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[293.515] new track Trade Winds: decoder 44100.0 Hz lossless (seen -0.321 s before Playing), DAC 96000 Hz -> switch to 44100
+[293.529] playerInfo: Playing Trade Winds
+[293.642] switch 14: Trade Winds needs 44100 Hz (DAC 96000); latched at the gap before it (after the fact, 36063 frames back; B 12065 frames before it); paused; boundary reached 0.127 s
+[297.250] playerInfo: Playing Trade Winds
+[298.269] clock: ignoring transient DAC scalar 0.995031 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[299.331] source depth from the samples: 24 bit (46914 of 47104 samples off the 16-bit grid, all on the 24-bit grid)
+[318.336] playerInfo: Playing Independence Day
+[318.423] library: Apple Music AAC audio file, subscription, no file on disk
+[318.423] new track Independence Day: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 24 bit, so Music reused it
+[318.425] new track Independence Day (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[318.673] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+[318.681] switch 15: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.008 s
+[319.776] playerInfo: Playing Independence Day
+[321.507] playerInfo: Playing Independence Day
+[323.121] source depth: on the 24-bit grid 4.5 s after the lossless decoder; measuring
+[323.625] source depth from the samples: 24 bit (97932 of 98303 samples off the 16-bit grid, all on the 24-bit grid)
+[343.502] playerInfo: Playing Flowers of Neptune 6
+[343.539] new track Flowers of Neptune 6: the newest decoder line says 96000 Hz, Music says 44100 Hz for the track; Music's decides
+[343.572] library: Apple Music AAC audio file, subscription, no file on disk
+[343.575] new track Flowers of Neptune 6: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[343.885] new track Flowers of Neptune 6: decoder 96000.0 Hz lossless (seen -0.380 s before Playing), DAC 96000 Hz
+[346.019] source depth from the samples: 24 bit (204979 of 205824 samples off the 16-bit grid, all on the 24-bit grid)
+[368.642] playerInfo: Playing Retrieval
+[368.728] new track Retrieval: the newest decoder line says 96000 Hz, Music says 44100 Hz for the track; Music's decides
+[368.755] library: Apple Music AAC audio file, subscription, no file on disk
+[368.758] new track Retrieval: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[368.956] new track Retrieval: decoder 44100.0 Hz lossless (seen -0.311 s before Playing), DAC 96000 Hz -> switch to 44100
+[368.967] playerInfo: Playing Retrieval
+[369.103] switch 16: Retrieval needs 44100 Hz (DAC 96000); latched at the gap before it (after the fact, 35127 frames back; B 13001 frames before it); paused; boundary reached 0.147 s
+[372.741] playerInfo: Playing Retrieval
+[373.754] clock: ignoring transient DAC scalar 0.994931 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[374.796] source depth from the samples: 16 bit (all 45024 on the 16-bit grid)
+[393.832] playerInfo: Playing Lady Nina (2017 Remastered Version)
+[393.897] library: Apple Music AAC audio file, subscription, no file on disk
+[393.897] new track Lady Nina (2017 Remastered Version): no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[393.901] new track Lady Nina (2017 Remastered Version) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[396.611] source depth from the samples: 16 bit (all 70255 on the 16-bit grid)
+[418.953] playerInfo: Playing Cure for Pain
+[419.022] library: Apple Music AAC audio file, subscription, no file on disk
+[419.022] new track Cure for Pain: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[419.024] new track Cure for Pain (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[421.498] source depth from the samples: 16 bit (all 91130 on the 16-bit grid)
+[444.099] playerInfo: Playing Down In It
+[444.163] library: Apple Music AAC audio file, subscription, no file on disk
+[444.163] new track Down In It: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[444.166] new track Down In It (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[446.276] source depth from the samples: neither 16 nor 24 bit (on neither the 16- nor the 24-bit grid (1421 of 90438 samples): Music changes them (volume, Sound Check, EQ) or the source is float); Music's log 
+[469.261] playerInfo: Playing A Story Never Told
+[469.338] library: Apple Music AAC audio file, subscription, no file on disk
+[469.338] new track A Story Never Told: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[469.342] new track A Story Never Told (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[469.638] lossless decoder at 48000.0 Hz after a lossy start or Music's rate for a stream; switching again
+[469.643] playerInfo: Playing A Story Never Told
+[469.667] switch 17: (lossless upgrade) needs 48000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.028 s
+[472.440] playerInfo: Playing A Story Never Told
+[474.054] source depth: on the 24-bit grid 4.4 s after the lossless decoder; measuring
+[474.567] source depth from the samples: 24 bit (49973 of 50176 samples off the 16-bit grid, all on the 24-bit grid)
+[494.399] playerInfo: Playing Father, Son (Daniel Lanois & Richard Chappell Mix)
+[494.429] new track Father, Son (Daniel Lanois & Richard Chappell Mix): the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+[494.462] library: Apple Music AAC audio file, subscription, no file on disk
+[494.465] new track Father, Son (Daniel Lanois & Richard Chappell Mix): Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s
+[494.764] new track Father, Son (Daniel Lanois & Richard Chappell Mix): decoder 48000.0 Hz lossless (seen -0.363 s before Playing), DAC 48000 Hz
+[496.795] source depth from the samples: 24 bit (48916 of 49034 samples off the 16-bit grid, all on the 24-bit grid)
+[519.558] playerInfo: Playing One Slip (Remix 2019)
+[519.596] new track One Slip (Remix 2019): the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+[519.629] library: Apple Music AAC audio file, subscription, no file on disk
+[519.632] new track One Slip (Remix 2019): Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[519.885] new track One Slip (Remix 2019): decoder 48000.0 Hz lossless (seen -0.324 s before Playing), DAC 48000 Hz
+[522.265] source depth from the samples: 24 bit (98962 of 99328 samples off the 16-bit grid, all on the 24-bit grid)
+[544.698] playerInfo: Playing Kid A
+[544.729] new track Kid A: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+[544.762] library: Apple Music AAC audio file, subscription, no file on disk
+[544.765] new track Kid A: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+[545.087] new track Kid A: decoder 44100.0 Hz lossless (seen -0.387 s before Playing), DAC 48000 Hz -> switch to 44100
+[545.098] playerInfo: Playing Kid A
+[545.182] switch 18: Kid A needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 20031 frames back; B 4033 frames before it); paused; boundary reached 0.095 s
+[548.729] playerInfo: Playing Kid A
+[549.751] clock: ignoring transient DAC scalar 0.994574 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[550.807] source depth from the samples: 16 bit (all 46407 on the 16-bit grid)
+[569.867] playerInfo: Playing Sweetwater Stride
+[569.937] library: Apple Music AAC audio file, subscription, no file on disk
+[569.937] new track Sweetwater Stride: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[569.941] new track Sweetwater Stride (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[572.074] source depth from the samples: 24 bit (91770 of 92160 samples off the 16-bit grid, all on the 24-bit grid)
+[594.996] playerInfo: Playing PERSONAL SHOPPER (Nile Rodgers Remix)
+[595.061] library: Apple Music AAC audio file, subscription, no file on disk
+[595.062] new track PERSONAL SHOPPER (Nile Rodgers Remix): no decoder line of its own; the decoder in use is lossless at 44100 Hz, 24 bit, so Music reused it
+[595.066] new track PERSONAL SHOPPER (Nile Rodgers Remix) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[597.317] source depth from the samples: 16 bit (all 91121 on the 16-bit grid)
+[620.184] playerInfo: Playing The Revealing Science of God, Pt. 3 (Remix)
+[620.253] library: Apple Music AAC audio file, subscription, no file on disk
+[620.253] new track The Revealing Science of God, Pt. 3 (Remix): no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[620.256] new track The Revealing Science of God, Pt. 3 (Remix) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[622.607] source depth from the samples: 16 bit (all 91125 on the 16-bit grid)
+[645.320] playerInfo: Playing Remember, O Thou Man
+[645.394] library: Apple Music AAC audio file, subscription, no file on disk
+[645.394] new track Remember, O Thou Man: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+[645.398] new track Remember, O Thou Man (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[647.899] source depth from the samples: 16 bit (all 91084 on the 16-bit grid)
+[670.352] playerInfo: Playing Remember, O Thou Man
