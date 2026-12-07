@@ -1876,6 +1876,7 @@ final class VirtualDeviceEngine {
         let prevOwnUntil = ownLinesUntil
         lastNewTrackAt = at
         ownLinesUntil = max(at.addingTimeInterval(2), prevOwnUntil ?? .distantPast)
+        let prevRate = trackRate
         trackRate = nil
         ownLosslessLine = false
         musicRateUnverified = false
@@ -1885,17 +1886,27 @@ final class VirtualDeviceEngine {
         // at 44.1k on a line 15.5 s old; Afraid of Time, 44.1k, switched to 48k on a line 0.4 s after
         // its Playing). Polled every 0.3 s over 3 min of skipping, Music's rate for the current track
         // was right at once for every track; once "missing value" right at the change.
-        if let r = musicTrackRate(name: name) {
+        if var r = musicTrackRate(name: name) {
             let newest = decoderRates.last(where: { prev == nil || $0.date > prev! })
             // not a line from the previous track's own window: that's its setup or lossless upgrade
             // (coffee: Little Martha took the line of the track before, 203 s old, as its own 24 bit)
             let announced = announcedTrack.flatMap { $0.pid == pid ? $0.at : nil }
-            let own = decoderRates.last(where: { $0.rate == r && SourceInference.canBeOwnLine($0.date, previousTrackAt: prev, previousOwnUntil: prevOwnUntil, announcedAt: announced) })
-            if let n = newest, n.rate != r { log("new track \(name): the newest decoder line says \(Int(n.rate)) Hz, Music says \(Int(r)) Hz for the track; Music's decides") }
-            if let o = own, let until = prevOwnUntil, o.date <= until {
+            var own = decoderRates.last(where: { $0.rate == r && SourceInference.canBeOwnLine($0.date, previousTrackAt: prev, previousOwnUntil: prevOwnUntil, announcedAt: announced) })
+            let lib = own == nil ? librarySource(name: name) : (lossy: false, streamed: false, filePath: nil)
+            // #135: Music's catalog rate for a stream can be wrong, with its own line already here
+            var lineOverMusic = false
+            if own == nil, lib.streamed, !lib.lossy,
+               let line = SourceInference.streamLineOverMusicRate(decoderRates.map { (at: $0.date, format: DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless)) },
+                                                                  musicRate: r, previousRate: prevRate, previousTrackAt: prev, announcedAt: announced, playingAt: at) {
+                log("new track \(name): Music says \(Int(r)) Hz for the stream, but its decoder line \(String(format: "%.3f", at.timeIntervalSince(line.at))) s before its Playing is lossless at \(Int(line.format.rate)) Hz; the line decides")
+                r = line.format.rate
+                own = (line.at, line.format.rate, line.format.bits, line.format.lossless)
+                lineOverMusic = true
+            }
+            if !lineOverMusic, let n = newest, n.rate != r { log("new track \(name): the newest decoder line says \(Int(n.rate)) Hz, Music says \(Int(r)) Hz for the track; Music's decides") }
+            if let o = own, let until = prevOwnUntil, o.date <= until, announced.map({ o.date >= $0 }) ?? false {
                 log("new track \(name): its line at \(Int(r)) Hz came \(String(format: "%.3f", at.timeIntervalSince(o.date))) s before its Playing, inside the previous track's window but after Music announced it")
             }
-            let lib = own == nil ? librarySource(name: name) : (lossy: false, streamed: false, filePath: nil)
             let libLossy = lib.lossy
             // Local lossless file with no decoder line (e.g., WAV on macOS 27.2.1): read bit depth directly
             // from the file header so Integer Mode engages on the new-track path as well as resume (#114).
@@ -1944,7 +1955,8 @@ final class VirtualDeviceEngine {
                 : own != nil ? "track's own decoder line \(Int(r)) Hz (lossy)"
                 : libLossy ? "library metadata (lossy AAC/MP3 local file or upload)"
                 : "local file header (lossy codec)"
-            let suffix = own != nil ? " (Music's rate for the track)"
+            let suffix = lineOverMusic ? " (its decoder line, not Music's rate)"
+                : own != nil ? " (Music's rate for the track)"
                 : fileStats != nil ? " (Music's rate for the track; file header\(fileStats?.sourceBits.map { " \($0)-bit" } ?? ""))"
                 : " (Music's rate for the track; no decoder line at it yet)"
             decide(r, bits: trustedBits, lossless: isLossless, seenAgo: own.map { at.timeIntervalSince($0.date) } ?? 0,

@@ -468,5 +468,42 @@ do {
     check("a line from before the previous track began is never its own", own(1802.0, prev: 1802.708, until: 1805.708, announced: 1801.0), false)
 }
 
+do {
+    // #135, pastor Mac, 2026-12-07, rapid next: Music's catalog rate (44100) is wrong, the stream's own line comes
+    // before the deciding Playing, and the DAC is already at 44100, so nothing holds. Times in s from the engine log.
+    typealias L = DecoderInputFormat
+    let t0 = MonotonicInstant.now
+    func at(_ s: Double) -> MonotonicInstant { t0.addingTimeInterval(s) }
+    func line(_ s: Double, _ rate: Double, _ bits: Int? = nil, lossless: Bool = true) -> (at: MonotonicInstant, format: DecoderInputFormat) {
+        (at(s), L(rate: rate, bits: bits, lossless: lossless))
+    }
+    func pick(_ lines: [(at: MonotonicInstant, format: DecoderInputFormat)], previousRate: Double? = 44100, prev: Double, announced: Double?, playing: Double) -> DecoderInputFormat? {
+        SourceInference.streamLineOverMusicRate(lines, musicRate: 44100, previousRate: previousRate, previousTrackAt: at(prev),
+                                                announcedAt: announced.map(at), playingAt: at(playing))?.format
+    }
+    check("#135 One Slip: its line after Music announced it decides",
+          pick([line(636.407, 48000), line(636.408, 48000, 24)], previousRate: 32000, prev: 633.757, announced: 636.090, playing: 636.628) == L(rate: 48000, bits: 24, lossless: true), true)
+    check("#135 Age of Anxiety I: its line just before the Playing that announced it decides",
+          pick([line(897.808, 96000), line(897.808, 96000, 24)], prev: 897.114, announced: 898.026, playing: 898.026) == L(rate: 96000, bits: 24, lossless: true), true)
+    // same bench: the other track's line (the next one's, logged ~1 s after the skip before) was 1.1 s old or more
+    check("#135 not a line 1.128 s old (760 What God ordains, 44.1k)",
+          pick([line(303.224, 96000, 24)], prev: 301.942, announced: 303.553, playing: 304.352) == nil, true)
+    check("#135 not a line 24.9 s old (Trade Winds, 44.1k)",
+          pick([line(1404.043, 96000, 24)], prev: 1403.697, announced: 1428.969, playing: 1428.969) == nil, true)
+    check("#135 not a line from before the previous track began",
+          pick([line(9.9, 96000, 24)], prev: 10, announced: 9.8, playing: 10.1) == nil, true)
+    check("#135 not a line after the deciding Playing", pick([line(10.6, 96000, 24)], prev: 9, announced: 10, playing: 10.5) == nil, true)
+    check("#135 not a lossy line", pick([line(10.3, 48000, lossless: false)], prev: 9, announced: 10, playing: 10.5) == nil, true)
+    check("#135 not a line at the previous track's rate (its seek or handover on the way out)",
+          pick([line(10.3, 96000, 24)], previousRate: 96000, prev: 9, announced: 10, playing: 10.5) == nil, true)
+    check("#135 after the announcement the first line is its own, a later one the next track's",
+          pick([line(10.3, 48000, 24), line(11.3, 96000, 24)], prev: 9, announced: 10, playing: 11.4)?.rate == 48000, true)
+    check("#135 a first line at Music's rate after the announcement keeps it",
+          pick([line(10.3, 44100, 16), line(11.3, 96000, 24)], prev: 9, announced: 10, playing: 11.4) == nil, true)
+    check("#135 an older line at Music's rate does not hide the one just before the Playing",
+          pick([line(9.2, 44100, 16), line(10.3, 96000, 24)], prev: 9, announced: 10.5, playing: 10.5)?.rate == 96000, true)
+    check("#135 no lines: Music's rate", pick([], prev: 9, announced: 10, playing: 10.5) == nil, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
