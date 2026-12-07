@@ -1,0 +1,5 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-06 16:10:02.446 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:3478ced] [com.dizzysound.LSOutput:driver] LSOutput: IO stop, written 660641368 read 660619264 frames
+2026-12-06 16:10:05.645 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:3478ced] [com.dizzysound.LSOutput:driver] LSOutput: attached renderer (pid 98282) has had no client for 3 s; can't be the default output any more
+2026-12-06 16:10:05.645 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:3478ced] [com.dizzysound.LSOutput:driver] LSOutput: device withdrawn so coreaudiod picks another default output
+2026-12-06 16:10:07.767 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:3478ced] [com.dizzysound.LSOutput:driver] LSOutput: device back

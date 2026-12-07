@@ -1,0 +1,9 @@
+16:18:25.156 playlist 'Nativerate Bench 0.20.2 P 161815' started rc=0
+16:18:47.265 left s_44100_16_a after 22 s (playing|s_96000_24_b|6.024000167847)
+16:19:48.704 TIMEOUT on s_44100_16_b (seen playing: 0; playing|s_176400_24_a|7.109000205994)
+16:20:48.116 TIMEOUT on s_96000_24_a (seen playing: 0; stopped||)
+16:21:48.262 TIMEOUT on s_96000_24_b (seen playing: 0; stopped||)
+16:22:48.669 TIMEOUT on s_48000_24_a (seen playing: 0; stopped||)
+16:23:48.521 TIMEOUT on s_48000_24_b (seen playing: 0; stopped||)
+16:24:48.194 TIMEOUT on s_192000_24_a (seen playing: 0; stopped||)
+16:25:48.343 TIMEOUT on s_88200_24_a (seen playing: 0; stopped||)
