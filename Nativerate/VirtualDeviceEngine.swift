@@ -2637,11 +2637,15 @@ final class VirtualDeviceEngine {
             resetGrid()
             trackStartedLossy = false; upgradedToLossless = false
             takeBackLossyAt = nil
-            // only a lossless line with a depth, at the rate the track plays at: another rate's line is
-            // another decoder's, and must neither pin the depth nor hide a lossy line at the track's rate
+            // only a line at the rate the track plays at: another rate's is another track's or decoder's
+            let trackLine = rate.flatMap { r in
+                SourceInference.takeBackSourceLine(decoderRates.filter { $0.date > since }.map { DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless) }, rate: r)
+            }
             let losslessLine = decoderRates.last(where: { $0.date > since && $0.lossless && $0.bits != nil && $0.rate == rate })
+            // a local file with only other tracks' lines (the header was not read above): its header says
+            if trackLine == nil, fileStats == nil { fileStats = LocalTrack.currentStats(attempts: 1) }
             // the source comes from the same line the depth is pinned from
-            if let l = losslessLine ?? ownLine {
+            if let l = trackLine {
                 setSource(l.bits, lossy: !l.lossless, reason: l.lossless ? nil : "resume from idle on lossy decoder \(Int(l.rate)) Hz")
             } else {
                 let fLossy = fileStats?.lossy ?? false
@@ -2649,8 +2653,8 @@ final class VirtualDeviceEngine {
             }
             // #125: one line with the source this branch decided, as handleInfo's "new track" line gives it: the
             // decoder lines it was taken from may not all be in the log, so a reader can't rebuild it from them
-            let srcLine = losslessLine ?? ownLine
-            let srcFrom = losslessLine != nil ? "its lossless decoder line" : ownLine != nil ? "its decoder line" : fileStats != nil ? "file header" : "nothing (unknown)"
+            let srcLine = trackLine
+            let srcFrom = losslessLine != nil ? "its lossless decoder line" : trackLine != nil ? "its decoder line" : fileStats != nil ? "file header" : "nothing (unknown)"
             let srcRate = srcLine?.rate ?? fileStats?.sampleRate
             let srcBits = srcLine?.bits ?? (srcLine == nil ? fileStats?.sourceBits : nil)
             log("resume: new track \(name): source \(srcRate.map { "\(Int($0)) Hz " } ?? "")\(sourceKnown ? (sourceLossy ? "lossy" : "lossless") : "unknown")\(srcBits.map { ", \($0) bit" } ?? "") (from \(srcFrom))")

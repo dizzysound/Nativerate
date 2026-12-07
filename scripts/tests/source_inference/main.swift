@@ -408,5 +408,17 @@ do {
     check("#124 ranks: then neither", up.verdict == 0, true)
 }
 
+do {
+    // torture 2026-12-06: Flowers of Neptune 6 was taken back and superseded by u_44100_16_a (a 16-bit WAV). The only
+    // new line was Flowers' lossy 48k one, and the file was marked lossy from it.
+    typealias L = DecoderInputFormat
+    let flowersAAC = L(rate: 48000, bits: nil, lossless: false)
+    check("take-back: another rate's lossy line is not the track's", SourceInference.takeBackSourceLine([flowersAAC], rate: 44100) == nil, true)
+    check("take-back: another rate's lossless line is not the track's", SourceInference.takeBackSourceLine([L(rate: 96000, bits: 24, lossless: true)], rate: 44100) == nil, true)
+    check("take-back: a lossy line at its rate is", SourceInference.takeBackSourceLine([L(rate: 44100, bits: nil, lossless: false)], rate: 44100) == L(rate: 44100, bits: nil, lossless: false), true)
+    check("take-back: its lossless line with a depth wins over a later AAC one",
+          SourceInference.takeBackSourceLine([L(rate: 44100, bits: 16, lossless: true), L(rate: 44100, bits: nil, lossless: false), flowersAAC], rate: 44100) == L(rate: 44100, bits: 16, lossless: true), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

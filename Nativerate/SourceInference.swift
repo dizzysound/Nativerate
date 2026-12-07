@@ -107,6 +107,14 @@ enum SourceInference {
         !sourceLossy && !takeBackLine && !ownLosslessLineSeen
     }
 
+    /// The decoder line that tells a taken-back new track's source, from those since its Playing (oldest first):
+    /// only one at the rate it plays at (another rate's is another track's or another decoder's), the lossless one
+    /// with a depth first (a stream sets up its AAC rendition beside it).
+    static func takeBackSourceLine(_ lines: [DecoderInputFormat], rate: Double) -> DecoderInputFormat? {
+        let own = lines.filter { $0.rate == rate }
+        return own.last(where: { $0.lossless && $0.bits != nil }) ?? own.last
+    }
+
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
     /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
     /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same
