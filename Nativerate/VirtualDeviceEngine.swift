@@ -2660,7 +2660,14 @@ final class VirtualDeviceEngine {
                 fileStats = LocalTrack.currentStats(attempts: 1)
             }
             let file = fileStats?.sampleRate
-            rate = musicRate ?? own ?? file ?? recent
+            // Music's rate for a stream can be another track's: its lines since its Playing can say so, now or later
+            let streamRate = musicRate.map { r in
+                SourceInference.takeBackRate(musicRate: r, linesSinceStart: decoderRates.filter { $0.date > activeAt }.map { DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless) },
+                                             streamed: librarySource(name: name).streamed)
+            }
+            if let m = musicRate, let s = streamRate, s.rate != m { log("resume: the stream's own decoder is lossless at \(Int(s.rate)) Hz; Music said \(Int(m)) Hz for the track") }
+            musicRateUnverified = streamRate?.unverified ?? false
+            rate = streamRate?.rate ?? own ?? file ?? recent
             resetGrid()
             trackStartedLossy = false; upgradedToLossless = false
             takeBackLossyAt = nil
@@ -2695,7 +2702,7 @@ final class VirtualDeviceEngine {
             decisionLineAt = nil
             takeBackLine = losslessLine != nil
             if ownLine == nil && fileStats == nil { restartDecoderLog("take-back without a decoder line of its own (\(decoderFeedStatus()))") }
-            log("resume: \(name) at \(rate.map { "\(Int($0)) Hz" } ?? "the DAC's rate") (\(musicRate != nil ? "Music's rate for the track" : own != nil ? "its decoder line" : file != nil ? "file header" : recent != nil ? "newest decoder line, may be another track's" : "nothing says")); \(ownLine == nil ? "no decoder line of its own yet; " : "")\(decoderFeedStatus())")
+            log("resume: \(name) at \(rate.map { "\(Int($0)) Hz" } ?? "the DAC's rate") (\(musicRate != nil ? (musicRate == rate ? "Music's rate for the track\(musicRateUnverified ? ", unverified" : "")" : "its lossless decoder line") : own != nil ? "its decoder line" : file != nil ? "file header" : recent != nil ? "newest decoder line, may be another track's" : "nothing says")); \(ownLine == nil ? "no decoder line of its own yet; " : "")\(decoderFeedStatus())")
         }
         setWantBits(logBits, lossless: !sourceLossy)
         let target = rate.flatMap { neededRate($0) } ?? curRate

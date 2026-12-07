@@ -115,6 +115,18 @@ enum SourceInference {
         return own.last(where: { $0.lossless && $0.bits != nil }) ?? own.last
     }
 
+    /// The rate of a taken-back new track Music gives a rate for, from the decoder lines since its Playing, and whether
+    /// that rate stays unverified, so that its own lossless line at another rate upgrades it (as musicRateUnverified
+    /// does for a new track). Music's rate for a stream is read before its decoder exists and can be another's: Age of
+    /// Anxiety I, 96k/24, landed on during a take-back, said 44100 and played at 44.1 kHz. A lossless line at Music's
+    /// rate confirms it (another rate's is then the next track's); else a stream's lossless line at another rate decides.
+    static func takeBackRate(musicRate: Double, linesSinceStart: [DecoderInputFormat], streamed: Bool) -> (rate: Double, unverified: Bool) {
+        let lossless = linesSinceStart.filter { $0.lossless }
+        guard streamed, !lossless.contains(where: { $0.rate == musicRate }) else { return (musicRate, false) }
+        guard let own = lossless.last else { return (musicRate, true) }
+        return (own.rate, false)
+    }
+
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
     /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
     /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same

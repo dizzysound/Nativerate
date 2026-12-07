@@ -420,5 +420,23 @@ do {
           SourceInference.takeBackSourceLine([L(rate: 44100, bits: 16, lossless: true), L(rate: 44100, bits: nil, lossless: false), flowersAAC], rate: 44100) == L(rate: 44100, bits: 16, lossless: true), true)
 }
 
+do {
+    // R3, bench 2026-12-07: Age of Anxiety I, a 96k/24 stream, was landed on during a take-back. Music said 44100, its
+    // own 96k line came before or after the decision, and it played at 44.1 kHz (3 of 4 tries).
+    typealias L = DecoderInputFormat
+    let age = L(rate: 96000, bits: 24, lossless: true), aac = L(rate: 48000, bits: nil, lossless: false)
+    func r(_ lines: [DecoderInputFormat], streamed: Bool = true) -> (rate: Double, unverified: Bool) {
+        SourceInference.takeBackRate(musicRate: 44100, linesSinceStart: lines, streamed: streamed)
+    }
+    check("R3 its lossless line at another rate decides", r([aac, age]).rate == 96000, true)
+    check("R3 a rate taken from its line is verified", r([aac, age]).unverified, false)
+    check("R3 no line yet: Music's rate, unverified", r([]).rate == 44100 && r([]).unverified, true)
+    check("R3 only a lossy line: Music's rate, unverified", r([aac]).rate == 44100 && r([aac]).unverified, true)
+    // a lossless line at Music's rate confirms it: the other one is the next track's (as for a new track)
+    let own = L(rate: 44100, bits: 16, lossless: true)
+    check("R3 a line at Music's rate confirms it", r([own, age]).rate == 44100 && !r([own, age]).unverified, true)
+    check("R3 a local file keeps Music's rate", r([age], streamed: false).rate == 44100 && !r([age], streamed: false).unverified, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
