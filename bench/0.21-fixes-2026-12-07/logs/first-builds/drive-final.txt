@@ -1,0 +1,42 @@
+20:00:25 play line 8
+20:00:40 seek 60
+20:00:52 seek 120
+20:01:04 play line 1
+20:01:19 seek 60
+20:01:31 seek 120
+20:01:46 play 77AC8F0632ECBA3F rc=0
+20:02:11 play AE78F5EA94086A17 rc=0
+20:02:36 play A85B0B3372499FD9 rc=0
+20:03:01 play 119A498C4BDC3D79 rc=0
+20:03:26 play 3C54120B65308B36 rc=0
+20:03:51 play 38200282A898DD5F rc=0
+20:04:16 play F0B34B0A9F11C923 rc=0
+20:04:42 play CC2F3CAC382CB32C rc=0
+20:05:07 play 414392BF3E485837 rc=0
+20:05:32 play C535DE85F513899C rc=0
+20:05:57 play 4AFD882FEAE6724C rc=0
+20:06:22 play 06DE7B3FE77A2AFA rc=0
+20:06:47 play 526E424B831E02C7 rc=0
+20:07:12 play 0B064718FCF8768E rc=0
+20:07:38 play E032D5D08EDB5DFC rc=0
+20:08:03 play C4A733C2593B2628 rc=0
+20:08:28 paused
+16
+20:08:33.609 playlist 'Nativerate Bench fix P 200830' started rc=0
+20:08:51.183 left u_44100_16_a after 18 s (playing|u_44100_16_b|5.227000236511)
+20:09:03.230 left u_44100_16_b after 12 s (playing|u_96000_24_a|1.963000059128)
+20:09:18.580 left u_96000_24_a after 15 s (playing|u_96000_24_b|5.225999832153)
+20:09:30.613 left u_96000_24_b after 12 s (playing|u_48000_24_a|2.849999904633)
+20:09:44.729 left u_48000_24_a after 14 s (playing|u_48000_24_b|4.868999958038)
+20:09:57.023 left u_48000_24_b after 13 s (playing|u_192000_24_a|2.783999919891)
+20:10:11.147 left u_192000_24_a after 14 s (playing|u_88200_24_a|0.998000025749)
+20:10:27.182 left u_88200_24_a after 16 s (playing|u_88200_24_b|4.945000171661)
+20:10:39.264 left u_88200_24_b after 12 s (playing|u_44100_16_c|2.691999912262)
+20:10:53.748 left u_44100_16_c after 14 s (playing|u_176400_24_a|2.851999998093)
+20:11:07.765 left u_176400_24_a after 14 s (playing|u_48000_24_c|1.72000002861)
+20:11:23.214 left u_48000_24_c after 16 s (playing|u_44100_16_d|1.287999987602)
+20:11:39.181 left u_44100_16_d after 16 s (playing|u_96000_24_c|1.965999960899)
+20:11:54.398 left u_96000_24_c after 15 s (playing|u_96000_24_d|5.094999790192)
+20:12:06.449 left u_96000_24_d after 12 s (playing|u_44100_24_a|1.412999987602)
+20:12:22.382 left u_44100_24_a after 16 s (stopped||)
+20:12:22.395 probe: stopped|| DAC 44100.0

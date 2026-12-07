@@ -1,0 +1,18 @@
+Filtering the log data using "process == "Music" AND composedMessage CONTAINS "Input format:""
+Timestamp               Ty Process[PID:TID]
+2026-12-07 08:38:26.398 Df Music[32046:3c151c7] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ada96f920) Input format:  2 ch,  44100 Hz, qlac (0x00000001) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:26.398 Df Music[32046:3c151c7] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ad605a300) Input format:  2 ch,  44100 Hz, alac (0x00000001) from 16-bit source, 4096 frames/packet
+2026-12-07 08:38:26.400 Df Music[32046:3c151c7] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ada96f920) Input format:  2 ch,  44100 Hz, qlac (0x00000001) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:26.400 Df Music[32046:3c151c7] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ad605a300) Input format:  2 ch,  44100 Hz, alac (0x00000001) from 16-bit source, 4096 frames/packet
+2026-12-07 08:38:42.868 Df Music[32046:3c15911] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7add34e6c0) Input format:  2 ch,  48000 Hz, qlac (0x00000003) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:42.868 Df Music[32046:3c15911] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ae2f16300) Input format:  2 ch,  48000 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet
+2026-12-07 08:38:42.870 Df Music[32046:3c15911] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7add34e6c0) Input format:  2 ch,  48000 Hz, qlac (0x00000003) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:42.871 Df Music[32046:3c15911] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ae2f16300) Input format:  2 ch,  48000 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet
+2026-12-07 08:38:59.155 Df Music[32046:3c156b5] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ae1ff92a0) Input format:  2 ch,  44100 Hz, qlac (0x00000001) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:59.155 Df Music[32046:3c156b5] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ad61d1680) Input format:  2 ch,  44100 Hz, alac (0x00000001) from 16-bit source, 4096 frames/packet
+2026-12-07 08:38:59.159 Df Music[32046:3c156b5] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ae1ff92a0) Input format:  2 ch,  44100 Hz, qlac (0x00000001) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:38:59.159 Df Music[32046:3c156b5] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7ad61d1680) Input format:  2 ch,  44100 Hz, alac (0x00000001) from 16-bit source, 4096 frames/packet
+2026-12-07 08:39:15.605 Df Music[32046:3c164a4] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ae29357e0) Input format:  2 ch,  48000 Hz, qlac (0x00000003) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:39:15.606 Df Music[32046:3c164a4] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7adfd4ad00) Input format:  2 ch,  48000 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet
+2026-12-07 08:39:15.609 Df Music[32046:3c164a4] [com.apple.coreaudio:ac]   ACCPEDecoderWrapper.cpp:320   (0x7ae29357e0) Input format:  2 ch,  48000 Hz, qlac (0x00000003) 0 bits/channel, 0 bytes/packet, 4096 frames/packet, 0 bytes/frame
+2026-12-07 08:39:15.609 Df Music[32046:3c164a4] [com.apple.coreaudio:ac] ACAppleLosslessDecoder.cpp:681   (0x7adfd4ad00) Input format:  2 ch,  48000 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet

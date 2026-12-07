@@ -1,0 +1,53 @@
+track Heart's Done Time-Aerosmith-Permanent Vacation Heart's Done Time
+[getAllStats] []
+[getAllStats] []
+[getAllStats] []
+[getAllStats] []
+[getAllStats] []
+track Backwoods Song-Abercrombie . Holland . DeJohnette-Gateway Backwoods Song
+[getAllStats] []
+track Backwoods Song-Abercrombie . Holland . DeJohnette-Gateway Backwoods Song
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 44100.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 44100.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:19 +0000, priority: 5, sourceBits: nil, lossy: false)]
+same track already switched to higher rate; skipping downgrade
+track Backwoods Song-Abercrombie . Holland . DeJohnette-Gateway Backwoods Song
+track Skyfall-Adele-Skyfall - Single Skyfall
+track Skyfall-Adele-Skyfall - Single Skyfall
+detected stat CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 96000.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 96000.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 96000.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 96000.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 96000.0, bitDepth: 24, date: 2026-12-07 13:56:35 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 96000.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+track Waiting-Abercrombie . Holland . DeJohnette-Gateway Waiting
+track Waiting-Abercrombie . Holland . DeJohnette-Gateway Waiting
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)]
+NEAREST FORMAT [__C.AudioStreamBasicDescription(mSampleRate: 44100.0, mFormatID: 1819304813, mFormatFlags: 12, mBytesPerPacket: 64, mFramesPerPacket: 1, mBytesPerFrame: 64, mChannelsPerFrame: 16, mBitsPerChannel: 32, mReserved: 0)]
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)]
+same track already switched to higher rate; skipping downgrade
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)]
+same track already switched to higher rate; skipping downgrade
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)]
+same track already switched to higher rate; skipping downgrade
+detected stat CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)
+[getAllStats] [Nativerate.CMPlayerStats(sampleRate: 44100.0, bitDepth: 16, date: 2026-12-07 13:56:50 +0000, priority: 5, sourceBits: nil, lossy: false)]
+same track already switched to higher rate; skipping downgrade

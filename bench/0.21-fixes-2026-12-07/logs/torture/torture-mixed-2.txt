@@ -1,0 +1,38 @@
+shuffle false repeat off
+21:46:24.238 round 1 r_play: ok
+21:47:20.273 round 2 r_idle_then_play: ok
+21:47:57.007 round 3 r_idle_then_play: ok
+21:48:22.140 round 4 r_toggle_during_start: ok
+21:48:47.341 round 5 r_toggle_during_start: ok
+21:49:13.426 round 6 r_seek_storm: ok
+21:49:36.609 round 7 r_burst: ['INTENT state paused, want playing', 'POS behind: 0.3, expected about 22.2', 'STALL pos 0.26 -> 0.26 in 2 s']
+21:50:02.742 round 8 r_toggle_during_start: ok
+21:50:31.910 round 9 r_seek_storm: ok
+21:51:28.478 round 10 r_boundary: ok
+21:52:31.296 round 11 r_boundary: ok
+21:52:58.757 round 12 r_skips: ok
+21:53:22.478 round 13 r_toggle_storm: ok
+21:54:18.499 round 14 r_boundary: ok
+21:54:56.501 round 15 r_idle_then_play: ok
+21:55:36.165 round 16 r_idle_resume: ok
+21:56:01.182 round 17 r_seek_during_start: ok
+21:57:05.281 round 18 r_boundary: ok
+21:57:33.781 round 19 r_skips: ok
+21:58:00.414 round 20 r_toggle_during_start: ok
+21:58:44.265 round 21 r_idle_resume: ok
+21:58:57.948 round 22 r_pause_during_start: ok
+21:59:20.232 round 23 r_seek_during_start: ok
+21:59:43.348 round 24 r_seek_storm: ok
+22:00:07.566 round 25 r_burst: ['INTENT state paused, want playing', 'POS behind: 0.3, expected about 22.2', 'STALL pos 0.28 -> 0.28 in 2 s']
+22:00:43.000 round 26 r_skips: ['INTENT state paused, want playing', 'RATE DAC 96000, want 48000', 'POS behind: 0.0, expected about 22.3', 'STALL pos 0.00 -> 0.00 in 2 s', "VERDICT [1734.668] source depth from the samples: neither 16 nor 24 bit (on neither the 16- nor the 24-bit grid (45025 of 45056 samples): Music changes them (volume, Sound Check, EQ) or the source is float); Music's log said 16 bit"]
+22:01:03.616 round 27 r_play: ['RATE DAC 44100, want 96000', "VERDICT [1772.840] source depth from the samples: neither 16 nor 24 bit (on neither the 16- nor the 24-bit grid (84948 of 84992 samples): Music changes them (volume, Sound Check, EQ) or the source is float); Music's log said 16 bit"]
+22:01:26.784 round 28 r_burst: ['INTENT state paused, want playing', 'POS behind: 0.4, expected about 21.1', 'STALL pos 0.42 -> 0.42 in 2 s']
+22:01:53.101 round 29 r_seek_during_start: ok
+22:02:21.751 round 30 r_toggle_storm: ok
+22:03:14.052 round 31 r_boundary: ok
+22:03:53.385 round 32 r_idle_resume: ok
+22:04:18.018 round 33 r_toggle_during_start: ok
+22:04:38.519 round 34 r_play: ok
+22:04:59.019 round 35 r_play: ['POS ahead: 36.4, expected <= 20.5']
+22:06:07.387 round 36 r_boundary: ok
+TORTURE DONE: 36 rounds

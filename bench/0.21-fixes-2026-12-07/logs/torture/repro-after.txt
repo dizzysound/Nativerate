@@ -1,0 +1,89 @@
+D1 PASS: One Slip (Remix 2019) playing pos 8.0 DAC 48000 
+      [122.256] new track One Slip (Remix 2019) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [122.722] the stream's own decoder is lossless at 48000 Hz; Music said 44100 Hz for the track
+      [137.344] the track's lossless decoder is at 48000 Hz; kept for the take-back
+      [137.345] Music idle 15 s: stepping aside (DAC released; the default output stays on the virtual device)
+      [137.574] decoder log stream restarted: stepping aside (decoder log stream running, started 24 s ago, last line 14 s ago)
+      [145.067] resume: pause confirmed 0.534 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [145.775] resume: One Slip (Remix 2019) is the track that was playing; keeping its rate 48000 Hz; source depth kept: 24 bit
+      [145.783] switch 2: One Slip (Remix 2019) needs 48000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.006 s
+      [148.507]   rewound to 0.001 (was 0.223, played ~0.427 s, take-back began at 0.000), play; switch 2 done 2.730 s after the request
+      [151.221] source depth from the samples: 24 bit (99971 of 100351 samples off the 16-bit grid, all on the 24-bit grid)
+D1 PASS: One Slip (Remix 2019) playing pos 7.9 DAC 48000 
+      [165.184] new track One Slip (Remix 2019) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [165.511] the stream's own decoder is lossless at 48000 Hz; Music said 44100 Hz for the track
+      [180.284] the track's lossless decoder is at 48000 Hz; kept for the take-back
+      [180.285] Music idle 15 s: stepping aside (DAC released; the default output stays on the virtual device)
+      [180.517] decoder log stream restarted: stepping aside (decoder log stream running, started 42 s ago, last line 14 s ago)
+      [188.083] resume: pause confirmed 0.607 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [188.775] resume: One Slip (Remix 2019) is the track that was playing; keeping its rate 48000 Hz; source depth kept: 24 bit
+      [188.783] switch 4: One Slip (Remix 2019) needs 48000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.006 s
+      [191.532]   rewound to 0.001 (was 0.222, played ~0.426 s, take-back began at 0.000), play; switch 4 done 2.756 s after the request
+      [194.224] source depth from the samples: 24 bit (98950 of 99327 samples off the 16-bit grid, all on the 24-bit grid)
+D1 PASS: One Slip (Remix 2019) playing pos 8.0 DAC 48000 
+      [208.105] new track One Slip (Remix 2019) (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [208.456] the stream's own decoder is lossless at 48000 Hz; Music said 44100 Hz for the track
+      [223.214] the track's lossless decoder is at 48000 Hz; kept for the take-back
+      [223.215] Music idle 15 s: stepping aside (DAC released; the default output stays on the virtual device)
+      [223.493] decoder log stream restarted: stepping aside (decoder log stream running, started 42 s ago, last line 14 s ago)
+      [230.972] resume: pause confirmed 0.631 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [231.666] resume: One Slip (Remix 2019) is the track that was playing; keeping its rate 48000 Hz; source depth kept: 24 bit
+      [231.674] switch 6: One Slip (Remix 2019) needs 48000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.007 s
+      [234.417]   rewound to 0.001 (was 0.165, played ~0.372 s, take-back began at 0.000), play; switch 6 done 2.749 s after the request
+      [237.090] source depth from the samples: 24 bit (96911 of 97279 samples off the 16-bit grid, all on the 24-bit grid)
+D2 PASS: u_44100_16_a playing pos 2.7 DAC 44100 
+      [272.676] resume: pause confirmed 0.428 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [273.406] resume: track changed during take-back -> u_44100_16_a; pausing and evaluating landed track
+      [273.898] resume: new track u_44100_16_a: source 44100 Hz lossless, 16 bit (from file header)
+      [273.898] resume: u_44100_16_a at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [273.921] switch 7: u_44100_16_a needs 44100 Hz (DAC 48000); not latched: cut at the play position; paused; boundary reached 0.020 s
+      [277.082]   rewound to 0.001 (was 0.428, played ~0.048 s), play; switch 7 done 3.180 s after the request
+D2 PASS: u_44100_16_a playing pos 3.1 DAC 44100 
+      [308.811] resume: pause confirmed 0.412 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [309.535] resume: track changed during take-back -> u_44100_16_a; pausing and evaluating landed track
+      [309.723] resume: new track u_44100_16_a: source 44100 Hz lossless, 16 bit (from file header)
+      [309.723] resume: u_44100_16_a at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [309.744] switch 9: u_44100_16_a needs 44100 Hz (DAC 48000); not latched: cut at the play position; paused; boundary reached 0.018 s
+      [312.881]   rewound to 0.001 (was 0.149, played ~0.049 s), play; switch 9 done 3.155 s after the request
+      [315.582] source depth from the samples: 16 bit (all 89906 on the 16-bit grid)
+D2 PASS: u_44100_16_a playing pos 3.2 DAC 44100 
+      [344.581] resume: pause confirmed 0.103 s after the first send; sent once, AppleEvent status 0
+      [345.316] resume: track changed during take-back -> Flowers of Neptune 6; pausing and evaluating landed track
+      [345.652] resume: new track u_44100_16_a: source 44100 Hz lossless, 16 bit (from file header)
+      [345.652] resume: u_44100_16_a at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [345.674] switch 11: u_44100_16_a needs 44100 Hz (DAC 48000); not latched: cut at the play position; paused; boundary reached 0.018 s
+      [348.839]   rewound to 0.001 (was 0.074, played ~0.039 s), play; switch 11 done 3.183 s after the request
+      [351.524] source depth from the samples: 16 bit (all 89908 on the 16-bit grid)
+D3b t1=3.1 t2=0.65 PASS (window not hit)
+D3b t1=3.3 t2=0.85 PASS (window not hit)
+D3b t1=3.5 t2=0.45 PASS (window not hit)
+D3b t1=3.7 t2=0.65 PASS (window not hit)
+D3b t1=2.9 t2=0.85 PASS (window not hit)
+D3b t1=3.1 t2=0.45 PASS (window not hit)
+D3b t1=3.3 t2=0.65 PASS (window not hit)
+D3b t1=3.5 t2=0.85 PASS (window not hit)
+D3b t1=3.7 t2=0.45 PASS (window not hit)
+D3b t1=2.9 t2=0.65 PASS (window not hit)
+D3b t1=3.1 t2=0.85 PASS (window not hit)
+D3b t1=3.3 t2=0.45 PASS (window not hit)
+D3b t1=3.5 t2=0.65 PASS (window not hit)
+D3b t1=3.7 t2=0.85 PASS (window not hit)
+D3b t1=2.9 t2=0.45 PASS (window not hit)
+D5 PASS: Retrieval playing pos 99.9 DAC 44100 
+      [812.838] new track Retrieval: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [812.908] new track Retrieval (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [816.180] source depth from the samples: 16 bit (all 49081 on the 16-bit grid)
+D5 PASS: Retrieval playing pos 97.7 DAC 44100 
+      [834.555] new track Retrieval: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [834.623] new track Retrieval: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [834.766] new track Retrieval: decoder 44100.0 Hz lossless (seen -0.320 s before Playing), DAC 48000 Hz -> switch to 44100
+      [834.910] switch 63: Retrieval needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 16751 frames back; B 6801 frames before it); paused; boundary reached 0.144 s
+      [838.576]   rewound to 90.000 (was 90.000, played ~0.372 s), play; switch 63 done 3.811 s after the request
+      [840.704] source depth from the samples: 16 bit (all 46013 on the 16-bit grid)
+D5 PASS: Retrieval playing pos 97.7 DAC 44100 
+      [857.038] new track Retrieval: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [857.108] new track Retrieval: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [857.281] new track Retrieval: decoder 44100.0 Hz lossless (seen -0.362 s before Playing), DAC 48000 Hz -> switch to 44100
+      [857.391] switch 65: Retrieval needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 19311 frames back; B 4241 frames before it); paused; boundary reached 0.110 s
+      [861.027]   rewound to 90.000 (was 90.000, played ~0.414 s), play; switch 65 done 3.746 s after the request
+      [863.160] source depth from the samples: 16 bit (all 46013 on the 16-bit grid)

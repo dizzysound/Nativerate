@@ -1,0 +1,6 @@
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000

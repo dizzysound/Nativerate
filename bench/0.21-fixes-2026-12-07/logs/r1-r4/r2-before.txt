@@ -1,0 +1,81 @@
+R2 PASS: u_48000_24_a playing pos 12.0 DAC 48000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 44100
+      [718.141] decoder: 44100.0 Hz (lossless)
+      [718.142] decoder: 44100.0 Hz 24-bit (lossless)
+      [718.303] playerInfo: Playing Trade Winds
+      [718.796] playerInfo: Playing u_44100_16_a
+      [718.916] new track u_44100_16_a: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 24 bit, so Music reused it
+      [718.918] new track u_44100_16_a (Music's rate for the track; file header 16-bit): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [718.947] playerInfo: Playing u_44100_16_a
+      [718.981] playerInfo: Paused u_44100_16_a
+      [719.151] switch 74: u_44100_16_a (Music's rate for the track; file header 16-bit) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.233 s
+      [720.348] playerInfo: Paused Independence Day
+      [720.715] playerInfo: Paused Flowers of Neptune 6
+      [721.878] playerInfo: Paused u_96000_24_a
+      [722.363]   rewound to 0.001 (was 0.000, played ~0.183 s), play; switch 74 done 3.444 s after the request
+      [722.384] playerInfo: Paused u_96000_24_a
+      [722.384] playerInfo: Playing u_96000_24_a
+      [723.185] playerInfo: Playing Retrieval
+      [723.255] playerInfo: Playing Retrieval
+      [723.346] new track Retrieval: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 24 bit, so Music reused it
+      [723.349] new track Retrieval (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [723.403] playerInfo: Paused Retrieval
+      [723.785] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [724.543] playerInfo: Paused u_48000_24_a
+R2 PASS: u_48000_24_a playing pos 11.7 DAC 48000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+      [777.986] decoder: 44100.0 Hz (lossless)
+      [778.135] decoder: 44100.0 Hz 24-bit (lossless)
+      [778.143] playerInfo: Playing Trade Winds
+      [778.170] new track Trade Winds (Music's rate for the track): decoder 44100.0 Hz lossless (seen 0.156 s before Playing), DAC 96000 Hz -> switch to 44100
+      [778.259] playerInfo: Playing Trade Winds
+      [778.441] playerInfo: Paused Trade Winds
+      [778.599] switch 80: Trade Winds (Music's rate for the track) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.429 s
+      [779.772] playerInfo: Paused u_44100_16_a
+      [779.772] playerInfo: Paused Independence Day
+      [779.794] decoder: 96000.0 Hz (lossless)
+      [779.794] decoder: 96000.0 Hz 24-bit (lossless)
+      [780.546] playerInfo: Paused Flowers of Neptune 6
+      [780.864] decoder: 96000.0 Hz (lossless)
+      [780.864] decoder: 96000.0 Hz 24-bit (lossless)
+      [781.879]   rewound to 0.001 (was 0.000, played ~0.077 s), play; switch 80 done 3.710 s after the request
+      [781.896] playerInfo: Paused u_96000_24_a
+      [781.896] playerInfo: Paused u_96000_24_a
+      [781.896] playerInfo: Playing u_96000_24_a
+      [782.914] playerInfo: Playing u_96000_24_a
+      [783.118] new track u_96000_24_a: no decoder line of its own; the decoder in use is lossless at 96000 Hz, 24 bit, so Music reused it
+      [783.120] new track u_96000_24_a (Music's rate for the track; no decoder line at it yet): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 96000
+      [783.134] playerInfo: Playing Retrieval
+      [783.134] playerInfo: Paused Retrieval
+      [783.529] switch 81: u_96000_24_a (Music's rate for the track; no decoder line at it yet) needs 96000 Hz (DAC 44100); latched at the gap before it (after the fact, 5097 frames back; B 17431 
+      [783.589] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [784.744] playerInfo: Paused u_48000_24_a
+      [786.060]   Music was paused by the listener (before or during the switch): stays paused; switch 81 done 2.939 s after the request
+R2 PASS: u_48000_24_a playing pos 11.7 DAC 48000
+R2 FAIL: u_48000_24_a paused pos 0.0 DAC 96000
+      [838.009] decoder: 44100.0 Hz (lossless)
+      [838.172] decoder: 44100.0 Hz 24-bit (lossless)
+      [838.172] playerInfo: Playing Trade Winds
+      [838.280] new track Trade Winds (Music's rate for the track): decoder 44100.0 Hz lossless (seen 0.161 s before Playing), DAC 96000 Hz -> switch to 44100
+      [838.300] playerInfo: Playing Trade Winds
+      [838.487] playerInfo: Paused Trade Winds
+      [838.505] switch 86: Trade Winds (Music's rate for the track) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.225 s
+      [839.691] playerInfo: Paused u_44100_16_a
+      [839.691] playerInfo: Paused Independence Day
+      [839.691] decoder: 96000.0 Hz (lossless)
+      [839.691] decoder: 96000.0 Hz 24-bit (lossless)
+      [840.575] playerInfo: Paused Flowers of Neptune 6
+      [840.874] decoder: 96000.0 Hz (lossless)
+      [840.874] decoder: 96000.0 Hz 24-bit (lossless)
+      [841.896]   rewound to 0.001 (was 0.000, played ~0.158 s), play; switch 86 done 3.616 s after the request
+      [841.913] playerInfo: Paused u_96000_24_a
+      [841.913] playerInfo: Paused u_96000_24_a
+      [841.913] playerInfo: Playing u_96000_24_a
+      [842.933] playerInfo: Playing u_96000_24_a
+      [843.115] new track u_96000_24_a: no decoder line of its own; the decoder in use is lossless at 96000 Hz, 24 bit, so Music reused it
+      [843.117] new track u_96000_24_a (Music's rate for the track; no decoder line at it yet): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 96000
+      [843.129] playerInfo: Paused Retrieval
+      [843.540] switch 87: u_96000_24_a (Music's rate for the track; no decoder line at it yet) needs 96000 Hz (DAC 44100); latched at the gap before it (after the fact, 4585 frames back; B 17943 
+      [843.633] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [844.661] playerInfo: Paused u_48000_24_a
+      [846.047]   Music was paused by the listener (before or during the switch): stays paused; switch 87 done 2.930 s after the request

@@ -1,0 +1,7 @@
+Excerpted from the release logs in ~/Work/2026-12-07-nativerate-release-0.21.1/ and the smoke test report.
+
+Smoke-test dev build (3902877)          app  13e5f0cd-bf7c-4c8f-988b-9e9adc460b78  Accepted
+Superseded 0.21.1 build (ac7cc59)       app  a8bc85fe-d851-4706-9af9-bb8b1b640edc  Accepted
+                                        dmg  dcc29911-a836-4d77-8418-71abb0ea29c1  Accepted
+Published 0.21.1 build (a29364e)        app  8ba05527-fe83-440c-8e9e-44031475207c  Accepted
+                                        dmg  007296cb-cb34-4980-8590-fe1b5087f2df  Accepted
