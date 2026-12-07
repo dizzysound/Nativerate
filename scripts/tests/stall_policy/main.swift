@@ -364,5 +364,20 @@ do {
     check("#123 unreadable state: resent on the same schedule", r.0, [.wait, .wait, .resend, .done])
 }
 
+do {
+    // R1, bench 2026-12-07: a switch ended with "track changed during switch; keeping Music paused", and Music's next
+    // Playing for that track was handled before the deferred one, without the engine's pause time: the switch it
+    // started read the engine's pause as the listener's and left Music paused (5 of 18 bursts of skips).
+    let t0 = MonotonicInstant(seconds: 100)
+    let paused = t0.addingTimeInterval(-2)
+    check("R1 a later Playing replaces the deferred one and keeps the engine's pause",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(0.05), deferredAt: t0, deferredPausedAt: paused) == .replaces(pausedAt: paused), true)
+    check("R1 no pause by the engine: it replaces the deferred one with none",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(0.05), deferredAt: t0, deferredPausedAt: nil) == .replaces(pausedAt: nil), true)
+    // pump() takes the inbox in one batch: an older Playing of that batch is handled after a switch a younger one started
+    check("R1 a Playing older than the deferred one is stale",
+          StallPolicy.playingWhileDeferred(at: t0.addingTimeInterval(-0.05), deferredAt: t0, deferredPausedAt: paused) == .stale, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

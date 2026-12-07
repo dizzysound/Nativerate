@@ -96,6 +96,19 @@ enum StallPolicy {
         static func wasPlaying(_ state: String) -> Bool { state != "paused" && state != "stopped" }
     }
 
+    /// A track's Playing handled outside a switch while one a switch deferred (#111) still waits its turn.
+    enum LaterPlaying: Equatable {
+        case stale // older than the deferred one: dropped
+        case replaces(pausedAt: MonotonicInstant?) // newer: decided instead, with the engine's pause
+    }
+
+    /// Music posts another Playing for the new track just after the switch ends, and the engine loop reads its inbox
+    /// before it gets to the deferred one. Decided without `deferredPausedAt`, the switch it started found Music paused,
+    /// took the engine's own pause for the listener's and left it paused.
+    static func playingWhileDeferred(at: MonotonicInstant, deferredAt: MonotonicInstant, deferredPausedAt: MonotonicInstant?) -> LaterPlaying {
+        at < deferredAt ? .stale : .replaces(pausedAt: deferredPausedAt)
+    }
+
     /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
     /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
     /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.

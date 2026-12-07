@@ -1811,6 +1811,19 @@ final class VirtualDeviceEngine {
             log("playerInfo without a name or PersistentID: not a track; gate \(gatePending ? "held" : "open")")
             return
         }
+        // A Playing that overtook the one a switch deferred: it takes that one's place, and the engine's pause with it
+        var alreadyPausedAt = alreadyPausedAt
+        if playing, pid != nil, let def = deferredTrackNotice {
+            switch StallPolicy.playingWhileDeferred(at: at, deferredAt: def.at, deferredPausedAt: deferredPausedAt) {
+            case .stale:
+                log("older than the Playing waiting since the switch: dropped")
+                return
+            case .replaces(let pAt):
+                alreadyPausedAt = alreadyPausedAt ?? pAt
+                deferredTrackNotice = nil
+                deferredPausedAt = nil
+            }
+        }
         if playing { gateWaitsForMusic = false; regateOnSilence = false }
         let armedOrLatched = armAt != nil || latchZeros.load(ordering: .acquiring) > 0 || latchedAt != nil
         if !playing {
