@@ -266,6 +266,7 @@ final class VirtualDeviceEngine {
     private var depthAdopted = false // that line came in the track's window, not right after the line the decision was taken on: it may be the next track's, so the grid can still correct it
     private var decisionLineAt: MonotonicInstant? // the decoder line the decision was taken on, when it was
     private var takeBackLine = false  // a take-back took the track's lossless line: a lossy line later in its window doesn't mark it lossy
+    private var ownLosslessLine = false // the track's own lossless line came (its decision's, or one at its rate in its window): a lossy one after it is Music's AAC rendition
     private var takeBackLossyAt: MonotonicInstant? // such a lossy line was skipped: the next lossless one restarts the grid, as the upgrade after a lossy start does
     private var wantBits: Int?    // 16/24/32: the track plays in the DAC's non-mixable integer format of that depth (Integer Mode)
     private var appliedWant: Int? // wantBits when the DAC's format was last set (nil: the option's format isn't on the DAC)
@@ -658,7 +659,7 @@ final class VirtualDeviceEngine {
         lastInfoAt = .distantPast; noticeTap = nil
         logBits = nil
         depthFromLine = false; depthAdopted = false; decisionLineAt = nil
-        takeBackLine = false; takeBackLossyAt = nil; wantBits = nil; appliedWant = nil
+        takeBackLine = false; takeBackLossyAt = nil; ownLosslessLine = false; wantBits = nil; appliedWant = nil
         sourceLossy = false; sourceKnown = true; trackStartedLossy = false
         upgradedToLossless = false; newestDecoderLossy = false; gridInferredLossy = false
         latchedAt = nil; gatePending = false; lastNewTrackAt = nil; ownLinesUntil = nil
@@ -1855,6 +1856,7 @@ final class VirtualDeviceEngine {
         lastNewTrackAt = at
         ownLinesUntil = max(at.addingTimeInterval(2), prevOwnUntil ?? .distantPast)
         trackRate = nil
+        ownLosslessLine = false
         musicRateUnverified = false
         // Music's own rate for the track decides when it gives one: on skips forward and back Music logs
         // decoder lines for the track it leaves, the one it goes to and its pre-roll, and the newest
@@ -2147,6 +2149,8 @@ final class VirtualDeviceEngine {
         trackStartedLossy = false; upgradedToLossless = false
         newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
         takeBackLine = false; takeBackLossyAt = nil
+        // decided on a lossless line of its own (one after its Playing, or within 3 s before it, as depthTrusted)
+        ownLosslessLine = lossless && (lineAt.map { tPlay.timeIntervalSince($0) <= 3 } ?? false)
         trackRate = rate
         // a pre-roll line (the track before was playing) may be another track's: its own line can still correct it
         depthFromLine = bits != nil && !(lineAt.map { preRollLines.contains($0) } ?? false)
@@ -2214,8 +2218,12 @@ final class VirtualDeviceEngine {
         // The track's own decoder can come just after the decision, which took it as lossless for want
         // of a line (pastor: "Uniform", lossy line 18 ms later; its samples fit no grid and the
         // Bit-perfect check blamed Music). A lossy line at its rate in its own window says otherwise;
-        // a later lossless line upgrades it as usual (lossyTrackAt).
-        if !lossless, !sourceLossy, !takeBackLine, rate == trackRate, let own = ownLinesUntil, at <= own {
+        // a later lossless line upgrades it as usual (lossyTrackAt). Not after the track's own lossless line:
+        // that lossy line is Music setting up the stream's AAC rendition again (Down In It, labeled lossy for
+        // the whole track); the #124 await below waits out the AAC samples instead.
+        if lossless, rate == trackRate, let own = ownLinesUntil, at <= own { ownLosslessLine = true }
+        if !lossless, SourceInference.ownLossyLineMarksLossy(sourceLossy: sourceLossy, takeBackLine: takeBackLine, ownLosslessLineSeen: ownLosslessLine),
+           rate == trackRate, let own = ownLinesUntil, at <= own {
             log("the track's own decoder is lossy (\(Int(rate)) Hz)")
             lossyTrackAt = at; lossyStartAt = at
             setSource(nil, lossy: true, reason: "track's own decoder line \(Int(rate)) Hz (lossy) within window")

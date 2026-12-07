@@ -269,6 +269,17 @@ do {
     check("#125 the same line after 0.5 s is logged", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.6), true)
 }
 
+// MARK: - A lossy line after the track's own lossless line is Music's AAC rendition, not a lossy source
+do {
+    // Down In It (44.1k/16 lossless stream): decided lossless on its own qlac line, then Music set up its AAC
+    // rendition again 0.08 s later at the same rate, in the track's window; it stayed labeled lossy
+    check("lossy line after the track's own lossless line does not mark it lossy", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: false, ownLosslessLineSeen: true), false)
+    // "Uniform": decided lossless for want of a line, then only a lossy line of its own came: lossy
+    check("a track whose only own line is lossy is lossy", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: false, ownLosslessLineSeen: false), true)
+    check("a take-back's lossless line keeps it lossless", SourceInference.ownLossyLineMarksLossy(sourceLossy: false, takeBackLine: true, ownLosslessLineSeen: false), false)
+    check("already lossy: not marked again", SourceInference.ownLossyLineMarksLossy(sourceLossy: true, takeBackLine: false, ownLosslessLineSeen: false), false)
+}
+
 // MARK: - #124 Grid windows next to a decoder line, and the lossy rendition after a rewind
 do {
     let base = MonotonicInstant(seconds: 5000)

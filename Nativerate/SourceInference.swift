@@ -81,6 +81,16 @@ enum SourceInference {
         !lossless && holdingForStream
     }
 
+    /// Whether a lossy decoder line of the playing track (at its rate, in its own window) marks its source lossy.
+    /// Not once the track's own lossless line has come: an Apple Music lossless stream sets up its AAC rendition
+    /// and its ALAC decoder in pairs, again on every seek, rewind or rebuffer (Down In It, 44.1k/16: decided
+    /// lossless on its qlac line, AAC again 0.08 s later, labeled lossy for the whole track). That line only re-arms
+    /// the grid's await for the lossless rendition (#124). A track whose only own lines are lossy ("Uniform") is
+    /// lossy; a take-back's lossless line counts as the track's own too.
+    static func ownLossyLineMarksLossy(sourceLossy: Bool, takeBackLine: Bool, ownLosslessLineSeen: Bool) -> Bool {
+        !sourceLossy && !takeBackLine && !ownLosslessLineSeen
+    }
+
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
     /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
     /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same
