@@ -1,0 +1,88 @@
+== 44100 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_44100_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_44100_24.wav". (-1728)
+rec: output physical format seen: stream 127: 44100 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 44100 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 44100 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_44100_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_44100_16.wav". (-1728)
+rec: output physical format seen: stream 127: 44100 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 44100 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 48000 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_48000_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_48000_24.wav". (-1728)
+rec: output physical format seen: stream 127: 48000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 48000 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 48000 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_48000_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_48000_16.wav". (-1728)
+rec: output physical format seen: stream 127: 48000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 48000 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 88200 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_88200_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_88200_24.wav". (-1728)
+rec: output physical format seen: stream 127: 88200 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 88200 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 88200 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_88200_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_88200_16.wav". (-1728)
+rec: output physical format seen: stream 127: 88200 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 88200 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 96000 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_96000_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_96000_24.wav". (-1728)
+rec: output physical format seen: stream 127: 96000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 96000 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 96000 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_96000_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_96000_16.wav". (-1728)
+rec: output physical format seen: stream 127: 96000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 96000 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 176400 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_176400_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_176400_24.wav". (-1728)
+rec: output physical format seen: stream 127: 176400 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 176400 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 176400 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_176400_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_176400_16.wav". (-1728)
+rec: output physical format seen: stream 127: 176400 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 176400 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 192000 Hz 24-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_192000_24.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_192000_24.wav". (-1728)
+rec: output physical format seen: stream 127: 192000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 192000 Hz 24-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+== 192000 Hz 16-bit
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_192000_16.wav". (-1728)
+42:76: execution error: Music got an error: Can’t get POSIX file "/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/rig/signals/ref_192000_16.wav". (-1728)
+rec: output physical format seen: stream 127: 192000 Hz, 32-bit, integer, 16 ch
+rec: FAIL output format was never 192000 Hz 16-bit integer (Integer Mode on and Exclusive Mode on?)
+FAIL: playback failed
+
+== Summary (player music, tolerance 0 LSB)
+rate     bits  result
+44100    24    FAIL playback
+44100    16    FAIL playback
+48000    24    FAIL playback
+48000    16    FAIL playback
+88200    24    FAIL playback
+88200    16    FAIL playback
+96000    24    FAIL playback
+96000    16    FAIL playback
+176400   24    FAIL playback
+176400   16    FAIL playback
+192000   24    FAIL playback
+192000   16    FAIL playback
+exit=1

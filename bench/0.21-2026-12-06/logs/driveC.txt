@@ -1,0 +1,30 @@
+18:34:32.483 play u_44100_16_a.wav rc=0
+18:34:41.516 probe: playing|u_44100_16_a|8.680999755859 DAC 44100.0
+18:34:41.909 play u_96000_24_a.wav rc=0
+18:34:42.684 play u_48000_24_a.wav rc=0
+18:34:43.905 play u_192000_24_a.wav rc=0
+18:34:44.681 play u_44100_24_a.wav rc=0
+18:34:45.446 play u_176400_24_a.wav rc=0
+18:34:47.092 probe: paused|u_176400_24_a|0.086999997497 DAC 176400.0
+18:35:06.111 left u_176400_24_a after 19 s (stopped||)
+18:35:06.125 DAC after burst: 176400.0 (want 176400)
+18:35:09.376 play u_48000_24_b.wav rc=0
+18:35:18.412 probe: playing|u_48000_24_b|5.644999980927 DAC 48000.0
+18:35:18.791 play u_96000_24_b.wav rc=0
+18:35:19.589 play u_192000_24_a.wav rc=0
+18:35:21.011 play u_88200_24_a.wav rc=0
+18:35:21.766 play u_48000_24_c.wav rc=0
+18:35:23.408 probe: paused|u_48000_24_c|0.172000005841 DAC 48000.0
+18:35:42.206 left u_48000_24_c after 19 s (stopped||)
+18:35:42.221 DAC after burst: 48000.0 (want 48000)
+18:35:45.466 play u_48000_24_a.wav rc=0
+18:35:51.611 paused; waiting 75 s
+209:[143.726] decoder log stream restarted: stepping aside (decoder log stream running, started 143 s ago, last line 65 s ago)
+215:[150.784] 48000 Hz fill 23488 scalar 1.000000000 under 0 over 0; clock stepped aside, DAC scalar 0.999998; 2026-12-06 18:36:58.992 -06:00
+18:37:06.796 play u_96000_24_c.wav rc=0
+18:37:07.555 play u_44100_16_b.wav rc=0
+18:37:08.343 play u_192000_24_a.wav rc=0
+18:37:09.166 play u_88200_24_b.wav rc=0
+18:37:10.804 probe: playing|u_88200_24_b|0.384999990463 DAC 192000.0
+18:37:32.981 left u_88200_24_b after 21 s (stopped||)
+18:37:32.996 DAC after: 88200.0 (want 88200)

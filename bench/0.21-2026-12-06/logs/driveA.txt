@@ -1,0 +1,36 @@
+18:41:37.896 play ref_44100_16.wav rc=0
+18:41:56.701 left ref_44100_16 after 19 s (stopped||)
+18:41:56.717 DAC after: 44100.0
+18:41:58.989 play ref_96000_24.wav rc=0
+18:42:17.020 left ref_96000_24 after 19 s (stopped||)
+18:42:17.035 DAC after: 96000.0
+18:42:19.280 play ref_48000_16.wav rc=0
+18:42:36.418 left ref_48000_16 after 17 s (stopped||)
+18:42:36.435 DAC after: 48000.0
+18:42:38.696 play ref_192000_24.wav rc=0
+18:42:55.787 left ref_192000_24 after 17 s (stopped||)
+18:42:55.801 DAC after: 192000.0
+18:42:58.050 play ref_88200_16.wav rc=0
+18:43:16.583 left ref_88200_16 after 18 s (stopped||)
+18:43:16.598 DAC after: 88200.0
+18:43:18.850 play ref_176400_24.wav rc=0
+18:43:35.966 left ref_176400_24 after 17 s (stopped||)
+18:43:35.981 DAC after: 176400.0
+18:43:38.226 play ref_44100_24.wav rc=0
+18:43:55.460 left ref_44100_24 after 17 s (stopped||)
+18:43:55.475 DAC after: 44100.0
+18:43:57.730 play ref_192000_16.wav rc=0
+18:44:17.301 left ref_192000_16 after 20 s (stopped||)
+18:44:17.316 DAC after: 192000.0
+18:44:19.559 play ref_48000_24.wav rc=0
+18:44:36.686 left ref_48000_24 after 17 s (stopped||)
+18:44:36.701 DAC after: 48000.0
+18:44:38.943 play ref_96000_16.wav rc=0
+18:44:55.942 left ref_96000_16 after 17 s (stopped||)
+18:44:55.957 DAC after: 96000.0
+18:44:58.205 play ref_176400_16.wav rc=0
+18:45:17.662 left ref_176400_16 after 19 s (stopped||)
+18:45:17.683 DAC after: 176400.0
+18:45:19.943 play ref_88200_24.wav rc=0
+18:45:37.134 left ref_88200_24 after 18 s (stopped||)
+18:45:37.148 DAC after: 88200.0

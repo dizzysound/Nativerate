@@ -1,0 +1,5 @@
+warning: RELEASE=1 without Developer ID CODE_SIGN_IDENTITY; building ad-hoc with hardened runtime off
+** BUILD SUCCEEDED **
+/Users/chrisgillespie/Work/2026-12-06-nativerate-bench/Nativerate-0.20-rebuild.zip
+RELEASE=1 ./scripts/typecheck/make_xcode_dev_app.sh   64.10s user 14.64s system 322% cpu 24.419 total
+build exit=0

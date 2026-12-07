@@ -1,0 +1,226 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=92178)
+  Read of size 8 at 0x000102640038 by main thread:
+    #0 main harness.c:173 (harness:arm64+0x10000256c)
+
+  Previous write of size 8 at 0x000102640038 by thread T1:
+    #0 H_Request harness.c:35 (harness:arm64+0x10000a0ec)
+    #1 __NullAudio_SetDevicePropertyData_block_invoke LSOutput.c:3364 (LSOutput:arm64+0xa9c8)
+    #2 __tsan::invoke_and_release_block(void*) <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x8cf98)
+    #3 _dispatch_client_callout <null> (libdispatch.dylib:arm64e+0x1b59c)
+
+  As if synchronized via sleep:
+    #0 usleep <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x31cd0)
+    #1 main harness.c:172 (harness:arm64+0x10000255c)
+
+  Location is global 'gRequestedChange' at 0x000102640038 (harness+0x100014038)
+
+  Thread T1 (tid=54728376, running) is a GCD worker thread
+
+SUMMARY: ThreadSanitizer: data race harness.c:173 in main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=92178)
+  Write of size 8 at 0x00010cf143b0 by thread T1 (mutexes: write M0):
+    #0 LS_PublishClockSnapshot LSOutput.c:383 (LSOutput:arm64+0x5d5c)
+    #1 NullAudio_SetDevicePropertyData LSOutput.c:3391 (LSOutput:arm64+0xa328)
+    #2 NullAudio_SetPropertyData LSOutput.c:1457 (LSOutput:arm64+0x4190)
+    #3 __main_block_invoke harness.c:439 (harness:arm64+0x100009cec)
+    #4 __tsan::invoke_and_release_block(void*) <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x8cf98)
+    #5 _dispatch_client_callout <null> (libdispatch.dylib:arm64e+0x1b59c)
+
+  Previous read of size 8 at 0x00010cf143b0 by main thread:
+    #0 LS_ReadClockSnapshot LSOutput.c:394 (LSOutput:arm64+0x4e30)
+    #1 NullAudio_GetZeroTimeStamp LSOutput.c:5096 (LSOutput:arm64+0x4e30)
+    #2 main harness.c:455 (harness:arm64+0x100005a1c)
+
+  Location is global 'gClock_Snaps' at 0x00010cf142b0 (LSOutput+0x143b0)
+
+  Mutex M0 (0x00010cf14110) created at:
+    #0 pthread_mutex_lock <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x35a34)
+    #1 NullAudio_Initialize LSOutput.c:778 (LSOutput:arm64+0xeb0)
+    #2 main harness.c:57 (harness:arm64+0x100000b6c)
+
+  Thread T1 (tid=54728376, running) is a GCD worker thread
+
+SUMMARY: ThreadSanitizer: data race LSOutput.c:383 in LS_PublishClockSnapshot
+==================
+ok: bundle loads ()
+ok: factory LSOutput_Create found
+ok: driver ref
+ok: #90 Initialize(NULL host) refused
+ok: Initialize
+ok: #90 PlugIn OwnedObjects returns [Box=2, Dev=3]
+ok: #90 ResourceBundle rejects 4-byte buffer (st=561211770)
+ok: #90 BoxUID sets outDataSize=8
+ok: #90 GetZeroTimeStamp rejects NULL outSampleTime
+ok: #90 GetZeroTimeStamp rejects NULL outHostTime
+ok: #90 GetZeroTimeStamp rejects NULL outSeed
+ok: #90 DoIOOperation rejects NULL cycleInfo
+ok: #90 DoIOOperation rejects NULL ioMainBuffer
+ok: #90 DoIOOperation rejects WriteMix on input stream
+ok: #90 DoIOOperation rejects ReadInput on output stream
+ok: #90 DoIOOperation handles NaN sampleTime safely
+ok: #90 WriteMix oversize (131200 frames) clamped without BSS overflow
+ok: #81 short buffer on BoxDeviceList returns BadPropertySizeError (561211770)
+ok: #81 subsequent state-locked BoxAcquired succeeds without deadlock (st=0, acq=1)
+ok: #81 valid BoxDeviceList returns kDev (3)
+ok: device name
+   name = Nativerate
+ok: 6 rates (size 96)
+   rates: 44100 48000 88200 96000 176400 192000
+ok: 6 stream formats
+ok: output format 6 is 192k 2ch
+ok: input formats are 4ch (1-2 Music, 3-4 others)
+ok: virtual formats: input 4 ch, output 2 ch
+ok: channel layouts: input 4, output 2
+ok: no icon advertised
+ok: custom property list
+ok: 6 custom properties, the 6th 'LSlt'
+ok: set 'LSlt' 15435
+ok: latency: output 15435, input 0
+ok: custom properties LSrs, LSst, ..., LSmx
+ok: set 96k accepted
+ok: config change requested (96000)
+ok: perform 96k
+ok: nominal rate now 96000
+ok: 22.05k refused
+ok: StartIO
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: zero stamp step 16384 frames
+ok: 7 zero stamps at nominal pace (max err 0.00 ticks)
+ok: set rate scalar 1.0005
+ok: get rate scalar
+ok: rate scalar reads back 1.000500000
+ok: #88 mid-period rate scalar does not retroactively shift outHostTime
+ok: 6 zero stamps at scalar 1.0005 (max err 0.00 ticks)
+ok: #88 multi-period stall jump advances directly (229376 -> 278528, seed 2 -> 3)
+ok: scalar 1.2 refused
+ok: status dictionary
+   sampleNow 283996.6
+ok: loopback bit-exact incl. wrap, cleared after read (mismatches 0, wraps 1)
+ok: negative input sample time -> silence (4 ch)
+ok: 'LSmx' present and settable
+ok: will do ProcessOutput in place
+ok: set 'LSmx' = 500 (Music)
+ok: Music only: ch 1-2 bit-exact Music (2 Music clients, 2 others playing; incl. wrap)
+ok: others' buffers zeroed before the mix
+ok: ch 3-4 = the sum of the two other apps
+ok: an unread earlier lap is replaced, not summed
+ok: clients at different sample times in one cycle: the audible one survives a silent one (0 frames lost)
+ok: status counts per-client calls (16 calls, 6 Music, 5120 frames moved, pid 500)
+ok: set 'LSmx' = 0
+ok: 'LSmx' = 0: the whole mix on ch 1-2, ch 3-4 silent, buffers untouched
+ok: #82 lazy gOthers_Gen invalidation zeros unread stale slots across LSmx toggle
+ok: #89 staggered client replaces earlier-lap audio instead of summing stale samples
+ok: #89 >64 clients: Music client at slot 75 is recognized and not zeroed
+ok: negative pid refused
+ok: #82 lock-free RT GetZeroTimeStamp + DoIOOperation stress test passed (errors 0)
+ok: freeze accepted
+ok: second hold refused while frozen
+ok: frozen: zero stamp did not run on (278528 -> 278528)
+ok: freeze released
+ok: freeze lasted 0.601 s
+   after freeze: sampleNow 287806 (frozen near 278528), seed 4 (was 3)
+ok: seed bumped after freeze
+ok: config hold accepted
+ok: config change (hold) requested (1)
+ok: nominal rate readable during the hold
+ok: config hold blocked 0.402 s until released
+ok: armed
+ok: rate already 48k while held (48000)
+ok: armed rate change blocked 0.305 s until released
+ok: hold state back to 0
+ok: #91 config hold accepted for abort test
+ok: #91 AbortDeviceConfigurationChange succeeds
+ok: #91 AbortDeviceConfigurationChange clears kLS_Hold back to 0
+ok: #91 freeze accepted before detach
+ok: #91 renderer detach clears active freeze (holdState == 0)
+ok: #89 ==================
+WARNING: ThreadSanitizer: data race (pid=92178)
+  Write of size 8 at 0x000102640048 by main thread:
+    #0 main harness.c:642 (harness:arm64+0x100008c7c)
+
+  Previous read of size 8 at 0x000102640048 by thread T2:
+    #0 H_PropertiesChanged harness.c:26 (harness:arm64+0x100009fe0)
+    #1 __LS_NotifyDeviceList_block_invoke LSOutput.c:899 (LSOutput:arm64+0x69d0)
+    #2 __tsan::invoke_and_release_block(void*) <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x8cf98)
+    #3 _dispatch_client_callout <null> (libdispatch.dylib:arm64e+0x1b59c)
+
+  As if synchronized via sleep:
+    #0 sleep <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x31a90)
+    #1 main harness.c:638 (harness:arm64+0x100008b20)
+
+  Location is global 'gSetPropThread' at 0x000102640048 (harness+0x100014048)
+
+  Thread T2 (tid=54728869, running) is a GCD worker thread
+
+SUMMARY: ThreadSanitizer: data race harness.c:642 in main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=92178)
+  Write of size 8 at 0x000102640038 by main thread:
+    #0 main harness.c:692 (harness:arm64+0x100009478)
+
+  Previous write of size 8 at 0x000102640038 by thread T2:
+    #0 H_Request harness.c:35 (harness:arm64+0x10000a0ec)
+    #1 __NullAudio_SetDevicePropertyData_block_invoke LSOutput.c:3364 (LSOutput:arm64+0xa9c8)
+    #2 __tsan::invoke_and_release_block(void*) <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x8cf98)
+    #3 _dispatch_client_callout <null> (libdispatch.dylib:arm64e+0x1b59c)
+
+  As if synchronized via sleep:
+    #0 usleep <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x31cd0)
+    #1 main harness.c:690 (harness:arm64+0x100009400)
+
+  Location is global 'gRequestedChange' at 0x000102640038 (harness+0x100014038)
+
+  Thread T2 (tid=54728869, running) is a GCD worker thread
+
+SUMMARY: ThreadSanitizer: data race harness.c:692 in main
+==================
+renderer detach notifies kAudioDevicePropertyLatency
+ok: device name is Nativerate (Nativerate)
+ok: channel 1 is Left (Left)
+ok: not default-able while no renderer is attached
+ok: 'LSac' present and settable
+ok: attach pid 4242
+ok: default-able output while attached
+ok: never the default input
+ok: never the system (alert) device
+ok: another client leaving keeps it
+ok: right after its last client leaves it is still attached (grace)
+ok: client back within the grace: still attached after 4 s
+ok: no client for 3 s (a crash): cleared
+ok: device withdrawn after the crash-detach (device list size 0)
+ok: device back 2 s later (device list size 4)
+ok: device publishes 2 streams + output volume/mute only
+ok: controls: output volume + mute
+ok: volume at full scale reads 0 dB (read 0.00)
+ok: volume range -64..0 dB (-64.0..0.0)
+ok: scalar 0.6641 -> -21.5 dB, the engine's mapping (-21.50)
+ok: +6 dB clamps to scalar 1 (0 dB) (1.0000)
+ok: scalar 0.5 reads -32 dB (-32.00)
+ok: detach (0) clears it
+ok: #91 LS_BlinkDevice dispatches PropertiesChanged asynchronously (same-thread calls 0)
+ok: clean detach with another client: device withdrawn (device list size 0)
+ok: and back 2 s later (device list size 4)
+ok: #91 LS_BlinkDevice dispatches PropertiesChanged asynchronously (same-thread calls 0)
+ok: clean detach with no other client: device stays (device list size 4)
+ok: #104 LSOutput_Create rejects unknown type UUID
+ok: #104 firmware version matches Info.plist 1.3.0 (got 1.3.0)
+ok: #103 NaN scalar volume rejected
+ok: #103 Inf scalar volume rejected
+ok: #103 NaN dB volume rejected
+ok: #103 volume unchanged after NaN/Inf rejection (got 0.5000)
+ok: #103 rate change A->B requested (96000)
+ok: #103 rapid rate return B->A not dropped (48000, expected 48000)
+ok: #103 othersPeakRead captures right-channel-only signal (got 0.750)
+ok: StopIO
+
+all passed
+ThreadSanitizer: reported 4 warnings

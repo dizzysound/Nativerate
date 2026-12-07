@@ -1,0 +1,58 @@
+== typecheck
+Fetching https://github.com/rnine/SimplyCoreAudio.git from cache
+Fetched https://github.com/rnine/SimplyCoreAudio.git from cache (0.33s)
+Fetching https://github.com/dizzysound/mediaremote-adapter from cache
+Fetched https://github.com/dizzysound/mediaremote-adapter from cache (0.31s)
+Fetching https://github.com/apple/swift-atomics.git from cache
+Fetching https://github.com/JohnSundell/Sweep.git from cache
+Fetched https://github.com/JohnSundell/Sweep.git from cache (0.33s)
+Fetched https://github.com/apple/swift-atomics.git from cache (0.34s)
+Computing version for https://github.com/JohnSundell/Sweep.git
+Computed https://github.com/JohnSundell/Sweep.git at 0.4.0 (0.72s)
+Computing version for https://github.com/apple/swift-atomics.git
+Computed https://github.com/apple/swift-atomics.git at 0.0.3 (0.32s)
+Creating working copy for https://github.com/rnine/SimplyCoreAudio.git
+Working copy of https://github.com/rnine/SimplyCoreAudio.git resolved at 343d463cffef1f30458d02ce2dc441138e9e0134
+Creating working copy for https://github.com/apple/swift-atomics.git
+Working copy of https://github.com/apple/swift-atomics.git resolved at 0.0.3
+Creating working copy for https://github.com/dizzysound/mediaremote-adapter
+Working copy of https://github.com/dizzysound/mediaremote-adapter resolved at 2e59752c337a66c532b5e70082427b09a8d63759
+Creating working copy for https://github.com/JohnSundell/Sweep.git
+Working copy of https://github.com/JohnSundell/Sweep.git resolved at 0.4.0
+Building for debugging...
+[Pre-planning 1 / 304]
+[Planning deferred tasks]
+[68 / 125]
+[78 / 128] SimplyCoreAudioC
+[94 / 164]
+[100 / 164]
+[119 / 220]
+[139 / 220] CIMediaRemote
+[143 / 268]
+[144 / 268] Atomics
+[156 / 268]
+[173 / 269]
+[178 / 269]
+[188 / 269]
+[191 / 269] SimplyCoreAudio
+[204 / 294]
+[209 / 294]
+[210 / 294]
+[232 / 294]
+[236 / 294]
+[241 / 294]
+[258 / 294] SimplyCoreAudio
+[259 / 294] SimplyCoreAudio
+[268 / 294] SimplyCoreAudio
+[272 / 294] SimplyCoreAudio
+[285 / 295] MediaRemoteAdapter
+[285 / 295] Nativerate-product
+[292 / 322]
+[295 / 322] MediaRemoteAdapter
+[296 / 322]
+[315 / 322] Nativerate-product
+[317 / 322] Nativerate-product
+[318 / 322] Nativerate-product
+[320 / 322] Nativerate-product
+Build complete! (7.09 sec)
+rc=0

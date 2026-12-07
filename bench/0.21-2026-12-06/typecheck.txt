@@ -1,0 +1,42 @@
+Fetching https://github.com/dizzysound/mediaremote-adapter from cache
+Fetched https://github.com/dizzysound/mediaremote-adapter from cache (0.33s)
+Fetching https://github.com/JohnSundell/Sweep.git from cache
+Fetched https://github.com/JohnSundell/Sweep.git from cache (0.32s)
+Computing version for https://github.com/JohnSundell/Sweep.git
+Computed https://github.com/JohnSundell/Sweep.git at 0.4.0 (0.73s)
+Creating working copy for https://github.com/dizzysound/mediaremote-adapter
+Working copy of https://github.com/dizzysound/mediaremote-adapter resolved at 2e59752c337a66c532b5e70082427b09a8d63759
+Creating working copy for https://github.com/JohnSundell/Sweep.git
+Working copy of https://github.com/JohnSundell/Sweep.git resolved at 0.4.0
+Building for debugging...
+[Planning deferred tasks]
+[48 / 83]
+[53 / 85] CIMediaRemote
+[73 / 152]
+[86 / 201]
+[91 / 201]
+[98 / 201]
+[103 / 201]
+[113 / 201]
+[121 / 201]
+[129 / 201]
+[138 / 201]
+[147 / 201]
+[148 / 201]
+[149 / 201]
+[164 / 201] Sweep
+[170 / 201]
+[173 / 201]
+[175 / 201]
+[181 / 201] MediaRemoteAdapter
+[192 / 202] Nativerate-product
+[200 / 235]
+[203 / 235]
+[208 / 235] MediaRemoteAdapter
+[209 / 235]
+[228 / 235] Nativerate-product
+[230 / 235] Nativerate-product
+[231 / 235] Nativerate-product
+[233 / 235] Nativerate-product
+Build complete! (7.75 sec)
+rc 0

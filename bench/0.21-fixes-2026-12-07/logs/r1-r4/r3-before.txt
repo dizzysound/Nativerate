@@ -1,0 +1,74 @@
+R3 FAIL: Age of Anxiety I playing pos 13.5 DAC 44100
+      [ 49.565] playerInfo: Stopped 
+      [ 49.576] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [ 49.930] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [ 49.931] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [ 50.034] resume: pause confirmed 0.421 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [ 50.720] decoder: 44100.0 Hz (lossy)
+      [ 50.721] playerInfo: Stopped 
+      [ 50.721] playerInfo: Playing Age of Anxiety I
+      [ 50.721] resume: track changed during take-back -> Age of Anxiety I; pausing and evaluating landed track
+      [ 50.723] playerInfo: Playing Age of Anxiety I
+      [ 50.725] playerInfo: Paused Age of Anxiety I
+      [ 50.879] source marked lossy: resume from idle on lossy decoder 44100 Hz
+      [ 50.879] resume: new track Age of Anxiety I: source 44100 Hz lossy (from its decoder line)
+      [ 50.880] resume: Age of Anxiety I at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [ 50.896] switch 2: Age of Anxiety I needs 44100 Hz (DAC 88200); not latched: cut at the play position; paused; boundary reached 0.014 s
+      [ 52.040] decoder: 48000.0 Hz (lossy)
+      [ 52.247] decoder: 48000.0 Hz (lossy)
+      [ 52.383] decoder: 96000.0 Hz (lossless)
+      [ 52.383] decoder: 96000.0 Hz 24-bit (lossless)
+      [ 52.842]   rewound to 0.001 (was 0.000, played ~0.048 s), play; switch 2 done 1.960 s after the request
+      [ 52.889] playerInfo: Paused Age of Anxiety I
+      [ 52.889] playerInfo: Playing Age of Anxiety I
+R3 PASS: Age of Anxiety I playing pos 15.3 DAC 96000
+R3 FAIL: Age of Anxiety I playing pos 13.9 DAC 44100
+      [136.410] playerInfo: Stopped 
+      [136.416] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [136.765] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [136.767] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [136.776] decoder: 44100.0 Hz (lossless)
+      [136.776] decoder: 44100.0 Hz 16-bit (lossless)
+      [136.868] resume: pause confirmed 0.422 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [137.567] playerInfo: Stopped 
+      [137.567] playerInfo: Playing Age of Anxiety I
+      [137.567] resume: track changed during take-back -> Age of Anxiety I; pausing and evaluating landed track
+      [137.569] playerInfo: Playing Age of Anxiety I
+      [137.569] playerInfo: Paused Age of Anxiety I
+      [137.631] decoder: 96000.0 Hz (lossless)
+      [137.631] decoder: 96000.0 Hz 24-bit (lossless)
+      [137.729] resume: new track Age of Anxiety I: source 44100 Hz lossless, 16 bit (from its lossless decoder line)
+      [137.729] resume: Age of Anxiety I at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [137.746] switch 6: Age of Anxiety I needs 44100 Hz (DAC 88200); not latched: cut at the play position; paused; boundary reached 0.014 s
+      [138.878] decoder: 96000.0 Hz (lossless)
+      [138.878] decoder: 96000.0 Hz 24-bit (lossless)
+      [139.670]   rewound to 0.001 (was 0.000, played ~0.048 s), play; switch 6 done 1.939 s after the request
+      [139.679] decoder: 96000.0 Hz (lossless)
+      [139.680] decoder: 96000.0 Hz 24-bit (lossless)
+      [139.680] playerInfo: Paused Age of Anxiety I
+      [139.680] playerInfo: Playing Age of Anxiety I
+R3 FAIL: Age of Anxiety I playing pos 12.5 DAC 44100
+      [180.069] playerInfo: Stopped 
+      [180.076] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [180.399] decoder: 44100.0 Hz (lossless)
+      [180.399] decoder: 44100.0 Hz 16-bit (lossless)
+      [180.447] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [180.448] playerInfo: Paused Lady Nina (2017 Remastered Version)
+      [180.563] resume: pause confirmed 0.450 s after the first send; sent 2 times, AppleEvent status 0, 0
+      [181.282] playerInfo: Stopped 
+      [181.282] playerInfo: Playing Age of Anxiety I
+      [181.282] resume: track changed during take-back -> Age of Anxiety I; pausing and evaluating landed track
+      [181.285] playerInfo: Playing Age of Anxiety I
+      [181.285] playerInfo: Paused Age of Anxiety I
+      [181.446] resume: new track Age of Anxiety I: source 44100 Hz lossless, 16 bit (from its lossless decoder line)
+      [181.446] resume: Age of Anxiety I at 44100 Hz (Music's rate for the track); decoder log stream running, started 6 s ago, last line 0 s ago
+      [181.463] switch 8: Age of Anxiety I needs 44100 Hz (DAC 96000); not latched: cut at the play position; paused; boundary reached 0.013 s
+      [181.482] decoder: 96000.0 Hz (lossless)
+      [181.482] decoder: 96000.0 Hz 24-bit (lossless)
+      [182.682] decoder: 96000.0 Hz (lossless)
+      [182.682] decoder: 96000.0 Hz 24-bit (lossless)
+      [184.885]   rewound to 0.001 (was 0.000, played ~0.048 s), play; switch 8 done 3.435 s after the request
+      [184.940] decoder: 96000.0 Hz (lossless)
+      [184.940] decoder: 96000.0 Hz 24-bit (lossless)
+      [184.940] playerInfo: Paused Age of Anxiety I
+      [184.940] playerInfo: Playing Age of Anxiety I

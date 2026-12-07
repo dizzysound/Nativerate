@@ -1,0 +1,9 @@
+20:30:12.291 play u_96000_24_d.wav rc=0
+20:30:19.326 probe: playing|u_96000_24_d|4.046000003815 DAC 96000.0
+20:30:19.715 probe: paused|u_96000_24_d|4.250999927521 DAC 96000.0
+20:30:19.959 paused; waiting 75 s
+781:[878.552] decoder log stream restarted: stepping aside (decoder log stream running, started 878 s ago, last line 64 s ago)
+787:[891.987] 96000 Hz fill 47488 scalar 1.000000000 under 0 over 0; clock stepped aside, DAC scalar 0.999995; 2026-12-06 20:31:33.585 -06:00
+20:31:35.117 play (resume)
+20:31:37.750 probe: playing|u_96000_24_d|5.46799993515 DAC 96000.0
+20:31:40.006 probe: playing|u_96000_24_d|7.734000205994 DAC 96000.0

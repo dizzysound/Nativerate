@@ -1,0 +1,354 @@
+[  0.000] log started 2026-12-06 16:52:37.071 -06:00; Nativerate 0.20.2 (build 17, commit 0dbed51), com.dizzysound.Nativerate; macOS Version 27.2.1 (Build 26B131), Mac17,8
+[  0.001] engine started (virtual device)
+[  0.001] debug recording to /Users/chrisgillespie/Work/2026-12-06-nativerate-0.20.2-bench/vrec/p4.* (300 s)
+[  0.011] microphone permission: granted
+[  0.108] attached (pid 97855): 0
+[  0.112] default output -> virtual device: 0
+[  0.116] virtual device 127 @ 44100.0 Hz; scalar reset 0
+[  0.125] A: output streams off: 0
+[  0.148] start A: 0
+[  0.151] DAC MT 48 (AppleUSBAudioEngine:Neumann:Neumann MT48:010085:1,2) @ 44100.0 Hz, stream 121 (ch 1-16, stereo 1/2), hog owner -1, my pid 97855
+[  0.152] hog DAC: 0, hogged
+[  0.155] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[  0.157] virtual device latency -> 0 frames: 0
+[  0.182] B: DAC inputs off: 0
+[  0.299] start B: 0
+[  0.803] DAC ready after 0.503 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[  0.805] volume: DAC has no settable output volume; the volume keys change nothing (audio stays at unity); mute outputs silence; slider -> 1.0000: 0, mute -> 0: 0
+[  0.807] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[  0.807] format listeners: 0 0
+[  0.808] other apps and alert sounds: MacBook Pro Speakers (built-in speakers (automatic))
+[  1.068] music only: 'LSmx' = 42555 (Music; was 0): 0
+[  1.313] clock: DAC scalar 0.999993 not steady yet; following it until the lock
+[  1.316] other apps -> MacBook Pro Speakers at 44100 Hz (AVAudioEngine + varispeed; target fill 2205 frames)
+[  1.318] lip sync: other apps' delay 3920 frames = player ring 2205 + MacBook Pro Speakers 1203 + loopback read 512
+[  1.319] virtual device latency -> 3920 frames: 0
+[  4.853] clock: DAC scalar steady at 0.999993 after 3.5 s
+[  4.853] clock lock: phase0 7207.597, fill 22050, cycles A 406 B 392
+[  7.329] playerInfo: Playing u_44100_16_a
+[  7.541] library: WAV audio file, uploaded, file on disk
+[  7.544] Integer Mode: 16-bit asked for, but the DAC has no 16-bit integer format; current format
+[  7.545] new track u_44100_16_a (Music's rate for the track; file header 16-bit): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+[  7.545] gate released (same rate) < 10 ms after the output started
+[  7.691] playerInfo: Playing u_44100_16_a
+[  9.574] source depth from the samples: 16 bit (all 89906 on the 16-bit grid)
+[ 10.076] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 1876 (target 2205), varispeed 0.999933, dry 0x, over 0; plug-in: ProcessOutput calls 1781594, Music's 308699, other apps' frames 754120092, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 256 cycles
+[ 16.581] playerInfo: Stopped 
+[ 16.714] playerInfo: Playing u_96000_24_a
+[ 17.293] library: WAV audio file, uploaded, file on disk
+[ 17.297] Integer Mode: 24-bit asked for, but the DAC has no 24-bit integer format; current format
+[ 17.299] new track u_96000_24_a (Music's rate for the track; file header 24-bit): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 96000
+[ 17.392] switch 1: u_96000_24_a (Music's rate for the track; file header 24-bit) needs 96000 Hz (DAC 44100); held at the gate; paused; boundary reached 0.093 s
+[ 17.411] virtual device -> 96000: 0
+[ 17.412] DAC format -> 96000.0 Hz 16 ch 32 bit flags 76: 0
+[ 17.412] other apps: restarting the player (the virtual device's rate is now 96000 Hz)
+[ 18.518] virtual device latency -> 0 frames: 0
+[ 18.519] playerInfo: Stopped 
+[ 18.519] playerInfo: Playing u_48000_24_a
+[ 18.874]   Music playing during the switch; paused again
+[ 18.887] playerInfo: Stopped 
+[ 19.020] playerInfo: Playing u_192000_24_a
+[ 19.612] playerInfo: Stopped 
+[ 19.745] playerInfo: Playing u_44100_24_a
+[ 19.828]   DAC ready after 1.309 s: phys 96000.0 Hz 16 ch 32 bit flags 76 / virt 96000.0 Hz 16 ch 32 bit flags 76
+[ 19.829] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 96000.0 Hz 16 ch 32 bit flags 76)
+[ 19.950]   Music playing during the switch; paused again
+[ 19.951]   track changed during switch 1; keeping Music paused to evaluate latest track (2.652 s)
+[ 19.951] playerInfo: Playing u_44100_24_a
+[ 20.330] Integer Mode: off
+[ 20.331] new track u_44100_24_a (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+[ 20.491] playerInfo: Playing u_44100_24_a
+[ 20.492] playerInfo: Paused u_44100_24_a
+[ 20.492] playerInfo: Stopped 
+[ 20.492] playerInfo: Playing u_176400_24_a
+[ 20.511] switch 2: u_44100_24_a (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the gap before it (after the fact, 31760 frames back; B 14320 frames before it); paused; boundary reached 0.180 s
+[ 20.530] virtual device -> 44100: 0
+[ 20.531] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[ 20.617]   Music playing during the switch; paused again
+[ 21.629] playerInfo: Playing u_176400_24_a
+[ 21.705] playerInfo: Paused u_176400_24_a
+[ 25.383]   DAC ready after 4.852 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[ 25.385] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[ 25.494]   track changed during switch 2; keeping Music paused to evaluate latest track (5.163 s)
+[ 25.495] clock: ignoring transient DAC scalar 0.994006 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[ 25.715] playerInfo: Playing u_176400_24_a
+[ 25.913] library: WAV audio file, uploaded, file on disk
+[ 25.916] Integer Mode: 24-bit asked for, but the DAC has no 24-bit integer format; current format
+[ 25.917] new track u_176400_24_a (Music's rate for the track; file header 24-bit): decoder 176400.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 176400
+[ 26.029] switch 3: u_176400_24_a (Music's rate for the track; file header 24-bit) needs 176400 Hz (DAC 44100); latched at the old track's end; paused; boundary reached 0.112 s
+[ 26.048] virtual device -> 176400: 0
+[ 26.054] DAC format -> 176400.0 Hz 16 ch 32 bit flags 76: 0
+[ 27.659]   DAC ready after 1.598 s: phys 176400.0 Hz 16 ch 32 bit flags 76 / virt 176400.0 Hz 16 ch 32 bit flags 76
+[ 27.660] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 176400.0 Hz 16 ch 32 bit flags 76)
+[ 27.956]   rewound to 0.001 (was 0.000, played ~-3.267 s), play; switch 3 done 2.039 s after the request
+[ 29.038]   Music is paused after the switch's play (check 1); play again
+[ 29.210] playerInfo: Paused u_176400_24_a
+[ 29.210] playerInfo: Playing u_176400_24_a
+[ 30.789] other apps -> MacBook Pro Speakers at 176400 Hz (AVAudioEngine + varispeed; target fill 8820 frames)
+[ 30.791] lip sync: other apps' delay 14146 frames = player ring 8820 + MacBook Pro Speakers 4814 + loopback read 512
+[ 30.792] virtual device latency -> 14146 frames: 0
+[ 30.794] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 512 (target 8820), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1788048, Music's 311882, other apps' frames 755794472, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 261 cycles
+[ 30.818] 176400 Hz fill 88200 scalar 0.999991585 under 0 over 0; clock waiting (DAC scalar not steady, following it), DAC scalar 0.999992; 2026-12-06 16:53:07.888 -06:00
+[ 30.819] music only: ProcessOutput calls 1788066, Music's 311891, other apps' frames 755799080, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 261 cycles; other apps: fill 5120 (target 8820), varispeed 1.000000, dry 0x, over 0
+[ 31.812] source depth from the samples: 24 bit (336114 of 339198 samples off the 16-bit grid, all on the 24-bit grid)
+[ 33.830] clock: DAC scalar steady at 0.999993 after 3.5 s
+[ 33.830] clock lock: phase0 180111.779, fill 88200, cycles A 5173 B 4526
+[ 40.924] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 9522 (target 8820), varispeed 0.999814, dry 0x, over 0; plug-in: ProcessOutput calls 1795028, Music's 315372, other apps' frames 757581352, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 261 cycles
+[ 41.328] playerInfo: Paused u_176400_24_a
+[ 41.331] playerInfo: Stopped 
+[ 41.430] playerInfo: Stopped 
+[ 50.217] playerInfo: Playing u_44100_16_a
+[ 50.429] library: WAV audio file, uploaded, file on disk
+[ 50.430] Integer Mode: 16-bit asked for, but the DAC has no 16-bit integer format; current format
+[ 50.431] new track u_44100_16_a (Music's rate for the track; file header 16-bit): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 176400 Hz -> switch to 44100
+[ 50.508] playerInfo: Playing u_44100_16_a
+[ 50.508] playerInfo: Playing u_44100_16_a
+[ 50.543] playerInfo: Paused u_44100_16_a
+[ 50.766] switch 4: u_44100_16_a (Music's rate for the track; file header 16-bit) needs 44100 Hz (DAC 176400); held at the gate; paused; boundary reached 0.335 s
+[ 50.787] virtual device -> 44100: 0
+[ 50.787] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[ 50.788] other apps: restarting the player (the virtual device's rate is now 44100 Hz)
+[ 50.956] virtual device latency -> 0 frames: 0
+[ 52.426]   DAC ready after 1.469 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[ 52.427] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[ 52.764]   rewound to 0.001 (was 0.169, played ~0.264 s), play; switch 4 done 2.333 s after the request
+[ 52.830] playerInfo: Paused u_44100_16_a
+[ 52.830] playerInfo: Playing u_44100_16_a
+[ 53.904] clock: DAC scalar 1.000001 not steady yet; following it until the lock
+[ 53.906] other apps -> MacBook Pro Speakers at 44100 Hz (AVAudioEngine + varispeed; target fill 2205 frames)
+[ 53.907] lip sync: other apps' delay 3920 frames = player ring 2205 + MacBook Pro Speakers 1203 + loopback read 512
+[ 53.908] virtual device latency -> 3920 frames: 0
+[ 53.910] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 0 (target 2205), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1799969, Music's 316660, other apps' frames 759451688, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 262 cycles
+[ 55.416] source depth from the samples: 16 bit (all 87866 on the 16-bit grid)
+[ 57.442] clock: DAC scalar steady at 0.999996 after 3.5 s
+[ 57.442] clock lock: phase0 42923.193, fill 22016, cycles A 11573 B 10850
+[ 59.553] playerInfo: Stopped 
+[ 59.677] playerInfo: Playing u_96000_24_a
+[ 60.284] library: WAV audio file, uploaded, file on disk
+[ 60.287] Integer Mode: 24-bit asked for, but the DAC has no 24-bit integer format; current format
+[ 60.290] new track u_96000_24_a (Music's rate for the track; file header 24-bit): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 96000
+[ 60.379] switch 5: u_96000_24_a (Music's rate for the track; file header 24-bit) needs 96000 Hz (DAC 44100); held at the gate; paused; boundary reached 0.090 s
+[ 60.399] virtual device -> 96000: 0
+[ 60.400] DAC format -> 96000.0 Hz 16 ch 32 bit flags 76: 0
+[ 60.400] other apps: restarting the player (the virtual device's rate is now 96000 Hz)
+[ 61.508] virtual device latency -> 0 frames: 0
+[ 61.509] playerInfo: Stopped 
+[ 61.816]   Music playing during the switch; paused again
+[ 61.828] playerInfo: Playing u_48000_24_a
+[ 61.828] playerInfo: Stopped 
+[ 61.975] playerInfo: Playing u_192000_24_a
+[ 62.645] playerInfo: Stopped 
+[ 62.778] playerInfo: Playing u_44100_24_a
+[ 62.858]   DAC ready after 1.350 s: phys 96000.0 Hz 16 ch 32 bit flags 76 / virt 96000.0 Hz 16 ch 32 bit flags 76
+[ 62.860] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 96000.0 Hz 16 ch 32 bit flags 76)
+[ 62.975]   Music playing during the switch; paused again
+[ 62.977]   track changed during switch 5; keeping Music paused to evaluate latest track (2.687 s)
+[ 62.977] playerInfo: Playing u_44100_24_a
+[ 63.494] library: WAV audio file, uploaded, file on disk
+[ 63.558] new track u_44100_24_a (Music's rate for the track; file header 24-bit): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+[ 63.633] switch 6: u_44100_24_a (Music's rate for the track; file header 24-bit) needs 44100 Hz (DAC 96000); not latched: cut at the play position; paused; boundary reached 0.075 s
+[ 63.653] virtual device -> 44100: 0
+[ 63.660] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[ 63.671] playerInfo: Playing u_44100_24_a
+[ 63.671] playerInfo: Paused u_44100_24_a
+[ 63.671] playerInfo: Stopped 
+[ 63.671] playerInfo: Playing u_176400_24_a
+[ 63.671] playerInfo: Playing u_176400_24_a
+[ 64.780] playerInfo: Paused u_176400_24_a
+[ 68.255]   DAC ready after 4.589 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[ 68.256] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[ 68.369]   track changed during switch 6; keeping Music paused to evaluate latest track (4.812 s)
+[ 68.371] clock: ignoring transient DAC scalar 0.991824 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[ 68.575] 44100 Hz fill 13312 scalar 1.000000000 under 0 over 0; clock waiting (DAC scalar not steady, following it), DAC scalar 0.993865; 2026-12-06 16:53:45.440 -06:00
+[ 68.575] music only: ProcessOutput calls 1802870, Music's 317996, other apps' frames 760252580, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 266 cycles; other apps: no player
+[ 68.588] playerInfo: Playing u_176400_24_a
+[ 68.797] library: WAV audio file, uploaded, file on disk
+[ 68.798] new track u_176400_24_a (Music's rate for the track; file header 24-bit): decoder 176400.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 176400
+[ 68.869] switch 7: u_176400_24_a (Music's rate for the track; file header 24-bit) needs 176400 Hz (DAC 44100); latched at the old track's end; paused; boundary reached 0.071 s
+[ 68.888] virtual device -> 176400: 0
+[ 68.892] DAC format -> 176400.0 Hz 16 ch 32 bit flags 76: 0
+[ 70.501]   DAC ready after 1.600 s: phys 176400.0 Hz 16 ch 32 bit flags 76 / virt 176400.0 Hz 16 ch 32 bit flags 76
+[ 70.502] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 176400.0 Hz 16 ch 32 bit flags 76)
+[ 70.842]   rewound to 0.001 (was 0.033, played ~-3.293 s), play; switch 7 done 2.044 s after the request
+[ 70.910] playerInfo: Paused u_176400_24_a
+[ 70.910] playerInfo: Playing u_176400_24_a
+[ 72.492] other apps -> MacBook Pro Speakers at 176400 Hz (AVAudioEngine + varispeed; target fill 8820 frames)
+[ 72.495] lip sync: other apps' delay 14146 frames = player ring 8820 + MacBook Pro Speakers 4814 + loopback read 512
+[ 72.496] virtual device latency -> 14146 frames: 0
+[ 72.497] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 512 (target 8820), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1804637, Music's 318521, other apps' frames 760888484, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 266 cycles
+[ 73.502] source depth from the samples: 24 bit (339150 of 342262 samples off the 16-bit grid, all on the 24-bit grid)
+[ 75.527] clock: DAC scalar steady at 0.999993 after 3.5 s
+[ 75.527] clock lock: phase0 181774.949, fill 88064, cycles A 15119 B 13754
+[ 81.959] NSRunningApplication lists no Music, but pid 42555 is alive: still running
+[ 82.602] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 7369 (target 8820), varispeed 0.999932, dry 0x, over 0; plug-in: ProcessOutput calls 1811601, Music's 322003, other apps' frames 762671268, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 266 cycles
+[ 83.052] playerInfo: Paused u_176400_24_a
+[ 83.056] playerInfo: Stopped 
+[ 83.238] playerInfo: Stopped 
+[ 91.853] playerInfo: Playing u_44100_16_a
+[ 92.086] library: WAV audio file, uploaded, file on disk
+[ 92.087] Integer Mode: 16-bit asked for, but the DAC has no 16-bit integer format; current format
+[ 92.088] new track u_44100_16_a (Music's rate for the track; file header 16-bit): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 176400 Hz -> switch to 44100
+[ 92.180] playerInfo: Playing u_44100_16_a
+[ 92.180] playerInfo: Playing u_44100_16_a
+[ 92.215] playerInfo: Paused u_44100_16_a
+[ 92.408] switch 8: u_44100_16_a (Music's rate for the track; file header 16-bit) needs 44100 Hz (DAC 176400); held at the gate; paused; boundary reached 0.320 s
+[ 92.432] virtual device -> 44100: 0
+[ 92.433] DAC format -> 44100.0 Hz 16 ch 32 bit flags 76: 0
+[ 92.433] other apps: restarting the player (the virtual device's rate is now 44100 Hz)
+[ 93.547] virtual device latency -> 0 frames: 0
+[ 94.136]   DAC ready after 0.589 s: phys 44100.0 Hz 16 ch 32 bit flags 76 / virt 44100.0 Hz 16 ch 32 bit flags 76
+[ 94.138] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 44100.0 Hz 16 ch 32 bit flags 76)
+[ 94.409]   rewound to 0.001 (was 0.201, played ~0.286 s), play; switch 8 done 2.320 s after the request
+[ 95.493]   Music is paused after the switch's play (check 1); play again
+[ 95.649] playerInfo: Paused u_44100_16_a
+[ 95.649] playerInfo: Playing u_44100_16_a
+[ 96.730] clock: DAC scalar 0.999993 not steady yet; following it until the lock
+[ 96.732] other apps -> MacBook Pro Speakers at 44100 Hz (AVAudioEngine + varispeed; target fill 2205 frames)
+[ 96.733] lip sync: other apps' delay 3920 frames = player ring 2205 + MacBook Pro Speakers 1203 + loopback read 512
+[ 96.735] virtual device latency -> 3920 frames: 0
+[ 96.736] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 0 (target 2205), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1816751, Music's 323412, other apps' frames 764586660, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 268 cycles
+[ 98.244] source depth from the samples: 16 bit (all 88886 on the 16-bit grid)
+[ 98.375] 44100 Hz fill 22050 scalar 0.999980418 under 0 over 0; clock waiting (DAC scalar not steady, following it), DAC scalar 0.999981; 2026-12-06 16:54:15.445 -06:00
+[ 98.375] music only: ProcessOutput calls 1817034, Music's 323553, other apps' frames 764659364, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 268 cycles; other apps: fill 2267 (target 2205), varispeed 0.999832, dry 0x, over 0
+[100.255] clock: DAC scalar steady at 0.999983 after 3.5 s
+[100.255] clock lock: phase0 44619.185, fill 22050, cycles A 21602 B 20156
+[101.148] playerInfo: Stopped 
+[101.274] playerInfo: Playing u_96000_24_a
+[101.622] Integer Mode: off
+[101.624] new track u_96000_24_a (Music's rate for the track; no decoder line at it yet): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz -> switch to 96000
+[101.803] playerInfo: Stopped 
+[101.803] playerInfo: Playing u_48000_24_a
+[101.875] switch 9: u_96000_24_a (Music's rate for the track; no decoder line at it yet) needs 96000 Hz (DAC 44100); held at the gate; paused; boundary reached 0.251 s
+[101.895] virtual device -> 96000: 0
+[101.896] DAC format -> 96000.0 Hz 16 ch 32 bit flags 76: 0
+[101.896] other apps: restarting the player (the virtual device's rate is now 96000 Hz)
+[103.017] virtual device latency -> 0 frames: 0
+[103.050] playerInfo: Playing u_48000_24_a
+[103.381] playerInfo: Paused u_48000_24_a
+[103.381] playerInfo: Stopped 
+[103.525] playerInfo: Playing u_192000_24_a
+[103.667] playerInfo: Paused u_192000_24_a
+[103.961] playerInfo: Stopped 
+[103.975] playerInfo: Playing u_44100_24_a
+[104.150] playerInfo: Stopped 
+[104.266] playerInfo: Playing u_176400_24_a
+[104.361]   DAC ready after 1.344 s: phys 96000.0 Hz 16 ch 32 bit flags 76 / virt 96000.0 Hz 16 ch 32 bit flags 76
+[104.366] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 96000.0 Hz 16 ch 32 bit flags 76)
+[104.488]   Music playing during the switch; paused again
+[104.490]   track changed during switch 9; keeping Music paused to evaluate latest track (2.866 s)
+[104.490] playerInfo: Playing u_176400_24_a
+[104.809] library: WAV audio file, uploaded, file on disk
+[104.811] Integer Mode: 24-bit asked for, but the DAC has no 24-bit integer format; current format
+[104.812] new track u_176400_24_a (Music's rate for the track; file header 24-bit): decoder 176400.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 176400
+[104.887] playerInfo: Playing u_176400_24_a
+[104.887] playerInfo: Paused u_176400_24_a
+[105.032] switch 10: u_176400_24_a (Music's rate for the track; file header 24-bit) needs 176400 Hz (DAC 96000); latched at the gap before it (after the fact, 26830 frames back; B 14130 frames before it); paused; boundary reached 0.220 s
+[105.052] virtual device -> 176400: 0
+[105.052] DAC format -> 176400.0 Hz 16 ch 32 bit flags 76: 0
+[108.225]   DAC ready after 3.172 s: phys 176400.0 Hz 16 ch 32 bit flags 76 / virt 176400.0 Hz 16 ch 32 bit flags 76
+[108.225] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 176400.0 Hz 16 ch 32 bit flags 76)
+[108.534]   rewound to 0.001 (was 0.100, played ~-2.591 s), play; switch 10 done 3.722 s after the request
+[108.601] playerInfo: Paused u_176400_24_a
+[108.601] playerInfo: Playing u_176400_24_a
+[112.987] clock: ignoring transient DAC scalar 0.998438 (>1500 ppm off nominal); holding virtual clock near 1.0 until settled
+[113.487] other apps -> MacBook Pro Speakers at 176400 Hz (AVAudioEngine + varispeed; target fill 8820 frames)
+[113.488] lip sync: other apps' delay 14146 frames = player ring 8820 + MacBook Pro Speakers 4814 + loopback read 512
+[113.489] virtual device latency -> 14146 frames: 0
+[113.490] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 512 (target 8820), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1824190, Music's 327140, other apps' frames 766486692, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 272 cycles
+[114.512] source depth from the samples: 24 bit (337124 of 340218 samples off the 16-bit grid, all on the 24-bit grid)
+[120.736] playerInfo: Paused u_176400_24_a
+[120.743] playerInfo: Stopped 
+[120.847] playerInfo: Stopped 
+[123.630] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 8609 (target 8820), varispeed 0.999722, dry 0x, over 0; plug-in: ProcessOutput calls 1830892, Music's 330348, other apps' frames 768275620, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 272 cycles
+[124.650] clock: DAC scalar steady at 0.999977 after 11.7 s
+[124.650] clock lock: phase0 167252.428, fill 88200, cycles A 28855 B 27043
+[128.380] 176400 Hz fill 88200 scalar 0.999990350 under 0 over 0; clock locked, DAC scalar 0.999990; 2026-12-06 16:54:45.450 -06:00
+[128.381] music only: ProcessOutput calls 1832529, Music's 330348, other apps' frames 769113764, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 272 cycles; other apps: fill 9543 (target 8820), varispeed 1.000121, dry 0x, over 0
+[129.432] playerInfo: Playing u_48000_24_b
+[129.641] library: WAV audio file, uploaded, file on disk
+[129.643] new track u_48000_24_b (Music's rate for the track; file header 24-bit): decoder 48000.0 Hz lossless (seen 0.000 s before Playing), DAC 176400 Hz -> switch to 48000
+[129.712] playerInfo: Playing u_48000_24_b
+[129.712] playerInfo: Playing u_48000_24_b
+[129.749] playerInfo: Paused u_48000_24_b
+[129.985] switch 11: u_48000_24_b (Music's rate for the track; file header 24-bit) needs 48000 Hz (DAC 176400); held at the gate; paused; boundary reached 0.342 s
+[130.003] virtual device -> 48000: 0
+[130.004] DAC format -> 48000.0 Hz 16 ch 32 bit flags 76: 0
+[130.005] other apps: restarting the player (the virtual device's rate is now 48000 Hz)
+[131.034] virtual device latency -> 0 frames: 0
+[132.415]   DAC ready after 1.379 s: phys 48000.0 Hz 16 ch 32 bit flags 76 / virt 48000.0 Hz 16 ch 32 bit flags 76
+[132.417] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 48000.0 Hz 16 ch 32 bit flags 76)
+[132.741]   rewound to 0.001 (was 0.149, played ~0.261 s), play; switch 11 done 3.098 s after the request
+[132.809] playerInfo: Paused u_48000_24_b
+[132.809] playerInfo: Playing u_48000_24_b
+[133.883] clock: DAC scalar 0.999996 not steady yet; following it until the lock
+[133.884] other apps -> MacBook Pro Speakers at 48000 Hz (AVAudioEngine + varispeed; target fill 2400 frames)
+[133.886] lip sync: other apps' delay 4222 frames = player ring 2400 + MacBook Pro Speakers 1310 + loopback read 512
+[133.887] virtual device latency -> 4222 frames: 0
+[133.889] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 0 (target 2400), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1833967, Music's 330879, other apps' frames 769578148, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 275 cycles
+[135.393] source depth from the samples: 24 bit (94814 of 95220 samples off the 16-bit grid, all on the 24-bit grid)
+[137.424] clock: DAC scalar steady at 0.999988 after 3.5 s
+[137.424] clock lock: phase0 51008.797, fill 23552, cycles A 31378 B 29474
+[138.780] playerInfo: Stopped 
+[138.932] playerInfo: Playing u_96000_24_b
+[139.611] library: WAV audio file, uploaded, file on disk
+[139.615] new track u_96000_24_b (Music's rate for the track; file header 24-bit): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 48000 Hz -> switch to 96000
+[139.798] switch 12: u_96000_24_b (Music's rate for the track; file header 24-bit) needs 96000 Hz (DAC 48000); held at the gate; paused; boundary reached 0.183 s
+[139.816] virtual device -> 96000: 0
+[139.817] DAC format -> 96000.0 Hz 16 ch 32 bit flags 76: 0
+[139.817] other apps: restarting the player (the virtual device's rate is now 96000 Hz)
+[140.930] virtual device latency -> 0 frames: 0
+[140.934] playerInfo: Stopped 
+[140.934] playerInfo: Playing u_192000_24_a
+[140.934] playerInfo: Playing u_192000_24_a
+[140.934] playerInfo: Paused u_192000_24_a
+[140.934] playerInfo: Stopped 
+[140.934] playerInfo: Playing u_88200_24_a
+[141.260]   Music playing during the switch; paused again
+[141.274] playerInfo: Playing u_88200_24_a
+[141.325] playerInfo: Paused u_88200_24_a
+[141.339] playerInfo: Stopped 
+[141.459] playerInfo: Playing u_48000_24_c
+[141.539] playerInfo: Paused u_48000_24_c
+[141.764]   DAC ready after 0.833 s: phys 96000.0 Hz 16 ch 32 bit flags 76 / virt 96000.0 Hz 16 ch 32 bit flags 76
+[141.766] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 96000.0 Hz 16 ch 32 bit flags 76)
+[141.884]   track changed during switch 12; keeping Music paused to evaluate latest track (2.269 s)
+[141.884] playerInfo: Playing u_48000_24_c
+[142.255] library: WAV audio file, uploaded, file on disk
+[142.260] new track u_48000_24_c (Music's rate for the track; file header 24-bit): decoder 48000.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 48000
+[142.333] switch 13: u_48000_24_c (Music's rate for the track; file header 24-bit) needs 48000 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.073 s
+[142.352] virtual device -> 48000: 0
+[142.353] DAC format -> 48000.0 Hz 16 ch 32 bit flags 76: 0
+[144.016]   DAC ready after 1.663 s: phys 48000.0 Hz 16 ch 32 bit flags 76 / virt 48000.0 Hz 16 ch 32 bit flags 76
+[144.017] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 48000.0 Hz 16 ch 32 bit flags 76)
+[147.504]   rewound to 0.001 (was 0.000, played ~-1.784 s), play; switch 13 done 5.244 s after the request
+[147.570] playerInfo: Paused u_48000_24_c
+[147.571] playerInfo: Playing u_48000_24_c
+[148.655] clock: DAC scalar 0.999988 not steady yet; following it until the lock
+[149.156] other apps -> MacBook Pro Speakers at 48000 Hz (AVAudioEngine + varispeed; target fill 2400 frames)
+[149.157] lip sync: other apps' delay 4222 frames = player ring 2400 + MacBook Pro Speakers 1310 + loopback read 512
+[149.157] virtual device latency -> 4222 frames: 0
+[149.158] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 0 (target 2400), varispeed 1.000000, dry 0x, over 0; plug-in: ProcessOutput calls 1837065, Music's 332337, other apps' frames 770417356, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles
+[150.172] source depth from the samples: 24 bit (92798 of 93180 samples off the 16-bit grid, all on the 24-bit grid)
+[151.213] NSRunningApplication lists no Music, but pid 42555 is alive: still running
+[152.191] clock: DAC scalar steady at 0.999988 after 3.5 s
+[152.191] clock lock: phase0 49939.888, fill 24000, cycles A 32971 B 30787
+[158.390] 48000 Hz fill 24000 scalar 0.999990731 under 0 over 0; clock locked, DAC scalar 0.999989; 2026-12-06 16:55:15.461 -06:00
+[158.391] music only: ProcessOutput calls 1838797, Music's 333203, other apps' frames 770860748, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles; other apps: fill 2433 (target 2400), varispeed 0.999885, dry 0x, over 0
+[159.286] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 2439 (target 2400), varispeed 0.999860, dry 0x, over 0; plug-in: ProcessOutput calls 1838965, Music's 333287, other apps' frames 770903756, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles
+[159.692] playerInfo: Stopped 
+[159.783] playerInfo: Stopped 
+[169.417] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 1979 (target 2400), varispeed 0.999996, dry 0x, over 0; plug-in: ProcessOutput calls 1840144, Music's 333517, other apps' frames 771389644, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles
+[179.540] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 1985 (target 2400), varispeed 0.999902, dry 0x, over 0; plug-in: ProcessOutput calls 1841093, Music's 333517, other apps' frames 771875532, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles
+[188.398] 48000 Hz fill 24000 scalar 0.999993371 under 0 over 0; clock locked, DAC scalar 0.999993; 2026-12-06 16:55:45.469 -06:00
+[188.400] music only: ProcessOutput calls 1841924, Music's 333517, other apps' frames 772301004, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles; other apps: fill 2535 (target 2400), varispeed 0.999918, dry 0x, over 0
+[189.659] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 2539 (target 2400), varispeed 0.999921, dry 0x, over 0; plug-in: ProcessOutput calls 1842042, Music's 333517, other apps' frames 772361420, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 278 cycles
+[190.860] other apps: player stopped (other apps: fill 2032 (target 2400), varispeed 0.999910, dry 0x, over 0)
+[190.915] DAC mixable again: 0
+[190.916] hog released: 0, owner -1
+[190.916] music only off ('LSmx' = 0): 0
+[190.917] virtual device latency -> 0 frames: 0
+[190.918] virtual device scalar reset: 0
+[191.004] default output restored to MT 48: 0
+[191.228] default output after 0.2 s: MT 48
+[191.228] detached (pid 0): 0
+[191.322] engine stopped

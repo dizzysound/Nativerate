@@ -1,0 +1,19 @@
+16
+06:48:30.047 playlist 'Nativerate Bench fix P 064822' started rc=0
+06:48:47.655 left u_44100_16_a after 17 s (playing|u_44100_16_b|5.241000175476)
+06:48:59.740 left u_44100_16_b after 12 s (playing|u_96000_24_a|1.996999979019)
+06:49:14.639 left u_96000_24_a after 15 s (playing|u_96000_24_b|4.80999994278)
+06:49:27.039 left u_96000_24_b after 13 s (playing|u_48000_24_a|2.805000066757)
+06:49:41.206 left u_48000_24_a after 14 s (playing|u_48000_24_b|4.874000072479)
+06:49:53.493 left u_48000_24_b after 12 s (playing|u_192000_24_a|2.775000095367)
+06:50:07.673 left u_192000_24_a after 14 s (playing|u_88200_24_a|0.980000019073)
+06:50:23.909 left u_88200_24_a after 16 s (playing|u_88200_24_b|5.127999782562)
+06:50:36.009 left u_88200_24_b after 13 s (playing|u_44100_16_c|2.825000047684)
+06:50:50.491 left u_44100_16_c after 14 s (playing|u_176400_24_a|2.673000097275)
+06:51:04.745 left u_176400_24_a after 14 s (playing|u_48000_24_c|1.639000058174)
+06:51:20.341 left u_48000_24_c after 16 s (playing|u_44100_16_d|1.419999957085)
+06:51:35.908 left u_44100_16_d after 15 s (playing|u_96000_24_c|1.651000022888)
+06:51:51.359 left u_96000_24_c after 16 s (playing|u_96000_24_d|5.013999938965)
+06:52:03.558 left u_96000_24_d after 12 s (playing|u_44100_24_a|1.574000000954)
+06:52:19.008 left u_44100_24_a after 16 s (stopped||)
+06:52:19.023 probe: stopped|| DAC 44100.0

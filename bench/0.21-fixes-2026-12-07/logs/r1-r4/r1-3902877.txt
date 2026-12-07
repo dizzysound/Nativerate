@@ -1,0 +1,18 @@
+R1[0] PASS: Kid A playing pos 11.1 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 13.2 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.7 DAC 88200
+R1[0] PASS: Kid A playing pos 9.1 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 12.1 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.2 DAC 88200
+R1[0] PASS: Kid A playing pos 8.8 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 12.3 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 8.9 DAC 88200
+R1[0] PASS: Kid A playing pos 10.4 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 13.8 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.8 DAC 88200
+R1[0] PASS: Kid A playing pos 10.4 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 11.9 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.7 DAC 88200
+R1[0] PASS: Kid A playing pos 10.8 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 11.1 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.5 DAC 88200

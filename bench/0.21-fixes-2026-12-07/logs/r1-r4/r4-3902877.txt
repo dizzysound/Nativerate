@@ -1,0 +1,9 @@
+R4 PASS: DAC 48000, 48k line 0.296 s after Playing
+R4 PASS: DAC 48000, 48k line 0.302 s after Playing
+R4 PASS: DAC 48000, 48k line 0.305 s after Playing
+R4 PASS: DAC 48000, 48k line 0.311 s after Playing
+R4 PASS: DAC 48000, 48k line 0.320 s after Playing
+R4 PASS: DAC 48000, 48k line 0.404 s after Playing
+R4 PASS: DAC 48000, 48k line 0.336 s after Playing
+R4 PASS: DAC 48000, 48k line 0.342 s after Playing
+R4 PASS: DAC 48000, 48k line 0.322 s after Playing

@@ -1,0 +1,165 @@
+R1[0] FAIL: Kid A paused pos 0.0 DAC 44100
+      [210.694] playerInfo: Stopped 
+      [210.704] playerInfo: Playing Age of Anxiety I
+      [210.796] new track Age of Anxiety I: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [210.798] new track Age of Anxiety I (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [211.043] decoder: 96000.0 Hz (lossless)
+      [211.043] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [211.045] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [211.063] decoder: 96000.0 Hz 24-bit (lossless)
+      [211.069] playerInfo: Playing Age of Anxiety I
+      [211.069] playerInfo: Paused Age of Anxiety I
+      [211.200] switch 9: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.155 s
+      [212.310] decoder: 96000.0 Hz (lossless)
+      [212.310] decoder: 96000.0 Hz 24-bit (lossless)
+      [212.436] playerInfo: Stopped 
+      [212.467] playerInfo: Playing u_96000_24_a
+      [213.256] playerInfo: Stopped 
+      [213.272] playerInfo: Playing Kid A
+      [213.587] decoder: 44100.0 Hz (lossless)
+      [213.587] decoder: 44100.0 Hz 16-bit (lossless)
+      [213.679]   Music playing during the switch; paused again
+      [213.680]   track changed during switch 9; keeping Music paused to evaluate latest track (2.635 s)
+      [213.733] playerInfo: Playing Kid A
+      [213.963] new track Kid A: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [213.965] new track Kid A (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [214.177] switch 10: Kid A (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.212 s
+      [217.403]   Music was paused by the listener (before or during the switch): stays paused; switch 10 done 3.438 s after the request
+      [217.403] playerInfo: Paused Kid A
+R1[1] PASS: Remember, O Thou Man playing pos 12.3 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 9.6 DAC 88200
+R1[0] PASS: Kid A playing pos 10.3 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 11.5 DAC 44100
+R1[2] FAIL: u_88200_24_a paused pos 0.5 DAC 88200
+      [342.826] playerInfo: Stopped 
+      [342.832] playerInfo: Playing Independence Day
+      [342.929] new track Independence Day: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [342.933] new track Independence Day (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [343.139] decoder: 96000.0 Hz (lossless)
+      [343.139] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [343.140] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [343.146] decoder: 96000.0 Hz 24-bit (lossless)
+      [343.147] playerInfo: Playing Independence Day
+      [343.150] playerInfo: Paused Independence Day
+      [343.249] switch 27: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.110 s
+      [344.568] decoder: 96000.0 Hz (lossless)
+      [344.568] decoder: 96000.0 Hz 24-bit (lossless)
+      [344.585] playerInfo: Stopped 
+      [344.585] playerInfo: Playing Kid A
+      [344.893] decoder: 44100.0 Hz (lossless)
+      [344.893] decoder: 44100.0 Hz 16-bit (lossless)
+      [345.113] playerInfo: Stopped 
+      [345.230] playerInfo: Playing u_88200_24_a
+      [345.762]   Music playing during the switch; paused again
+      [345.763]   track changed during switch 27; keeping Music paused to evaluate latest track (2.624 s)
+      [345.819] playerInfo: Playing u_88200_24_a
+      [345.846] new track u_88200_24_a: the newest decoder line says 44100 Hz, Music says 88200 Hz for the track; Music's decides
+      [345.935] new track u_88200_24_a (Music's rate for the track; file header 24-bit): decoder 88200.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 88200
+      [346.321] switch 28: u_88200_24_a (Music's rate for the track; file header 24-bit) needs 88200 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.386 s
+      [349.487]   Music was paused by the listener (before or during the switch): stays paused; switch 28 done 3.552 s after the request
+      [349.487] playerInfo: Paused u_88200_24_a
+R1[0] FAIL: Kid A paused pos 0.6 DAC 44100
+      [367.978] playerInfo: Stopped 
+      [367.986] playerInfo: Playing Age of Anxiety I
+      [368.079] new track Age of Anxiety I: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [368.082] new track Age of Anxiety I (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [368.308] decoder: 96000.0 Hz (lossless)
+      [368.308] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [368.310] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [368.329] decoder: 96000.0 Hz 24-bit (lossless)
+      [368.334] playerInfo: Playing Age of Anxiety I
+      [368.344] playerInfo: Paused Age of Anxiety I
+      [368.459] switch 30: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.149 s
+      [369.694] playerInfo: Stopped 
+      [369.817] playerInfo: Playing u_96000_24_a
+      [369.887] playerInfo: Paused u_96000_24_a
+      [369.898] playerInfo: Stopped 
+      [369.899] playerInfo: Playing Kid A
+      [370.185] decoder: 44100.0 Hz (lossless)
+      [370.185] decoder: 44100.0 Hz 16-bit (lossless)
+      [370.979]   Music playing during the switch; paused again
+      [370.980]   track changed during switch 30; keeping Music paused to evaluate latest track (2.670 s)
+      [371.179] playerInfo: Playing Kid A
+      [371.279] new track Kid A: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [371.281] new track Kid A (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [371.533] switch 31: Kid A (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.252 s
+      [374.663]   Music was paused by the listener (before or during the switch): stays paused; switch 31 done 3.383 s after the request
+      [374.664] decoder: 44100.0 Hz (lossless)
+      [374.664] decoder: 44100.0 Hz 16-bit (lossless)
+      [374.665] playerInfo: Paused Kid A
+R1[1] PASS: Remember, O Thou Man playing pos 12.3 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.8 DAC 88200
+R1[0] PASS: Kid A playing pos 10.2 DAC 44100
+R1[1] PASS: Remember, O Thou Man playing pos 10.4 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 11.0 DAC 88200
+R1[0] FAIL: Kid A paused pos 0.0 DAC 44100
+      [522.576] playerInfo: Stopped 
+      [522.582] playerInfo: Playing Age of Anxiety I
+      [522.613] new track Age of Anxiety I: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [522.681] new track Age of Anxiety I: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [522.887] decoder: 96000.0 Hz (lossless)
+      [522.889] new track Age of Anxiety I: decoder 96000.0 Hz lossless (seen -0.305 s before Playing), DAC 48000 Hz -> switch to 96000
+      [522.896] decoder: 96000.0 Hz 24-bit (lossless)
+      [522.902] playerInfo: Playing Age of Anxiety I
+      [522.902] playerInfo: Paused Age of Anxiety I
+      [523.047] switch 50: Age of Anxiety I needs 96000 Hz (DAC 48000); latched at the gap before it (after the fact, 16751 frames back; B 7313 frames before it); paused; boundary reached 0.158 s
+      [524.192] decoder: 96000.0 Hz (lossless)
+      [524.193] decoder: 96000.0 Hz 24-bit (lossless)
+      [524.316] playerInfo: Stopped 
+      [524.444] playerInfo: Playing u_96000_24_a
+      [524.829]   Music playing during the switch; paused again
+      [524.830]   track changed during switch 50; keeping Music paused to evaluate latest track (1.941 s)
+      [524.830] playerInfo: Playing u_96000_24_a
+      [524.971] new track u_96000_24_a: no decoder line of its own; the decoder in use is lossless at 96000 Hz, 24 bit, so Music reused it
+      [524.974] new track u_96000_24_a (Music's rate for the track; file header 24-bit): decoder 96000.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz
+      [524.979] playerInfo: Playing u_96000_24_a
+      [524.979] playerInfo: Paused u_96000_24_a
+      [525.047] playerInfo: Stopped 
+      [525.053] playerInfo: Playing Kid A
+      [525.378] switch 51: u_96000_24_a (Music's rate for the track; file header 24-bit) restarts at 96000 Hz (no rate change); latched at the gap before it (after the fact, 9411 frames back; B 54
+      [525.413]   Music playing during the switch; paused again
+      [525.414]   track changed during switch 51; keeping Music paused to evaluate latest track (0.440 s)
+      [525.463] decoder: 44100.0 Hz (lossless)
+      [525.463] decoder: 44100.0 Hz 16-bit (lossless)
+      [525.463] playerInfo: Playing Kid A
+      [525.728] new track Kid A: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [525.730] new track Kid A (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [525.914] switch 52: Kid A (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.184 s
+      [529.100]   Music was paused by the listener (before or during the switch): stays paused; switch 52 done 3.370 s after the request
+      [529.100] playerInfo: Paused Kid A
+R1[1] PASS: Remember, O Thou Man playing pos 13.9 DAC 44100
+R1[2] PASS: u_88200_24_a playing pos 10.8 DAC 88200
+R1[0] PASS: Kid A playing pos 10.9 DAC 44100
+R1[1] FAIL: Remember, O Thou Man paused pos 0.0 DAC 44100
+      [627.309] playerInfo: Stopped 
+      [627.316] playerInfo: Playing Independence Day
+      [627.429] new track Independence Day: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [627.433] new track Independence Day (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [627.629] decoder: 96000.0 Hz (lossless)
+      [627.629] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [627.631] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [627.646] decoder: 96000.0 Hz 24-bit (lossless)
+      [627.648] playerInfo: Playing Independence Day
+      [627.653] playerInfo: Paused Independence Day
+      [627.750] switch 61: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.119 s
+      [629.010] decoder: 96000.0 Hz (lossless)
+      [629.010] decoder: 96000.0 Hz 24-bit (lossless)
+      [629.134] playerInfo: Stopped 
+      [629.148] playerInfo: Playing Lady Nina (2017 Remastered Version)
+      [629.438] decoder: 44100.0 Hz (lossless)
+      [629.439] decoder: 44100.0 Hz 16-bit (lossless)
+      [630.210] playerInfo: Stopped 
+      [630.234]   Music playing during the switch; paused again
+      [630.235]   track changed during switch 61; keeping Music paused to evaluate latest track (2.605 s)
+      [630.279] playerInfo: Playing Remember, O Thou Man
+      [630.380] new track Remember, O Thou Man: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [630.382] new track Remember, O Thou Man (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [630.484] decoder: 44100.0 Hz (lossless)
+      [630.484] decoder: 44100.0 Hz 16-bit (lossless)
+      [630.723] switch 62: Remember, O Thou Man (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.341 s
+      [633.909]   Music was paused by the listener (before or during the switch): stays paused; switch 62 done 3.527 s after the request
+      [633.909] playerInfo: Playing Remember, O Thou Man
+      [633.996] new track Remember, O Thou Man: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [633.998] new track Remember, O Thou Man (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [633.998] playerInfo: Paused Remember, O Thou Man
+R1[2] PASS: u_88200_24_a playing pos 9.6 DAC 88200

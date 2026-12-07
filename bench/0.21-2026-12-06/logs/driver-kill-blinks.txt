@@ -1,0 +1,10 @@
+2026-12-06 18:53:38.868 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: attached renderer (pid 20542) has had no client for 3 s; can't be 
+2026-12-06 18:53:38.868 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: device withdrawn so coreaudiod picks another default output
+2026-12-06 18:53:40.998 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac76d] [com.dizzysound.LSOutput:driver] LSOutput: device back
+2026-12-06 18:53:56.447 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: attached renderer (pid 68817) has had no client for 3 s; can't be 
+2026-12-06 18:53:56.447 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: device withdrawn so coreaudiod picks another default output
+2026-12-06 18:53:58.577 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: device back
+2026-12-06 18:54:14.772 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ad7eb] [com.dizzysound.LSOutput:driver] LSOutput: attached renderer (pid 69604) has had no client for 3 s; can't be 
+2026-12-06 18:54:14.772 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ad7eb] [com.dizzysound.LSOutput:driver] LSOutput: device withdrawn so coreaudiod picks another default output
+2026-12-06 18:54:16.903 Df com.apple.audio.Core-Audio-Driver-Service.helper[54439:36ac655] [com.dizzysound.LSOutput:driver] LSOutput: device back
+2026-12-06 18:54:34.649 Df log[71118:36ae348] [com.apple.log:] log run noninteractively, parent: 71117 (zsh), args: '/usr/bin/log' 'show' '--last' '3m' '--style' 'compact' '--predicate' 'eventMessage 

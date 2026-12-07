@@ -1,0 +1,43 @@
+== C1 run1 gap 0.6
+16:52:43.994 play u_44100_16_a.wav rc=0
+16:52:53.025 probe: playing|u_44100_16_a|8.6859998703 DAC 44100.0
+16:52:53.372 play u_96000_24_a.wav rc=0
+16:52:54.144 play u_48000_24_a.wav rc=0
+16:52:55.638 play u_192000_24_a.wav rc=0
+16:52:56.389 play u_44100_24_a.wav rc=0
+16:52:57.140 play u_176400_24_a.wav rc=0
+16:52:58.774 probe: paused|u_176400_24_a|0.0 DAC 44100.0
+16:53:23.100 left u_176400_24_a after 25 s (stopped||)
+16:53:23.114 DAC after burst: 176400.0 (want 176400)
+== C1 run2 gap 0.6
+16:53:26.962 play u_44100_16_a.wav rc=0
+16:53:35.991 probe: playing|u_44100_16_a|6.237999916077 DAC 44100.0
+16:53:36.351 play u_96000_24_a.wav rc=0
+16:53:37.116 play u_48000_24_a.wav rc=0
+16:53:38.624 play u_192000_24_a.wav rc=0
+16:53:39.405 play u_44100_24_a.wav rc=0
+16:53:40.183 play u_176400_24_a.wav rc=0
+16:53:41.822 probe: paused|u_176400_24_a|0.032999999821 DAC 44100.0
+16:54:04.825 left u_176400_24_a after 19 s (stopped||)
+16:54:04.840 DAC after burst: 176400.0 (want 176400)
+== C1 run3 gap 0.3
+16:54:08.569 play u_44100_16_a.wav rc=0
+16:54:17.598 probe: playing|u_44100_16_a|5.019999980927 DAC 44100.0
+16:54:17.945 play u_96000_24_a.wav rc=0
+16:54:18.393 play u_48000_24_a.wav rc=0
+16:54:18.885 play u_192000_24_a.wav rc=0
+16:54:20.206 play u_44100_24_a.wav rc=0
+16:54:20.761 play u_176400_24_a.wav rc=0
+16:54:22.097 probe: paused|u_176400_24_a|0.10000000149 DAC 176400.0
+16:54:42.621 left u_176400_24_a after 19 s (stopped||)
+16:54:42.635 DAC after burst: 176400.0 (want 176400)
+== C1b gap 0.6
+16:54:46.155 play u_48000_24_b.wav rc=0
+16:54:55.184 probe: playing|u_48000_24_b|5.432000160217 DAC 48000.0
+16:54:55.542 play u_96000_24_b.wav rc=0
+16:54:56.343 play u_192000_24_a.wav rc=0
+16:54:57.115 play u_88200_24_a.wav rc=0
+16:54:58.140 play u_48000_24_c.wav rc=0
+16:54:59.779 probe: paused|u_48000_24_c|0.0 DAC 48000.0
+16:55:24.991 left u_48000_24_c after 24 s (stopped||)
+16:55:25.006 DAC after burst: 48000.0 (want 48000)

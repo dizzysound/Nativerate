@@ -1,0 +1,11 @@
+13:24:31 play ref_96000_24.wav rc=0
+13:24:32 play ref_44100_16.wav rc=0
+13:24:33 play ref_192000_24.wav rc=0
+13:24:33 play ref_48000_16.wav rc=0
+13:24:34 play ref_176400_24.wav rc=0
+13:24:57 left ref_176400_24 after 22 s (stopped|)
+13:24:57 DAC after burst: 176400.0 (want 176400)
+13:24:58 play ref_44100_24.wav rc=0
+13:25:03 play ref_88200_16.wav rc=0
+13:25:21 left ref_88200_16 after 18 s (stopped|)
+13:25:21 DAC after mid-track skip: 88200.0 (want 88200)

@@ -1,0 +1,37 @@
+[  0.000] log started 2026-12-06 18:18:09.345 -06:00; Nativerate 0.21 (build 18, commit 607c08a), com.dizzysound.Nativerate; macOS Version 27.2.1 (Build 26B131), Mac17,8
+[  0.001] engine started (virtual device)
+[  0.002] microphone permission: not determined; asking, and leaving the output alone until it is answered
+[  1.363] microphone permission granted
+[  1.391] attached (pid 50124): 0
+[  1.396] default output -> virtual device: 0
+[  1.400] virtual device 127 @ 48000.0 Hz; scalar reset 0
+[  1.412] A: output streams off: 0
+[  1.440] start A: 0
+[  1.441] DAC MT 48 (AppleUSBAudioEngine:Neumann:Neumann MT48:010085:1,2) @ 48000.0 Hz, stream 121 (ch 1-16, stereo 1/2), hog owner -1, my pid 50124, os_workgroup active
+[  1.442] hog DAC: 0, hogged
+[  1.447] DAC format -> 48000.0 Hz 16 ch 32 bit flags 76: 0
+[  1.448] virtual device latency -> 0 frames: 0
+[  1.473] B: DAC inputs off: 0
+[  1.600] start B: 0
+[  2.109] DAC ready after 0.506 s: phys 48000.0 Hz 16 ch 32 bit flags 76 / virt 48000.0 Hz 16 ch 32 bit flags 76
+[  2.111] volume: DAC has no settable output volume; the volume keys change nothing (audio stays at unity); mute outputs silence; slider -> 1.0000: 0, mute -> 0: 0
+[  2.113] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 48000.0 Hz 16 ch 32 bit flags 76)
+[  2.113] format listeners: 0 0
+[  2.114] other apps and alert sounds: MacBook Pro Speakers (built-in speakers (automatic))
+[  3.317] music only: 'LSmx' = 42555 (Music; was 0): 0
+[  3.318] clock: DAC scalar 0.999988 not steady yet; following it until the lock
+[  3.319] other apps -> MacBook Pro Speakers at 48000 Hz (AVAudioEngine + varispeed; target fill 2400 frames)
+[  3.321] lip sync: other apps' delay 4222 frames = player ring 2400 + MacBook Pro Speakers 1310 + loopback read 512
+[  3.321] virtual device latency -> 4222 frames: 0
+[  6.865] clock: DAC scalar steady at 0.999988 after 3.5 s
+[  6.865] clock lock: phase0 8525.938, fill 23488, cycles A 510 B 494
+[  8.648] other apps: player stopped (other apps: fill 1392 (target 2400), varispeed 0.999929, dry 0x, over 0)
+[  8.716] DAC mixable again: 0
+[  8.717] hog released: 0, owner -1
+[  8.718] music only off ('LSmx' = 0): 0
+[  8.720] virtual device latency -> 0 frames: 0
+[  8.720] virtual device scalar reset: 0
+[  8.817] default output restored to MT 48: 0
+[ 11.868] default output after 3.0 s: MT 48
+[ 11.870] detached (pid 0): 0
+[ 11.871] engine stopped

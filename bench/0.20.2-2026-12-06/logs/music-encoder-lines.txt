@@ -1,0 +1,17 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-06 16:29:19.888 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afceca40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:23.243 Df Music[42555:3590779] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afcede40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:23.450 Df Music[42555:359077b] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77c8918a40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:23.994 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afceca40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:24.472 Df Music[42555:3590779] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afcede40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:25.967 Df Music[42555:3590779] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc845440) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:25.969 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc844040) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:26.476 Df Music[42555:359077b] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77c8918a40) Input format:  2 ch,  48000 Hz, Float32, interleaved
+2026-12-06 16:29:27.526 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc845440) Input format:  2 ch,  48000 Hz, Float32, interleaved
+2026-12-06 16:29:27.742 Df Music[42555:359077b] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc844040) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:27.958 Df Music[42555:3590779] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc844a40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:28.322 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afceca40) Input format:  2 ch,  48000 Hz, Float32, interleaved
+2026-12-06 16:29:28.387 Df Music[42555:359077b] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77afcef240) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:29.064 Df Music[42555:3590779] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bc845440) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:29.200 Df Music[42555:359077d] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bd3fca40) Input format:  2 ch,  44100 Hz, Float32, interleaved
+2026-12-06 16:29:29.951 Df Music[42555:359077b] [com.apple.coreaudio:ac]   ACMP4AACBaseEncoder.cpp:311   (0x77bd3fca40) Input format:  2 ch,  44100 Hz, Float32, interleaved

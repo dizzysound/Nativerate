@@ -1,0 +1,68 @@
+D3b t1=3.1 t2=0.65 PASS (window not hit)
+D3b t1=3.3 t2=0.85 FAIL: Down In It paused pos 0.0 DAC 96000 
+      [2456.978] new track Cure for Pain: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [2457.047] new track Cure for Pain: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [2457.332] new track Cure for Pain: decoder 44100.0 Hz lossless (seen -0.377 s before Playing), DAC 48000 Hz -> switch to 44100
+      [2457.485] switch 102: Cure for Pain needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 19987 frames back; B 3565 frames before it); paused; boundary reached 0.153 s
+      [2460.846]   track changed during switch 102; keeping Music paused to evaluate latest track (3.514 s)
+      [2460.927] new track Age of Anxiety I: the newest decoder line says 96000 Hz, Music says 44100 Hz for the track; Music's decides
+      [2461.133] new track Age of Anxiety I (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [2461.144] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [2461.352] switch 103: Age of Anxiety I (Music's rate for the track; no decoder line at it yet) restarts at 44100 Hz (no rate change); latched at the old track's end; paused; boundary reache
+      [2461.378]   track changed during switch 103; keeping Music paused to evaluate latest track (0.245 s)
+      [2461.384] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [2461.394] switch 104: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.011 s
+      [2462.548] the stream's own decoder is lossless at 44100 Hz; Music said 96000 Hz for the track
+      [2463.908]   Music was paused by the listener (before or during the switch): stays paused; switch 104 done 2.524 s after the request
+      [2471.613] source depth: no window on the 24-bit grid within 10.2 s of the lossless decoder; measuring anyway
+      [2476.392] Music idle 15 s: stepping aside (DAC released; the default output stays on the virtual device)
+      [2476.671] decoder log stream restarted: stepping aside (decoder log stream running, started 62 s ago, last line 13 s ago)
+D3b t1=3.5 t2=0.45 PASS: Down In It playing pos 10.0 DAC 44100 
+      [2487.027] new track Cure for Pain: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [2487.097] new track Cure for Pain: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [2487.351] new track Cure for Pain: decoder 44100.0 Hz lossless (seen -0.359 s before Playing), DAC 48000 Hz -> switch to 44100
+      [2487.465] switch 106: Cure for Pain needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 19823 frames back; B 4241 frames before it); paused; boundary reached 0.114 s
+      [2490.812]   track changed during switch 106; keeping Music paused to evaluate latest track (3.461 s)
+      [2490.911] new track Age of Anxiety I: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [2490.915] new track Age of Anxiety I (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [2490.928] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [2491.323] switch 107: Age of Anxiety I (Music's rate for the track; no decoder line at it yet) restarts at 44100 Hz (no rate change); latched at the old track's end; paused; boundary reache
+      [2491.346]   track changed during switch 107; keeping Music paused to evaluate latest track (0.430 s)
+      [2491.352] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [2491.479] switch 108: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.127 s
+      [2492.698] the stream's own decoder is lossless at 44100 Hz; Music said 96000 Hz for the track
+      [2493.608]   track changed during switch 108; keeping Music paused to evaluate latest track (2.256 s)
+      [2493.778] new track Down In It: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [2493.781] new track Down In It (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 96000 Hz -> switch to 44100
+      [2494.125] switch 109: Down In It (Music's rate for the track; no decoder line at it yet) needs 44100 Hz (DAC 96000); latched at the old track's end; paused; boundary reached 0.344 s
+      [2497.584]   rewound to 0.001 (was 0.000, played ~0.022 s), play; switch 109 done 3.803 s after the request
+      [2500.181] source depth from the samples: 16 bit (all 87038 on the 16-bit grid)
+D3b t1=3.7 t2=0.65 PASS (window not hit)
+D3b t1=2.9 t2=0.85 PASS (window not hit)
+D3b t1=3.1 t2=0.45 PASS (window not hit)
+D3b t1=3.3 t2=0.65 PASS (window not hit)
+D3b t1=3.5 t2=0.85 PASS (window not hit)
+D3b t1=3.7 t2=0.45 PASS (window not hit)
+D3b t1=2.9 t2=0.65 PASS (window not hit)
+D3b t1=3.1 t2=0.85 PASS (window not hit)
+D3b t1=3.3 t2=0.45 PASS (window not hit)
+D3b t1=3.5 t2=0.65 FAIL: Down In It paused pos 0.0 DAC 96000 
+      [2784.261] new track Cure for Pain: the newest decoder line says 48000 Hz, Music says 44100 Hz for the track; Music's decides
+      [2784.331] new track Cure for Pain: Music says 44100 Hz for a streamed track with no decoder line of its own yet; holding at the gate or the old track's end for its line (3 s)
+      [2784.636] new track Cure for Pain: decoder 44100.0 Hz lossless (seen -0.407 s before Playing), DAC 48000 Hz -> switch to 44100
+      [2784.784] switch 142: Cure for Pain needs 44100 Hz (DAC 48000); latched at the gap before it (after the fact, 21359 frames back; B 2705 frames before it); paused; boundary reached 0.149 s
+      [2788.079]   track changed during switch 142; keeping Music paused to evaluate latest track (3.444 s)
+      [2788.178] new track Age of Anxiety I: no decoder line of its own; the decoder in use is lossless at 44100 Hz, 16 bit, so Music reused it
+      [2788.180] new track Age of Anxiety I (Music's rate for the track; no decoder line at it yet): decoder 44100.0 Hz lossless (seen 0.000 s before Playing), DAC 44100 Hz
+      [2788.194] the stream's own decoder is lossless at 96000 Hz; Music said 44100 Hz for the track
+      [2788.586] switch 143: Age of Anxiety I (Music's rate for the track; no decoder line at it yet) restarts at 44100 Hz (no rate change); latched at the old track's end; paused; boundary reache
+      [2788.628]   track changed during switch 143; keeping Music paused to evaluate latest track (0.448 s)
+      [2788.634] lossless decoder at 96000.0 Hz after a lossy start or Music's rate for a stream; switching again
+      [2788.644] switch 144: (lossless upgrade) needs 96000 Hz (DAC 44100); not latched: cut at the play position; paused; boundary reached 0.010 s
+      [2789.788] the stream's own decoder is lossless at 44100 Hz; Music said 96000 Hz for the track
+      [2791.169]   Music was paused by the listener (before or during the switch): stays paused; switch 144 done 2.535 s after the request
+      [2798.841] source depth: no window on the 24-bit grid within 10.2 s of the lossless decoder; measuring anyway
+      [2803.634] Music idle 15 s: stepping aside (DAC released; the default output stays on the virtual device)
+      [2803.916] decoder log stream restarted: stepping aside (decoder log stream running, started 327 s ago, last line 13 s ago)
+D3b t1=3.7 t2=0.85 PASS (window not hit)
+D3b t1=2.9 t2=0.45 PASS (window not hit)

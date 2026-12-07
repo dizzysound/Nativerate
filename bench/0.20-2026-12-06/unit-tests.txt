@@ -1,0 +1,297 @@
+ok   no decoder history is not lossy
+ok   reused lossy decoder is lossy
+ok   settings that change samples are not lossy
+ok   started lossy is lossy
+ok   lossless upgrade, settings change samples: not lossy
+ok   lossless upgrade, nothing changes samples: lossy
+ok   known source is not guessed
+ok   settings not read without a lossy decoder
+ok   subscription stream
+ok   downloaded subscription track
+ok   stream with empty library info
+ok   stream with missing value status
+ok   local file, no cloud status
+ok   matched, not downloaded
+ok   matched, downloaded
+ok   uploaded
+ok   purchased
+ok   Sound Check on line parses
+ok   Sound Check off line parses
+ok   other lines do not parse
+ok   scalar 0.434 changes samples
+ok   scalar 1.000 leaves samples alone
+ok   no line: unknown
+ok   a line but no track start: unknown
+ok   the line logged before the track started is its line
+ok   a later line is the next track's: the playing track stays scaled
+ok   the menu line stays the scaled one
+ok   the next track starts: its own line (pre-rolled) is unity
+ok   a line within the grace after the start is the track's
+ok   a line past the grace is the next track's, and this one has none: unknown
+ok   the next track's pre-rolled line (scaled, logged at 410) is its own
+ok   a new track with no line of its own does not inherit the prior track's scalar
+ok   unity prior track, new track with no line: unknown, not unity
+ok   scaled prior track, new track with no line: unknown, not scaled
+ok   the first track's line is the one before it started, not a late one
+ok   first start: a stale pre-start line is ignored, the track's own line stands
+ok   first start: only a stale line means unknown
+ok   first start: a line 9 s before the start is the track's
+ok   first start: a line 9 s before the start is taken even if it was the earlier track's late setup (known limit)
+ok   scaled wins among the track's lines
+ok   and is the menu's line
+ok   fast skip: B's scaled line inside A's grace is B's
+ok   skip after the grace, A had its own line: B still scaled
+ok   A's only line is its late setup: B does not inherit it
+ok   fast skip with a unity line: unknown, not unity
+ok   consecutive fast skips: C's scaled line inside B's grace is C's
+ok   a fourth track with no line of its own stays unknown
+ok   after Music quits: nothing known
+ok   the new process's first line, no track yet: unknown, not the old scalar
+ok   then its own line decides
+ok   a later scaled line of another item does not scale the playing track
+ok   #98 SoundCheckPref absent -> .absent & enabled
+ok   #98 SoundCheckPref Int 0 -> .off & disabled
+ok   #98 SoundCheckPref Bool false -> .off & disabled
+ok   #98 SoundCheckPref Int 1 -> .on & enabled
+ok   #98 SoundCheckPref Bool true -> .on & enabled
+ok   #98 alac parses lossless 96k/24-bit
+ok   #98 qlac parses lossless 44.1k nil-bits
+ok   #98 flac parses lossless 192k/24-bit
+ok   #96/#98 lpcm parses lossless 44.1k/16-bit
+ok   #98 aac with 'playback'/'black'/'place' is NOT lossless
+ok   #98 zero Hz rejected
+ok   #103 SoundCheckLine parses scalar AFTER Sound Check on/off
+ok   #103 rapid skip: Track B's own post-start unity line beats Track A's ambiguous late scaled line
+all passed
+ok   ready at once
+ok   ready at once: one wait
+ok   ready at once: nothing said
+ok   settles late
+ok   settles late: waits
+ok   settles late: said once
+ok   never settles
+ok   never settles: two waits
+ok   never settles: said once
+ok   extra wait covers 54.8 s
+ok   normal fill
+ok   twice the target
+ok   past twice the target
+ok   full ring
+ok   full ring, boundary pending
+ok   no target
+ok   cancelled
+ok   cancelled: one wait
+ok   cancelled: nothing said
+ok   untouched: not paused by listener
+ok   untouched: first poll is due at once
+ok   untouched: a Paused notice and a paused poll are not the listener's
+ok   untouched: next poll not before the interval
+ok   untouched: polls again after it
+ok   untouched: still not the listener's
+ok   paused at start: listener's
+ok   paused by the caller: not the listener's
+ok   stopped at start: not playing
+ok   old Playing: not a play
+ok   play: script runs
+ok   play: not asked again at once
+ok   play: our pause's Paused notices are nothing
+ok   play only: plays at the end
+ok   pause after play: script runs
+ok   pause after play: listener paused
+ok   pause after play: stays so on later polls
+ok   play again: script runs
+ok   play again: plays at the end
+ok   quick play and pause: script runs
+ok   quick play and pause: listener paused
+ok   echo Playing: script runs
+ok   echo Playing: not the listener's pause
+ok   echo Playing: still not, on later polls
+ok   echo Playing, playing: script runs
+ok   echo Playing, playing: wants it playing
+ok   echo after a re-pause: script runs
+ok   echo after a re-pause: not the listener's
+ok   play after the window: script runs
+ok   play after the window: listener paused
+ok   play and pause after polls: script runs
+ok   play and pause after polls: listener paused
+ok   echo after polls: script runs
+ok   echo after polls: not the listener's
+ok   play before the first pause: plays at the end
+ok   pause before the re-pause: script runs
+ok   pause before the re-pause: listener paused
+ok   pause+play before the first pause: not paused
+ok   pause+play before the first pause: still not paused
+ok   duplicate Playing: one script
+ok   duplicate Playing: late copy covered by the script
+ok   duplicate Playing: not a listener pause
+ok   failed script: asked
+ok   failed script: not at once
+ok   failed script: asked again
+ok   failed script: the listener paused meanwhile
+ok   failed first script: not known yet
+ok   failed first script: poll
+ok   failed first script: paused by the listener
+ok   poll finds playing: script runs
+ok   poll finds playing: listener wants it playing
+ok   final: nothing pending, still a script
+ok   final: Music paused, not the listener's
+ok   final: pending Playing, script
+ok   final: the listener paused
+ok   final: pending after a failure, inside the interval
+ok   final: wants it playing
+ok   missed Playing at the end: final look runs
+ok   missed Playing at the end: wants it playing
+ok   caller pause, first script failed: poll
+ok   caller pause, first script failed: not the listener's
+ok   caller pause, first script failed: final look
+ok   caller pause, first script failed: still not the listener's
+ok   fast forwarding is playing
+ok   paused is not playing
+ok   start: begin accepted
+ok   start: begin returned without waiting
+ok   start: busy while running
+ok   start: second begin refused
+ok   start: nothing to take while running
+ok   start: result delivered
+ok   start: free after take
+ok   start: nothing left to take
+ok   start: a failed start delivers nil, not 'still running'
+ok   start: begin accepted again
+ok   abandon: free at once while the work hangs
+ok   abandon: nothing orphaned yet
+ok   abandon: late result goes to orphan
+ok   abandon: late result is not left to take
+ok   abandon: a result already waiting goes to orphan
+ok   abandon: and is gone
+ok   abandon: a failed start orphans nothing
+ok   abandon: a new start is refused while the old work still hangs
+ok   abandon: refused begin ran nothing
+ok   abandon: old start's result orphaned, not taken
+ok   abandon: a new start is accepted once the old work returned
+ok   abandon: new start's result is taken
+ok   abandon: never two works at once
+ok   abandon: nothing stale to take
+ok   abandon: a start is accepted after a waiting result was orphaned
+ok   handoff: a new start is refused during the orphan hand-over
+ok   handoff: a new start is accepted after the hand-over
+ok   handoff: still refused while the second start's work hangs
+ok   handoff: accepted once the second start's work returned
+all passed
+ok   free slot begins
+ok   running slot is not started twice
+ok   stop waits for a live thread
+ok   the end frees the slot
+ok   slot is free after a clean stop
+ok   start after a clean stop begins
+ok   stop waits
+ok   timed-out thread keeps the slot
+ok   start while the old thread lives is deferred, not begun
+ok   a second start is deferred too
+ok   the old thread's end asks for the deferred start
+ok   slot is free after the late end
+ok   the deferred start now begins
+ok   deferred start is recorded
+ok   a repeated stop does not wait again
+ok   the stop cancelled the deferred start
+ok   an end with nothing deferred does not restart
+ok   slot is free after a self-ended thread
+ok   real thread: begin
+ok   real thread: stop waits
+ok   real thread: wait times out while it lives
+ok   real thread: start is deferred
+ok   real thread: still alive for a repeated stop
+ok   real thread: the same group reports the end later
+ok   real thread: the end restarts
+osascript_runner: ok
+ok   #83 timeout: call order
+ok   #83 timeout: releasedHog
+ok   #83 timeout: finalHogOwner
+ok   #83 timeout: mixableStatus
+ok   #83 timeout: defaultStatus
+ok   #83 timeout: shouldClearOwnsOutput
+ok   #83 failed hog release: call order
+ok   #83 failed hog release: mixable skipped
+ok   #83 failed hog release: default skipped
+ok   #83 failed hog release: keeps ownsOutputKey
+ok   #83 foreign hog: call order
+ok   #83 foreign hog: keeps ownsOutputKey
+ok   #83 post-crash: call order
+ok   #83 post-crash: releasedHog
+ok   #83 post-crash: clears ownsOutputKey
+ok   #83 setMixable failure: call order
+ok   #83 setMixable failure: keeps ownsOutputKey
+ok   #85 supports Float32
+ok   #85 rejects Float64
+ok   #85 rejects 8-bit PCM
+ok   #85 rejects unsigned int
+ok   #85 rejects big-endian int
+ok   #85 rejects big-endian float
+ok   #85 rejects mono
+ok   #85 supports Int16
+ok   #85 supports Int24 packed
+ok   #85 supports Int24 in 32
+ok   #85 supports Int32
+ok   #85 tie-break: non-mixable integer beats non-mixable float32
+ok   #85 tie-break: picked is signed int
+ok   #85 tie-break: Int32 beats Int24
+ok   #85 wantBits=16 picks non-mixable Int16
+ok   #85 unhogged picks mixable Float32
+ok   #85 unhogged is mixable float
+ok   #85 only unsupported formats -> nil
+ok   #85 multi-stream selects stream 2 for preferred (3,4)
+ok   #85 multi-stream selects stream 3 for preferred (7,8)
+ok   #85 cross-stream preferred falls back safely inside stream 1
+ok   #85 Float64 bits does not wrap to 0
+ok   #85 Float64 bytes is 8
+ok   #85 Float64 marked muted (unsupported)
+ok   #85 streamStart round-trips
+ok   #85 streamChCount round-trips
+ok   #85 8-bit PCM: head canary intact
+ok   #85 8-bit PCM: payload cleanly zeroed
+ok   #85 8-bit PCM: tail canary intact (no heap overflow)
+ok   #85 NaN/Inf in Int16 -> 0 (not -32768)
+ok   #85 NaN/Inf in Int24 -> 0 (not -8388608)
+ok   #85 NaN/Inf in Int32 -> 0 (not Int32.min)
+ok   #85 NaN/Inf in Float32 -> 0
+ok   #85 muted 24-bit preserves bytes=3
+ok   #85 muted 24-bit isMuted=true
+ok   #85 muted 16-bit preserves bytes=2
+ok   #85 muted 24-bit multi-stream exact frameCount
+ok   #85 unmuted 24-bit multi-stream exact frameCount
+ok   #85 multi-stream write zeroes unconfirmed stream 0
+ok   #85 multi-stream write populates confirmed stream 1
+ok   #85 muted 16-bit multi-stream exact frameCount
+ok   #85 misrouted channels outside confirmed stream never write to stream 0
+ok   #85 misrouted channels leave stream 1 zeroed
+ok   #86 asymmetric DAC: picks 96kHz (not nil)
+ok   #86 asymmetric DAC: picks smallest bits >= 16 at 96kHz (24-bit)
+ok   #86 ranged DAC (mSampleRate==0): substitutes target rate 88200
+ok   #86 Exclusive Mode neededRate sees non-mixable-only 192kHz
+ok   #86 standard mode skips non-mixable-only 192kHz
+ok   #86 20-bit ALAC picks 24-bit (not 16-bit)
+ok   #86 ignores non-PCM (AC3)
+ok   #86 multiples: 22.05kHz upsamples to 44.1kHz (not 48kHz)
+ok   #86 multiples: 11.025kHz upsamples to 44.1kHz (not 48kHz)
+ok   #86 multiples: 44.1kHz on [48k, 88.2k, 96k] upsamples to 88.2kHz (not 48kHz)
+ok   #86 multiples: 192kHz on [44.1k, 48k, 88.2k, 96k] downsamples to 96kHz
+ok   #86 DACFormatPolicy.same distinguishes mixable vs non-mixable
+ok   #86 DACFormatPolicy.same distinguishes float vs int at same rate/bits
+ok   #86 DACFormatPolicy.same matches identical formats
+ok   #86 ls/dac intersection: 384kHz DAC snaps to 192kHz
+ok   #86 ls/dac intersection: 32kHz DAC with preferMultiples picks exact 3x multiple 96kHz
+ok   #86 ls/dac intersection: 32kHz DAC without preferMultiples picks nearest common rate 44.1kHz
+ok   #92 VStamp initially nil
+ok   #92 VStamp sample round-trip
+ok   #92 VStamp host round-trip
+ok   #92 VStamp scalar round-trip
+ok   #92 VStamp concurrent seqlock never tears tuple
+ok   #92 GapHistory empty -> nil
+ok   #92 GapHistory earliest after wrap
+ok   #92 GapHistory ignores gaps <= readPos
+ok   #93 mixableFormat picks Float32 at current 96kHz
+ok   #93 mixableFormat clears non-mixable flag
+ok   #93 mixableFormat picks float32
+ok   #93 mixableFormat substitutes current rate for ranged mixable format
+ok   #93 mixableFormat returns nil if no mixable formats exist
+all passed
+./scripts/tests/run.sh  2.44s user 0.97s system 72% cpu 4.686 total

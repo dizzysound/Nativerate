@@ -1,0 +1,39 @@
+17:09:44.590 play ref_44100_16.wav rc=0
+17:10:03.004 left ref_44100_16 after 19 s (stopped||)
+17:10:03.020 DAC after: 44100.0
+17:10:05.280 play ref_96000_24.wav rc=0
+17:10:23.575 left ref_96000_24 after 18 s (stopped||)
+17:10:23.589 DAC after: 96000.0
+17:10:26.336 play ref_48000_16.wav rc=0
+17:10:44.058 left ref_48000_16 after 18 s (stopped||)
+17:10:44.075 DAC after: 48000.0
+17:10:46.603 play ref_192000_24.wav rc=0
+17:11:08.066 left ref_192000_24 after 22 s (stopped||)
+17:11:08.084 DAC after: 192000.0
+17:11:10.346 play ref_88200_16.wav rc=0
+17:11:29.530 left ref_88200_16 after 19 s (stopped||)
+17:11:29.544 DAC after: 88200.0
+17:11:32.196 play ref_176400_24.wav rc=0
+17:11:50.225 left ref_176400_24 after 18 s (stopped||)
+17:11:50.242 DAC after: 176400.0
+17:11:52.754 play ref_44100_24.wav rc=0
+17:12:10.735 left ref_44100_24 after 18 s (stopped||)
+17:12:10.751 DAC after: 44100.0
+17:12:13.195 play ref_192000_16.wav rc=0
+17:12:32.806 left ref_192000_16 after 19 s (stopped||)
+17:12:32.822 DAC after: 192000.0
+17:12:35.132 play ref_48000_24.wav rc=0
+17:12:52.844 left ref_48000_24 after 17 s (stopped||)
+17:12:52.861 DAC after: 48000.0
+17:12:55.461 play ref_96000_16.wav rc=0
+17:13:13.192 left ref_96000_16 after 18 s (stopped||)
+17:13:13.207 DAC after: 96000.0
+17:13:15.751 play ref_176400_16.wav rc=0
+17:13:37.485 left ref_176400_16 after 22 s (stopped||)
+17:13:37.499 DAC after: 176400.0
+17:13:39.738 play ref_88200_24.wav rc=0
+17:13:57.447 left ref_88200_24 after 18 s (stopped||)
+17:13:57.461 DAC after: 88200.0
+relaunch 1: [  0.775] DAC ready after 0.506 s: phys 88200.0 Hz 16 ch 32 bit flags 76 / virt 88200.0 Hz; prev log end: [724.548] engine stopped
+relaunch 2: [  0.773] DAC ready after 0.510 s: phys 88200.0 Hz 16 ch 32 bit flags 76 / virt 88200.0 Hz; prev log end: [  6.412] engine stopped
+relaunch 3: [  0.834] DAC ready after 0.512 s: phys 88200.0 Hz 16 ch 32 bit flags 76 / virt 88200.0 Hz; prev log end: [  6.461] engine stopped

@@ -1,0 +1,9 @@
+shared track id 398085 of user playlist id 398058 of source id 61
+R2b 0: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.87, 1.05, 1.67, 0.89, 0.96]
+R2b 1: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [1.1, 0.41, 0.97, 1.17, 1.45]
+R2b 2: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.26, 0.62, 0.25, 1.48, 1.28]
+R2b 3: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.17, 1.77, 1.74, 1.21, 1.15]
+R2b 4: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.37, 0.13, 1.0, 0.2, 0.42]
+R2b 5: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.51, 0.15, 0.89, 0.85, 1.53]
+R2b 6: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.98, 1.19, 0.95, 1.23, 0.88]
+R2b 7: u_48000_24_a           paused pos 0.0 DAC 96000 want 48000 gaps [0.57, 1.8, 1.79, 1.53, 1.3]

@@ -1,0 +1,19 @@
+[  0.000] log started 2026-12-06 16:38:03.981 -06:00; Nativerate 0.20.2 (build 17, commit 0dbed51), com.dizzysound.Nativerate; macOS Version 27.2.1 (Build 26B131), Mac17,8
+[  0.001] engine started (virtual device)
+[  0.001] debug recording to /Users/chrisgillespie/Work/2026-12-06-nativerate-0.20.2-bench/vrec/p3.* (420 s)
+[  0.003] microphone permission: granted
+[  0.098] attached (pid 51436): 0
+[  0.103] default output -> virtual device: 0
+[  0.107] virtual device 127 @ 44100.0 Hz; scalar reset 0
+[  0.116] A: output streams off: 0
+[  0.136] start A: 0
+[  0.140] DAC MT 48 (AppleUSBAudioEngine:Neumann:Neumann MT48:010085:1,2) @ 96000.0 Hz, stream 121 (ch 1-16, stereo 1/2), hog owner -1, my pid 51436
+[  2.147] DAC was still running for another client; STILL running after 2.007 s
+[  5.253] paused Music again: DAC STILL running after 3.015 s
+[  5.254] not taking the DAC while another client plays to it
+[  5.353] virtual device latency -> 0 frames: 0
+[  5.353] virtual device scalar reset: 0
+[  5.358] default output restored to MT 48: 0
+[  8.383] default output after 3.0 s: MT 48
+[  8.384] detached (pid 0): 0
+[  8.393] setup failed; engine idle until it is turned off

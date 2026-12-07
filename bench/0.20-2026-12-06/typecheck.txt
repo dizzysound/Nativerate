@@ -1,0 +1,55 @@
+Fetching https://github.com/rnine/SimplyCoreAudio.git from cache
+Fetched https://github.com/rnine/SimplyCoreAudio.git from cache (0.68s)
+Fetching https://github.com/dizzysound/mediaremote-adapter from cache
+Fetched https://github.com/dizzysound/mediaremote-adapter from cache (0.30s)
+Fetching https://github.com/apple/swift-atomics.git from cache
+Fetching https://github.com/JohnSundell/Sweep.git from cache
+Fetched https://github.com/JohnSundell/Sweep.git from cache (0.32s)
+Fetched https://github.com/apple/swift-atomics.git from cache (0.33s)
+Computing version for https://github.com/JohnSundell/Sweep.git
+Computed https://github.com/JohnSundell/Sweep.git at 0.4.0 (0.71s)
+Computing version for https://github.com/apple/swift-atomics.git
+Computed https://github.com/apple/swift-atomics.git at 0.0.3 (0.32s)
+Creating working copy for https://github.com/apple/swift-atomics.git
+Working copy of https://github.com/apple/swift-atomics.git resolved at 0.0.3
+Creating working copy for https://github.com/dizzysound/mediaremote-adapter
+Working copy of https://github.com/dizzysound/mediaremote-adapter resolved at 2e59752c337a66c532b5e70082427b09a8d63759
+Creating working copy for https://github.com/JohnSundell/Sweep.git
+Working copy of https://github.com/JohnSundell/Sweep.git resolved at 0.4.0
+Creating working copy for https://github.com/rnine/SimplyCoreAudio.git
+Working copy of https://github.com/rnine/SimplyCoreAudio.git resolved at 343d463cffef1f30458d02ce2dc441138e9e0134
+Building for debugging...
+[Pre-planning 1 / 304]
+[Finalizing plan]
+[68 / 125]
+[84 / 138]
+[97 / 164]
+[101 / 164]
+[123 / 220]
+[139 / 234]
+[143 / 268]
+[144 / 268] Atomics
+[156 / 268]
+[174 / 269]
+[180 / 269]
+[188 / 269]
+[193 / 294]
+[204 / 294]
+[210 / 294]
+[232 / 294]
+[238 / 294]
+[258 / 294] SimplyCoreAudio
+[262 / 294] SimplyCoreAudio
+[268 / 294] SimplyCoreAudio
+[272 / 294] SimplyCoreAudio
+[285 / 295] MediaRemoteAdapter
+[285 / 295] Nativerate-product
+[292 / 322]
+[296 / 322]
+[315 / 322] Nativerate-product
+[316 / 322] Nativerate-product
+[317 / 322] Nativerate-product
+[318 / 322] Nativerate-product
+[320 / 322] Nativerate-product
+Build complete! (6.97 sec)
+./scripts/typecheck/check.sh  34.07s user 9.41s system 360% cpu 12.070 total

@@ -1,0 +1,13 @@
+13:10:58 playlist 'Nativerate Bench 2026-12-06-1310' started rc=0
+13:11:15 left ref_44100_16 after 17 s (playing|ref_96000_24)
+13:11:34 left ref_96000_24 after 19 s (playing|ref_96000_16)
+13:11:44 left ref_96000_16 after 10 s (playing|ref_48000_16)
+13:11:51 left ref_48000_16 after 7 s (playing|ref_192000_24)
+13:12:11 left ref_192000_24 after 20 s (paused|ref_88200_16)
+13:12:26 left ref_88200_16 after 15 s (playing|ref_88200_24)
+13:12:41 left ref_88200_24 after 15 s (playing|ref_176400_24)
+13:12:50 left ref_176400_24 after 9 s (playing|ref_44100_24)
+13:13:03 left ref_44100_24 after 13 s (playing|ref_44100_16)
+13:13:13 left ref_44100_16 after 10 s (stopped|)
+13:13:13 DAC after: 44100.0
+exit=0

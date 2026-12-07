@@ -1,0 +1,41 @@
+[  0.000] log started 2026-12-06 16:15:41.118 -06:00; Nativerate 0.20.2 (build 17, commit 0dbed51), com.dizzysound.Nativerate; macOS Version 27.2.1 (Build 26B131), Mac17,8
+[  0.001] engine started (virtual device)
+[  0.001] at launch: recovering the output after an unclean exit: DAC MT 48, mixable 0, default output (was Nativerate) 0
+[  0.001] microphone permission: granted
+[  0.179] attached (pid 37959): 0
+[  0.181] virtual device 127 @ 48000.0 Hz; scalar reset 0
+[  0.183] A: output streams off: 0
+[  0.189] start A: 0
+[  0.190] DAC MT 48 (AppleUSBAudioEngine:Neumann:Neumann MT48:010085:1,2) @ 48000.0 Hz, stream 121 (ch 1-16, stereo 1/2), hog owner -1, my pid 37959
+[  0.191] hog DAC: 0, hogged
+[  0.194] DAC format -> 48000.0 Hz 16 ch 32 bit flags 76: 0
+[  0.195] virtual device latency -> 0 frames: 0
+[  0.198] B: DAC inputs off: 0
+[  0.366] start B: 0
+[  0.877] DAC ready after 0.509 s: phys 48000.0 Hz 16 ch 32 bit flags 76 / virt 48000.0 Hz 16 ch 32 bit flags 76
+[  0.879] volume: DAC has no settable output volume; the volume keys change nothing (audio stays at unity); mute outputs silence; slider -> 1.0000: 0, mute -> 0: 0
+[  0.881] B writes int32 in 4 bytes, channels 1/2 (stream ch 1-16) (virtual format 48000.0 Hz 16 ch 32 bit flags 76)
+[  0.881] format listeners: 0 0
+[  0.882] other apps and alert sounds: MacBook Pro Speakers (built-in speakers (automatic))
+[  1.050] playerInfo: Playing Supernaut
+[  2.345] new track Supernaut: Music gave no sample rate for it within 1.294 s; using the decoder lines
+[  2.436] new track Supernaut: no decoder line for it yet; holding at the gate until one comes (3 s)
+[  2.436] decoder: 48000.0 Hz (lossless)
+[  2.437] new track Supernaut: decoder 48000.0 Hz lossless (seen -0.083 s before Playing), DAC 48000 Hz
+[  2.437] gate released (same rate) < 10 ms after the output started
+[  2.438] Integer Mode: 24-bit asked for, but the DAC has no 24-bit integer format; current format
+[  2.438] playerInfo: Paused Supernaut
+[  2.438] playerInfo: Paused Supernaut
+[  2.438] playerInfo: Playing Supernaut
+[  2.438] gate released (same track) < 10 ms after the output started
+[  2.440] music only: 'LSmx' = 42555 (Music; was 0): 0
+[  2.440] clock: DAC scalar 0.999988 not steady yet; following it until the lock
+[  2.441] other apps -> MacBook Pro Speakers at 48000 Hz (AVAudioEngine + varispeed; target fill 2400 frames)
+[  2.441] lip sync: other apps' delay 4222 frames = player ring 2400 + MacBook Pro Speakers 1310 + loopback read 512
+[  2.442] virtual device latency -> 4222 frames: 0
+[  4.572] source depth from the samples: 24 bit (100975 of 101375 samples off the 16-bit grid, all on the 24-bit grid)
+[  6.181] clock: DAC scalar steady at 0.999988 after 3.7 s
+[  6.181] clock: ring at 107520 frames before the lock (target 24000); dropping the oldest down to the target
+[  6.181] clock lock: phase0 936086.194, fill 107520, cycles A 561 B 545
+[  9.953] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 2414 (target 2400), varispeed 0.999961, dry 0x, over 0; plug-in: ProcessOutput calls 1531281, Music's 226795, other apps' frames 667895680, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 198 cycles
+[ 20.145] other apps meter (10 s): loopback ch 3-4 peak silent, player out peak silent; other apps: fill 1943 (target 2400), varispeed 0.999935, dry 0x, over 0; plug-in: ProcessOutput calls 1533192, Music's 227751, other apps' frames 668384640, pid 42555; peak in 0.0000, read back 0.0000; time delta max 3159088 frames in 198 cycles

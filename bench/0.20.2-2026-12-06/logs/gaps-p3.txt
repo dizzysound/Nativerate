@@ -1,0 +1,33 @@
+== in: 19034112 frames
+in at   1324965 len   25179 (  262.3 ms @  96000) before  1160.2 Hz after  1001.3 Hz
+in at   2395900 len   10501 (  238.1 ms @  44100) before  2196.4 Hz after  1028.2 Hz
+in at   2420736 len   40448 (  421.3 ms @  96000) before  2191.4 Hz after   996.1 Hz
+in at   4765088 len   16995 (  177.0 ms @  96000) before  2203.1 Hz after  1136.7 Hz
+in at   4817408 len   19304 (  402.2 ms @  48000) before   503.9 Hz after   996.1 Hz
+in at   5988664 len   12337 (  257.0 ms @  48000) before  2197.3 Hz after  1019.5 Hz
+in at   6016000 len   88576 (  461.3 ms @ 192000) before  4031.2 Hz after   984.4 Hz
+in at   8408384 len   19140 (   99.7 ms @ 192000) before  1992.2 Hz after  1312.5 Hz
+in at   8509440 len   37376 (  423.8 ms @  88200) before   452.2 Hz after  1001.3 Hz
+in at  10663528 len   15771 (  178.8 ms @  88200) before  2196.4 Hz after  1324.3 Hz
+in at  10711552 len   20996 (  476.1 ms @  44100) before   597.5 Hz after  1200.5 Hz
+in at  11261704 len    6909 (  156.7 ms @  44100) before  2395.6 Hz after  1012.1 Hz
+in at  11293184 len   81920 (  464.4 ms @ 176400) before  4005.2 Hz after  1012.1 Hz
+in at  13491728 len   13303 (   75.4 ms @ 176400) before  1981.1 Hz after  1485.8 Hz
+in at  13558193 len  328271 ( 1860.9 ms @ 176400) before  1485.8 Hz after  1201.2 Hz
+in at  14453307 len    5063 (  105.5 ms @  48000) before  2396.5 Hz after  1365.2 Hz
+in at  14475474 len   23342 (  486.3 ms @  48000) before  1371.1 Hz after  1302.8 Hz
+in at  15027972 len    5885 (  133.4 ms @  44100) before  2594.8 Hz after  1227.4 Hz
+in at  15060480 len   42496 (  442.7 ms @  96000) before  2613.3 Hz after  1195.3 Hz
+in at  17406880 len   16484 (  171.7 ms @  96000) before  2601.6 Hz after  1148.4 Hz
+in at  17453989 len   22636 (  235.8 ms @  96000) before  1148.4 Hz after  1001.3 Hz
+== out: 20140032 frames
+out at   2507516 len  212228 ( 4812.4 ms @  44100) before  2196.4 Hz after   996.1 Hz
+out at   5023648 len   79304 (  826.1 ms @  96000) before  2203.1 Hz after   996.1 Hz
+out at   6254904 len  321736 ( 6702.8 ms @  48000) before  2197.3 Hz after   984.4 Hz
+out at   8880448 len  284352 ( 1481.0 ms @ 192000) before  1992.2 Hz after  1001.3 Hz
+out at  11281512 len   78236 (  887.0 ms @  88200) before  2196.4 Hz after  1200.5 Hz
+out at  11888904 len  298232 ( 6762.6 ms @  44100) before  2395.6 Hz after  1012.1 Hz
+out at  14303760 len  394160 ( 2234.5 ms @ 176400) before  1981.1 Hz after  1201.2 Hz
+out at  15264763 len  142341 ( 2965.4 ms @  48000) before  2396.5 Hz after  1302.8 Hz
+out at  15936260 len  221436 ( 5021.2 ms @  44100) before  2594.8 Hz after  1195.3 Hz
+out at  18461600 len  141425 ( 1473.2 ms @  96000) before  2601.6 Hz after  1001.3 Hz
