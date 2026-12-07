@@ -97,6 +97,33 @@ enum SourceInference {
         return line > until || announcedAt.map { line >= $0 } ?? false
     }
 
+    /// How long before a stream's deciding Playing a decoder line that came ahead of Music's announcement of the
+    /// track still counts as its own. Own lines came 0.22 s before; other tracks' lines were 1.1 s old or more.
+    static let lineJustBeforePlaying: TimeInterval = 0.5
+
+    /// #135: A stream's own line at another rate than Music gives for it, from before its deciding Playing, when no
+    /// line at Music's rate was taken as its own. Music's catalog rate can be wrong (One Slip, 48k, and Age of Anxiety
+    /// I, 96k, both said 44100), and with the DAC already there nothing holds and no later line comes. Its own line is
+    /// the first lossless one since Music announced it (a later one is the next track's), or else one just before the
+    /// Playing: Age of Anxiety I's decoder was set up as the next track of the one being skipped, before any notice
+    /// named it. Never a line at the previous track's rate, which that track's seek or handover logs on the way out
+    /// (one at Music's rate still counts: it keeps Music's).
+    static func streamLineOverMusicRate(_ lines: [(at: MonotonicInstant, format: DecoderInputFormat)], musicRate: Double, previousRate: Double?,
+                                        previousTrackAt: MonotonicInstant?, announcedAt: MonotonicInstant?,
+                                        playingAt: MonotonicInstant) -> (at: MonotonicInstant, format: DecoderInputFormat)? {
+        let candidates = lines.filter { l in
+            l.format.lossless && (l.format.rate != previousRate || l.format.rate == musicRate)
+                && l.at <= playingAt && (previousTrackAt.map { l.at > $0 } ?? true)
+        }
+        let sinceAnnounced = announcedAt.flatMap { a in candidates.first { $0.at >= a } }
+        let justBefore = candidates.last.flatMap { playingAt.timeIntervalSince($0.at) <= lineJustBeforePlaying ? $0 : nil }
+        guard let own = sinceAnnounced ?? justBefore, own.format.rate != musicRate else { return nil }
+        // ALAC logs a depthless 'qlac' line and the depth one with it
+        return candidates.last { l in
+            l.format.rate == own.format.rate && l.format.bits != nil && abs(l.at.timeIntervalSince(own.at)) <= lineJustBeforePlaying
+        } ?? own
+    }
+
     /// How long before a track's Playing a decoder line can be its own setup and still verify Music's rate for it
     /// (the depth test in the engine, depthTrusted, uses the same 3 s).
     static let ownLineGrace: TimeInterval = 3
