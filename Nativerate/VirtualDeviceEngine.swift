@@ -875,14 +875,8 @@ final class VirtualDeviceEngine {
             // switch took the engine's own pause for the listener's and left Music paused at the wrong rate
             if let up = pendingUpgrade, playing, !inRoutine, deferredTrackNotice == nil {
                 pendingUpgrade = nil
-                trackRate = up.rate
                 restartGridAwaiting(SourceInference.lossyRenditionAwait)
-                depthFromLine = up.bits != nil
-                depthAdopted = false
-                decisionLineAt = up.lineAt
-                setSource(up.bits, lossy: false)
-                upgradedToLossless = true
-                setWantBits(up.bits, lossless: true)
+                adoptUpgrade(up)
                 if let r = neededRate(up.rate) {
                     log("lossless decoder at \(up.rate) Hz after a lossy start or Music's rate for a stream; switching again")
                     switchRate(r, name: "(lossless upgrade)", tPlay: MonotonicInstant.now)
@@ -2389,6 +2383,17 @@ final class VirtualDeviceEngine {
         log("gate closed again after \(silent * 1000 / max(Int(curRate), 1)) ms of silence")
     }
 
+    /// The lossless decoder's rate and depth become the playing track's.
+    private func adoptUpgrade(_ up: (rate: Float64, bits: Int?, lineAt: MonotonicInstant)) {
+        trackRate = up.rate
+        depthFromLine = up.bits != nil
+        depthAdopted = false
+        decisionLineAt = up.lineAt
+        setSource(up.bits, lossy: false)
+        upgradedToLossless = true
+        setWantBits(up.bits, lossless: true)
+    }
+
     /// Music idle for `after` seconds: release the DAC (hog released, mixable, emulated mute undone), so
     /// it's free for other apps that pick it, and the Sound menu works (picking a hogged DAC there
     /// hangs Control Center). The default output stays on the virtual device, A keeps reading it and
@@ -2398,6 +2403,13 @@ final class VirtualDeviceEngine {
     /// go into the virtual device, where A drops them, and the take-back rewinds.
     private func stepAside(after: TimeInterval) {
         if armAt != nil || armedAt != nil || latchedAt != nil || latchZeros.load(ordering: .acquiring) > 0 { disarm("stepping aside") }
+        // An upgrade still waiting for Music to play (paused right after the track began) is the track's rate and
+        // source: the take-back keeps them. Dropped, the track resumed at Music's wrong rate and read lossy.
+        if let up = pendingUpgrade {
+            log("the track's lossless decoder is at \(Int(up.rate)) Hz; kept for the take-back")
+            adoptUpgrade(up)
+            resetGrid()
+        }
         lateArmAt = nil; awaiting = nil; pendingUpgrade = nil; musicRateUnverified = false
         log("Music idle \(Int(after)) s: stepping aside (DAC released; the default output stays on the virtual device)")
         // the hours of idle ahead are when a stream goes stale unnoticed
