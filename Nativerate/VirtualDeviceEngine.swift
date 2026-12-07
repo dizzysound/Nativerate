@@ -2516,9 +2516,11 @@ final class VirtualDeviceEngine {
         var name = activeInfo["Name"] as? String ?? "(current track)"
         log("playback began while stepped aside (\(name)); taking the output back")
         inRoutine = true
-        _ = scripts.pause()
-        var pausedAt = MonotonicInstant.now
-        _ = wait(1) { !self.playing }
+        // #123: where the listener is, read before the pause: the switch below rewinds to it. The position after
+        // the take-back is no measure of it: a pause Music missed kept it playing for seconds the rewind never
+        // subtracted (bench: paused 4.010, rewound to 5.613).
+        let positionAtTakeBack = scripts.position()
+        var pausedAt = confirmPause("resume", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: true).lastSendAt
         // Music's notices stay ignored through the setup and the rate decision: they echo our own
         // pause, which can take over 1 s (pastor Mac: Badlands' late Playing came after the wait, was
         // taken as a new track, and switched before the DAC was set up: NOT ready after 12 s).
@@ -2559,9 +2561,7 @@ final class VirtualDeviceEngine {
             name = activeInfo["Name"] as? String ?? "(current track)"
             trackChangedDuringTakeBack = true
             log("resume: track changed during take-back -> \(name); pausing and evaluating landed track")
-            _ = scripts.pause()
-            pausedAt = MonotonicInstant.now
-            _ = wait(1) { !self.playing }
+            pausedAt = confirmPause("resume (landed track)", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: false).lastSendAt
             pump()
             if let def2 = deferredTrackNotice {
                 deferredTrackNotice = nil
@@ -2583,8 +2583,7 @@ final class VirtualDeviceEngine {
             pid = Int64(truncatingIfNeeded: name.hashValue)
             activeAt = MonotonicInstant.now
             trackChangedDuringTakeBack = true
-            _ = scripts.pause()
-            pausedAt = MonotonicInstant.now
+            pausedAt = confirmPause("resume (current track)", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: false).lastSendAt
         }
         let isNewTrack = trackChangedDuringTakeBack || (pid == nil || pid != lastTrackID)
         let recent = decoderRates.last.flatMap { MonotonicInstant.now.timeIntervalSince($0.date) < 30 ? $0.rate : nil }
@@ -2659,7 +2658,38 @@ final class VirtualDeviceEngine {
         lastTrackID = pid
         lastNewTrackAt = activeAt
         inRoutine = false
-        switchRate(target, name: name, tPlay: activeAt, pausedAt: pausedAt, newTrack: isNewTrack)
+        switchRate(target, name: name, tPlay: activeAt, pausedAt: pausedAt, newTrack: isNewTrack, resumeAt: positionAtTakeBack)
+    }
+
+    /// #123: Confirms a pause just sent (`firstStatus`, its AppleEvent status, returned at `sentAt`): polls Music's
+    /// player state every 0.1 s and sends pause again while Music still plays 0.25 s after the last send, up to
+    /// three sends (StallPolicy.PauseConfirmation). `resent` is told of each resend with the state that called for
+    /// it. Logs the AppleEvent statuses and the number of sends when more than one was needed, a status was an
+    /// error, or the pause was not confirmed; always with `alwaysLog`. `lastSendAt`: when the last pause returned.
+    @discardableResult
+    private func confirmPause(_ what: String, firstStatus: OSStatus, sentAt: MonotonicInstant, alwaysLog: Bool,
+                              resent: (String?) -> Void = { _ in }) -> (paused: Bool, lastSendAt: MonotonicInstant) {
+        var confirm = StallPolicy.PauseConfirmation(sentAt: sentAt)
+        var statuses = [firstStatus]
+        var lastSendAt = sentAt
+        var decision = StallPolicy.PauseConfirmation.Decision.wait
+        while decision != .done && decision != .giveUp {
+            _ = wait(StallPolicy.PauseConfirmation.pollInterval) { self.shouldStop }
+            if shouldStop { break }
+            let state = scripts.playerState()
+            decision = confirm.observe(state: state, at: MonotonicInstant.now)
+            if decision == .resend {
+                statuses.append(scripts.pauseStatus())
+                lastSendAt = MonotonicInstant.now
+                resent(state)
+            }
+        }
+        let paused = decision == .done
+        if alwaysLog || confirm.sends > 1 || !paused || statuses.contains(where: { $0 != noErr }) {
+            let outcome = paused ? "confirmed" : shouldStop ? "not confirmed (turned off)" : "NOT confirmed: Music still playing"
+            log("\(what): pause \(outcome) \(ms(sentAt)) after the first send; sent \(confirm.sends == 1 ? "once" : "\(confirm.sends) times"), AppleEvent status \(statuses.map { String($0) }.joined(separator: ", "))")
+        }
+        return (paused, lastSendAt)
     }
 
     private func resumeSourceStatus() -> String {
@@ -2796,7 +2826,9 @@ final class VirtualDeviceEngine {
     }
 
     /// `pausedAt`: when Music was paused, if a caller paused it already (resume from idle).
-    private func switchRate(_ r: Float64, name: String, tPlay: MonotonicInstant, pausedAt: MonotonicInstant? = nil, newTrack: Bool = false) {
+    /// `resumeAt`: Music's position when a resume from idle began its take-back (#123): a resumed same track
+    /// rewinds to it (StallPolicy.resumePosition).
+    private func switchRate(_ r: Float64, name: String, tPlay: MonotonicInstant, pausedAt: MonotonicInstant? = nil, newTrack: Bool = false, resumeAt: Double? = nil) {
         guard !shouldStop else { return }
         let prev = inRoutine
         inRoutine = true
@@ -2826,7 +2858,16 @@ final class VirtualDeviceEngine {
         // listener paused after the Playing that brought us here. The rate still switches; Music stays
         // paused (it used to play again here).
         var watch = StallPolicy.ListenerWatch()
-        watch.pauseSent(prior: scripts.pauseIfPlaying(), to: MonotonicInstant.now, byCaller: pausedAt != nil)
+        let firstPause = scripts.pauseIfPlayingStatus()
+        let firstPauseAt = MonotonicInstant.now
+        watch.pauseSent(prior: firstPause.prior, to: firstPauseAt, byCaller: pausedAt != nil)
+        // #123: a pause sent here is confirmed from Music's state and sent again while it still plays (each resend
+        // goes to the watch as a pause that found Music playing); "paused again" below stays the safety net
+        if let st = firstPause.status {
+            confirmPause("switch \(switches)", firstStatus: st, sentAt: firstPauseAt, alwaysLog: false) { state in
+                watch.pauseSent(prior: state, to: MonotonicInstant.now, byCaller: pausedAt != nil)
+            }
+        }
         let reached = wait(1) { self.atBoundary.load(ordering: .acquiring) != 0 || self.shouldStop }
         if shouldStop {
             holdMusicPaused(&watch, final: true)
@@ -2909,22 +2950,19 @@ final class VirtualDeviceEngine {
         }
         let rawPos = scripts.position()
         let played = pauseTime.timeIntervalSince(tPlay) + 0.05
-        var startPos: Double?
-        if let pos = rawPos {
-            // measured to the pause, not to now: the paused position doesn't advance during the switch
-            var s = pos - played - 0.1
-            // A new track always restarts at 0.001 (0.001 is a real seek when position reads 0.000);
-            // a resumed same track rewinds to the start if within 2 s of it (#112).
-            if newTrack || s < 2 { s = 0.001 }
-            startPos = s
-            _ = scripts.setPosition(s)
-        }
+        // measured to the pause, not to now: the paused position doesn't advance during the switch. A resume from
+        // idle rewinds to the position read when its take-back began (#123). A new track always restarts at 0.001
+        // (0.001 is a real seek when position reads 0.000); a resumed same track rewinds to the start if within
+        // 2 s of it (#112).
+        let startPos = StallPolicy.resumePosition(positionAtTakeBack: resumeAt, current: rawPos, played: played, newTrack: newTrack)
+        if let s = startPos { _ = scripts.setPosition(s) }
         // never let Music start on whatever coreaudiod fell back to
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
         _ = scripts.play()
         // the play re-creates this track's decoder: that line is its own, not a next track's
         ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(1))
-        let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(String(format: "%.3f", rawPos ?? 0)), played ~\(String(format: "%.3f", played)) s)" } ?? "position unreadable (not rewound)"
+        let fromTakeBack = resumeAt.map { !newTrack ? ", take-back began at \(String(format: "%.3f", $0))" : "" } ?? ""
+        let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(rawPos.map { String(format: "%.3f", $0) } ?? "unreadable"), played ~\(String(format: "%.3f", played)) s\(fromTakeBack))" } ?? "position unreadable (not rewound)"
         log("  \(posDesc), play; switch \(switches) done \(ms(t)) after the request")
         confirmPlaying()
     }

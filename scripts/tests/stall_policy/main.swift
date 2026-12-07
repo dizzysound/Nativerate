@@ -318,5 +318,46 @@ var acceptedAfter = false
 waitFor { acceptedAfter = handoff.begin({ 16 }, orphan: note); return acceptedAfter }
 check("handoff: accepted once the second start's work returned", acceptedAfter, true)
 
+// MARK: - #123 Resume where Music stopped, and confirm the pause
+do {
+    func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-9 } ?? false }
+    // bench: paused at 4.010 when the take-back began; Music kept playing past the missed pause and read 5.764
+    // after the DAC take-back; the old formula rewound to 5.764 - 0.051 - 0.1 = 5.613, skipping 1.6 s
+    check("#123 same track: rewind to the take-back position minus 0.1", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: false), 3.910), true)
+    check("#123 take-back position unreadable: the old formula", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 5.764, played: 0.051, newTrack: false), 5.613), true)
+    check("#123 new track: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: 5.764, played: 0.051, newTrack: true), 0.001), true)
+    check("#123 under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: 1.5, current: 5.764, played: 0.051, newTrack: false), 0.001), true)
+    check("#123 old formula under 2 s: 0.001", near(StallPolicy.resumePosition(positionAtTakeBack: nil, current: 1.9, played: 0.051, newTrack: false), 0.001), true)
+    check("#123 both unreadable: not rewound", StallPolicy.resumePosition(positionAtTakeBack: nil, current: nil, played: 0.051, newTrack: false) == nil, true)
+    check("#123 only the take-back position: rewound to it", near(StallPolicy.resumePosition(positionAtTakeBack: 4.010, current: nil, played: 0.051, newTrack: false), 3.910), true)
+
+    // polls every 0.1 s after the first send; returns the decisions and the sends
+    func confirm(_ states: [String?]) -> ([StallPolicy.PauseConfirmation.Decision], Int) {
+        let t0 = MonotonicInstant(seconds: 100)
+        var c = StallPolicy.PauseConfirmation(sentAt: t0)
+        var out: [StallPolicy.PauseConfirmation.Decision] = []
+        for (i, st) in states.enumerated() {
+            let d = c.observe(state: st, at: t0.addingTimeInterval(StallPolicy.PauseConfirmation.pollInterval * Double(i + 1)))
+            out.append(d)
+            if d == .done || d == .giveUp { break }
+        }
+        return (out, c.sends)
+    }
+    var r = confirm(["paused"])
+    check("#123 paused at the first poll: done", r.0, [.done]); check("#123 paused at once: one send", r.1, 1)
+    r = confirm(["stopped"])
+    check("#123 stopped counts as paused", r.0, [.done])
+    r = confirm(["playing", "playing", "paused"])
+    check("#123 paused within 250 ms: no resend", r.0, [.wait, .wait, .done]); check("#123 paused within 250 ms: one send", r.1, 1)
+    r = confirm(["playing", "playing", "playing", "playing", "paused"])
+    check("#123 still playing after 250 ms: resend", r.0, [.wait, .wait, .resend, .wait, .done]); check("#123 resent once: two sends", r.1, 2)
+    r = confirm(Array(repeating: "playing", count: 20))
+    check("#123 never pauses: gives up after three sends", r.0, [.wait, .wait, .resend, .wait, .wait, .resend, .wait, .wait, .giveUp]); check("#123 never pauses: three sends", r.1, 3)
+    r = confirm(["fast forwarding", "fast forwarding", "fast forwarding", "paused"])
+    check("#123 fast forwarding is playing", r.0, [.wait, .wait, .resend, .done])
+    r = confirm([nil, nil, nil, "paused"])
+    check("#123 unreadable state: resent on the same schedule", r.0, [.wait, .wait, .resend, .done])
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

@@ -116,7 +116,13 @@ enum MusicAppleEvents {
 
     @discardableResult
     static func pause(timeout: TimeInterval = 2.0) -> Bool {
-        sendCommand(suiteMusic, eventPause, timeout: timeout) == noErr
+        pauseStatus(timeout: timeout) == noErr
+    }
+
+    /// The pause command's AppleEvent status (noErr, a timeout, procNotFound, or Music's own error), so a pause
+    /// Music did not act on can be told from one it never got (#123).
+    static func pauseStatus(timeout: TimeInterval = 2.0) -> OSStatus {
+        sendCommand(suiteMusic, eventPause, timeout: timeout)
     }
 
     static func playerState(timeout: TimeInterval = 2.0) -> String? {
@@ -522,14 +528,22 @@ final class RendererScripts {
         MusicAppleEvents.pause(timeout: timeout)
     }
 
+    /// The pause command's AppleEvent status (#123).
+    func pauseStatus() -> OSStatus {
+        MusicAppleEvents.pauseStatus(timeout: timeout)
+    }
+
     /// Pauses Music unless it is paused or stopped; returns the state it had just before the pause
     /// (nil if Music isn't running or didn't respond within the kernel timeout).
     func pauseIfPlaying() -> String? {
-        guard let state = MusicAppleEvents.playerState(timeout: timeout) else { return nil }
-        if StallPolicy.ListenerWatch.wasPlaying(state) {
-            _ = MusicAppleEvents.pause(timeout: timeout)
-        }
-        return state
+        pauseIfPlayingStatus().prior
+    }
+
+    /// As `pauseIfPlaying`, with the pause command's AppleEvent status (nil: no pause was sent).
+    func pauseIfPlayingStatus() -> (prior: String?, status: OSStatus?) {
+        guard let state = MusicAppleEvents.playerState(timeout: timeout) else { return (nil, nil) }
+        guard StallPolicy.ListenerWatch.wasPlaying(state) else { return (state, nil) }
+        return (state, MusicAppleEvents.pauseStatus(timeout: timeout))
     }
 
     func play() -> Bool {
