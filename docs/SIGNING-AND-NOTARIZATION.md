@@ -3,33 +3,33 @@
 With an Apple Developer Program membership, Nativerate and `LSOutput.driver` can be signed with **Developer ID** certificates, hardened with Apple's **Hardened Runtime**, and **notarized + stapled** so macOS Gatekeeper accepts them cleanly on any Mac.
 
 ## What Developer ID Signing Unlocks
-1. **Zero Gatekeeper warnings:** Users open `Nativerate.app` directly without right-click › Open or `xattr -dr com.apple.quarantine`.
-2. **Persistent macOS privacy (TCC) grants:** Microphone (virtual device loopback) and Automation (Music) permissions survive app updates because the designated requirement is anchored to your Team ID + bundle identifier rather than an ad-hoc CDHash.
+1. **No Gatekeeper workaround:** users open `Nativerate.app` without right-click › Open or `xattr -dr com.apple.quarantine` (macOS may still ask them to confirm opening a downloaded app).
+2. **Persistent macOS privacy (TCC) grants:** Microphone (virtual device loopback) and Automation (Music) permissions survive app updates because the designated requirement is anchored to your Team ID + bundle identifier rather than an ad-hoc CDHash. Users moving from an ad-hoc build are asked once more.
 3. **Seamless `SMAppService.mainApp` Launch-at-Login:** macOS displays your Developer ID name cleanly in System Settings › General › Login Items.
-4. **Signed & notarized HAL driver `.pkg`:** `LSOutput.driver` can be distributed either bundled inside `Nativerate.app` or as a standalone notarized macOS Installer package (`LSOutput-<version>.pkg`).
+4. **Optional signed driver `.pkg`:** `LSOutput.driver` ships inside `Nativerate.app`. With a Developer ID Installer certificate it can also be built as a standalone notarized package (`LSOutput-<driver-version>.pkg`); releases do not currently include one.
 
 ---
 
 ## One-Time Setup (~5 minutes)
 
 ### 1. Install Developer ID Certificates in Your Keychain
-You need two certificates from your Apple Developer account:
+From your Apple Developer account you need the first certificate; the second is only for the standalone driver package:
 - **Developer ID Application** — signs `Nativerate.app`, embedded `MediaRemoteAdapter.framework`, `LSOutput.driver`, and `.dmg` images.
-- **Developer ID Installer** — signs standalone `LSOutput-<version>.pkg` installer packages.
+- **Developer ID Installer** (optional) — signs standalone `LSOutput-<version>.pkg` installer packages.
 
-Create/download both in **Xcode › Settings › Accounts › [Your Apple ID] › Manage Certificates… › `+`** (or on [developer.apple.com/account/resources/certificates](https://developer.apple.com/account/resources/certificates)).
+Create/download them in **Xcode › Settings › Accounts › [Your Apple ID] › Manage Certificates… › `+`** (or on [developer.apple.com/account/resources/certificates](https://developer.apple.com/account/resources/certificates)).
 
 Verify they are installed:
 ```bash
 security find-identity -v -p basic | grep "Developer ID"
 ```
-You should see both:
+You should see the ones you installed:
 - `"Developer ID Application: Your Name (TEAMID1234)"`
 - `"Developer ID Installer: Your Name (TEAMID1234)"`
 
 ### 2. Store Notarization Credentials in Keychain
 1. Create an **App-Specific Password** at [account.apple.com](https://account.apple.com) (Sign-In and Security › App-Specific Passwords).
-2. Store it once in your macOS keychain under profile name `nativerate-notary`:
+2. Store it once in your macOS keychain under a profile name of your choice. The examples here use `nativerate-notary`; any name works if you pass the same one as `NOTARY_PROFILE`:
 ```bash
 xcrun notarytool store-credentials "nativerate-notary" \
   --apple-id "you@example.com" \
@@ -44,7 +44,7 @@ Update `DEVELOPMENT_TEAM` in `Nativerate.xcodeproj/project.pbxproj` (under both 
 
 ## Building a Signed & Notarized Release
 
-### Full Release (`.dmg` + `.zip` + standalone driver `.pkg`)
+### Full Release (`.dmg` + `.zip`, plus the driver `.pkg` with an Installer certificate)
 ```bash
 NOTARY_PROFILE="nativerate-notary" ./scripts/release.sh
 ```
@@ -53,14 +53,17 @@ This runs:
 2. Universal (`arm64` + `x86_64`) Xcode Release build of `Nativerate.app` with Hardened Runtime enabled.
 3. Inside-out Developer ID signing with secure timestamps (`--options runtime --timestamp`) for `LSOutput.driver`, `MediaRemoteAdapter.framework`, and `Nativerate.app` (using `Nativerate/Nativerate.entitlements`).
 4. Apple notarization (`xcrun notarytool submit --wait`), stapling (`xcrun stapler staple`), and Gatekeeper verification (`spctl --assess`).
-5. Signed, notarized, and stapled `dist/v<version>/Nativerate-<version>.dmg`, `Nativerate-<version>.zip`, and `LSOutput-<driver-version>.pkg`.
+5. Output in `dist/v<version>/`: `Nativerate-<version>.dmg` (signed, notarized, stapled), `Nativerate-<version>.zip` (the notarized and stapled app plus a `README.txt`) and, only if a Developer ID Installer certificate is found, `LSOutput-<driver-version>.pkg` (otherwise the script says it is skipping it).
 
-### App `.zip` Only (for Quick Bench Testing)
+Without `NOTARY_PROFILE` the script still signs but skips notarization and stapling; don't publish that output. `SKIP_TESTS=1` and `SKIP_PKG=1` skip those steps.
+
+### App `.zip` Only (written to `~/Desktop`)
 ```bash
 RELEASE=1 NOTARY_PROFILE="nativerate-notary" ./scripts/typecheck/make_xcode_dev_app.sh
 ```
 
 ### Standalone HAL Driver `.pkg` Only
+With `NOTARY_PROFILE` set, this needs both certificates and stops with an error without them.
 ```bash
 NOTARY_PROFILE="nativerate-notary" ./scripts/make_driver_pkg.sh
 ```
