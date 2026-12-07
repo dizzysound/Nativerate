@@ -183,6 +183,8 @@ building, testing and installing it by hand.
 - Music's AutoMix blends tracks, so a clean switch isn't possible; turn it off.
 - Rare: Music logs a stream's format more than 3 s after the track starts, and the track then plays
   at the wrong rate.
+- Rare: right after a skip, a stream can still play at the wrong rate, when Music's catalog rate for
+  it is wrong or the format line Music writes for another track is taken as its own.
 - The menu can read "lossy" for a fraction of a second when Music logs a stream's lossy format just
   before its lossless one.
 
