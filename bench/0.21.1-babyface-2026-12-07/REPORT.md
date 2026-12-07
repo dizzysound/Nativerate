@@ -5,7 +5,7 @@ MacBookPro18,3, macOS 27.2.1 (26B131), SIP on, RME Babyface Pro (USB). The relea
 Driver: `tools/bench.py`, run over SSH against the Mac's own Music library (Apple Music streams and local files; nothing was imported). It samples Music's state and the DAC's nominal rate about every 1.4 s. Logs: `logs/`; `engine-exclusive.log` is the one engine log covering every Exclusive Mode phase. No DAC output was recorded, so rate results are the DAC's nominal rate and the engine log.
 
 ## Verdict
-Exclusive Mode and Standard mode work on this Mac and DAC. Three defects were found: the driver installer (#132, fixed, PR #133 merged), a skipped-to stream's own decoder line being discarded (fix in PR #136), and a stream playing at Music's wrong catalog rate (#135, open).
+Exclusive Mode and Standard mode work on this Mac and DAC. Three defects were found: the driver installer (#132, fixed, PR #133 merged), a skipped-to stream's own decoder line being discarded (fixed, PR #136 merged), and a stream playing at Music's wrong catalog rate (#135, open).
 
 ## Driver installer (#132)
 0.21 dropped the `killall coreaudiod` fallback, and SIP refuses `launchctl kickstart` for coreaudiod, so installing the driver here ended in an error with the new files in place and coreaudiod not restarted. `sudo killall coreaudiod` cleared it. PR #133's installer has not been run through the administrator prompt.
@@ -57,7 +57,6 @@ The second row is how the code works: Standard mode reads Apple Lossless decoder
 ## Open
 - #135: wrong catalog rate and the stream's own line before Playing.
 - PR #133's installer has not been run live.
-- PR #136 is not merged.
 - The one underrun event above.
 - A depth verdict can be taken while the gate holds the output; it corrected itself both times.
 - One switch logged `played ~-0.475 s`: a switch queued behind an interrupted one reuses the earlier pause time. The rewind still went to 0.001 (read from the code; log text only).
