@@ -2188,7 +2188,8 @@ final class VirtualDeviceEngine {
         let rate = parsed.rate
         let lossless = parsed.lossless
         let bits = parsed.bits
-        if decoderRates.last?.rate != rate || at.timeIntervalSince(decoderRates.last!.date) > 0.5 {
+        let prevLine = decoderRates.last
+        if SourceInference.shouldLogDecoderLine(parsed, previous: prevLine.map { DecoderInputFormat(rate: $0.rate, bits: $0.bits, lossless: $0.lossless) }, sincePrevious: prevLine.map { at.timeIntervalSince($0.date) } ?? 0) {
             log("decoder: \(rate) Hz \(bits.map { "\($0)-bit " } ?? "")(\(lossless ? "lossless" : "lossy"))")
         }
         // Apple Music streams can start on a lossy 48k decoder and set up the lossless one seconds later.
@@ -2634,6 +2635,13 @@ final class VirtualDeviceEngine {
                 let fLossy = fileStats?.lossy ?? false
                 setSource(fileStats?.sourceBits, lossy: fLossy, known: fileStats != nil, reason: fLossy ? "resume from idle on lossy local file" : nil)
             }
+            // #125: one line with the source this branch decided, as handleInfo's "new track" line gives it: the
+            // decoder lines it was taken from may not all be in the log, so a reader can't rebuild it from them
+            let srcLine = losslessLine ?? ownLine
+            let srcFrom = losslessLine != nil ? "its lossless decoder line" : ownLine != nil ? "its decoder line" : fileStats != nil ? "file header" : "nothing (unknown)"
+            let srcRate = srcLine?.rate ?? fileStats?.sampleRate
+            let srcBits = srcLine?.bits ?? (srcLine == nil ? fileStats?.sourceBits : nil)
+            log("resume: new track \(name): source \(srcRate.map { "\(Int($0)) Hz " } ?? "")\(sourceKnown ? (sourceLossy ? "lossy" : "lossless") : "unknown")\(srcBits.map { ", \($0) bit" } ?? "") (from \(srcFrom))")
             newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
             // As for a new track, the track's own decoder lines can still come after the decision, also the
             // ones its rewind makes: they fill in the depth. Once its lossless line is in, the AAC decoder a

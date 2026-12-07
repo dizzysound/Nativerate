@@ -80,6 +80,16 @@ enum SourceInference {
     static func shouldDeferLossyDuringHold(lossless: Bool, holdingForStream: Bool) -> Bool {
         !lossless && holdingForStream
     }
+
+    /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
+    /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
+    /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same
+    /// rate ("Been Undone (Bright-Side Mix)", 24-bit ALAC at 44.1k) was parsed and used but never logged, and
+    /// the exported log showed only lossy lines for a lossless stream.
+    static func shouldLogDecoderLine(_ line: DecoderInputFormat, previous: DecoderInputFormat?, sincePrevious: TimeInterval) -> Bool {
+        guard let p = previous else { return true }
+        return p.rate != line.rate || p.lossless != line.lossless || p.bits != line.bits || sincePrevious > 0.5
+    }
 }
 
 /// Consistent parser for Music's `optimizeSongVolume` (Sound Check) preference across all call sites.

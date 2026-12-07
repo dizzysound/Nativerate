@@ -253,5 +253,21 @@ do {
     check("#122 lossy line when not holding for stream decides immediately", SourceInference.shouldDeferLossyDuringHold(lossless: false, holdingForStream: false), false)
 }
 
+// MARK: - #125 Log a decoder line whenever it says something new
+do {
+    let aac = DecoderInputFormat(rate: 44100, bits: nil, lossless: false)
+    let alac24 = DecoderInputFormat(rate: 44100, bits: 24, lossless: true)
+    let alac16 = DecoderInputFormat(rate: 44100, bits: 16, lossless: true)
+    let alac96 = DecoderInputFormat(rate: 96000, bits: 24, lossless: true)
+    check("#125 first line is logged", SourceInference.shouldLogDecoderLine(aac, previous: nil, sincePrevious: 0), true)
+    // Been Undone (Bright-Side Mix): the AAC line, then the ALAC line 0.1-0.4 s later at the same rate
+    check("#125 lossless line 0.2 s after a lossy one at the same rate is logged", SourceInference.shouldLogDecoderLine(alac24, previous: aac, sincePrevious: 0.2), true)
+    check("#125 lossy line 0.2 s after a lossless one at the same rate is logged", SourceInference.shouldLogDecoderLine(aac, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 another depth at the same rate is logged", SourceInference.shouldLogDecoderLine(alac16, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 another rate is logged", SourceInference.shouldLogDecoderLine(alac96, previous: alac24, sincePrevious: 0.2), true)
+    check("#125 the same line within 0.5 s is not logged again", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.2), false)
+    check("#125 the same line after 0.5 s is logged", SourceInference.shouldLogDecoderLine(alac24, previous: alac24, sincePrevious: 0.6), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
