@@ -82,36 +82,6 @@ final class VirtualOutputPlugin: ObservableObject {
         }
     }
 
-    /// Static AppleScript templates receiving all paths as `argv` items (zero shell or AppleScript string interpolation).
-    private static let installAppleScript = """
-    on run argv
-        set srcPath to quoted form of (item 1 of argv)
-        set dstPath to quoted form of (item 2 of argv)
-        set stagedPath to quoted form of (item 3 of argv)
-        set backupPath to quoted form of (item 4 of argv)
-        set promptText to item 5 of argv
-        set cmd to "/bin/rm -rf " & stagedPath & " " & backupPath & " && " & ¬
-            "/usr/bin/ditto " & srcPath & " " & stagedPath & " && " & ¬
-            "/usr/bin/xattr -cr " & stagedPath & " && " & ¬
-            "/usr/sbin/chown -R root:wheel " & stagedPath & " && " & ¬
-            "/bin/chmod -R a+rX " & stagedPath & " && " & ¬
-            "( [ ! -e " & dstPath & " ] || /bin/mv " & dstPath & " " & backupPath & " ) && " & ¬
-            "( /bin/mv " & stagedPath & " " & dstPath & " || ( [ ! -e " & backupPath & " ] || /bin/mv " & backupPath & " " & dstPath & "; exit 1 ) ) && " & ¬
-            "/bin/rm -rf " & backupPath & " && " & ¬
-            "/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod"
-        do shell script cmd with administrator privileges with prompt promptText
-    end run
-    """
-
-    private static let removeAppleScript = """
-    on run argv
-        set dstPath to quoted form of (item 1 of argv)
-        set promptText to item 2 of argv
-        set cmd to "/bin/rm -rf " & dstPath & " && /bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod"
-        do shell script cmd with administrator privileges with prompt promptText
-    end run
-    """
-
     /// Validates that the bundled HAL plug-in exists, contains its Mach-O binary and Info.plist,
     /// and has a safe file path free of control characters before requesting administrator elevation.
     static func validateBundledDriver(at url: URL) -> URL? {
@@ -128,7 +98,7 @@ final class VirtualOutputPlugin: ObservableObject {
 
     /// Installs (or replaces) the bundled plug-in atomically: validates the bundle, stages to `.new`
     /// with quarantine cleared (`xattr -cr`), `root:wheel` ownership, and world-readable permissions,
-    /// swaps atomically with rollback on failure, and restarts `coreaudiod` via `launchctl kickstart`.
+    /// swaps atomically with rollback on failure, and restarts `coreaudiod` (`DriverScripts`).
     /// Runs `done` on the main thread with success.
     func install(done: @escaping (Bool) -> Void) {
         guard !busy else { done(false); return }
@@ -141,7 +111,7 @@ final class VirtualOutputPlugin: ObservableObject {
         let staged = dst + ".new"
         let backup = dst + ".old"
         run(
-            script: Self.installAppleScript,
+            script: DriverScripts.install,
             arguments: [
                 src.path,
                 dst,
@@ -156,7 +126,7 @@ final class VirtualOutputPlugin: ObservableObject {
     func remove(done: @escaping (Bool) -> Void) {
         guard !busy else { done(false); return }
         run(
-            script: Self.removeAppleScript,
+            script: DriverScripts.remove,
             arguments: [
                 Self.installPath,
                 "Nativerate wants to remove its virtual output device. Audio restarts for a moment.",

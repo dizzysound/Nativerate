@@ -70,7 +70,8 @@ DST="/Library/Audio/Plug-Ins/HAL/LSOutput.driver"
 /usr/bin/xattr -cr "$DST" || true
 /usr/sbin/chown -R root:wheel "$DST"
 /bin/chmod -R a+rX "$DST"
-/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || true
+# macOS refuses the kickstart under SIP (14.4 and later)
+/bin/launchctl kickstart -kp system/com.apple.audio.coreaudiod || /usr/bin/killall coreaudiod || true
 exit 0
 EOF
 chmod +x "$SCRIPTS/postinstall"

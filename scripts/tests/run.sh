@@ -15,3 +15,5 @@ xcrun swiftc -o "$out/output_format" ../../Nativerate/OutputFormat.swift output_
 "$out/output_format"
 xcrun swiftc -o "$out/modernization" ../../Nativerate/MonotonicClock.swift ../../Nativerate/StallPolicy.swift ../../Nativerate/OutputFormat.swift ../../Nativerate/CoreAudioHAL.swift ../../Nativerate/MusicAppleEvents.swift ../../Nativerate/MusicLogObserver.swift modernization/main.swift
 "$out/modernization"
+xcrun swiftc -o "$out/driver_scripts" ../../Nativerate/DriverScripts.swift driver_scripts/main.swift
+"$out/driver_scripts"
