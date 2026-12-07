@@ -871,7 +871,9 @@ final class VirtualDeviceEngine {
             if now.timeIntervalSince(lastMusicOnly) >= 0.25 { lastMusicOnly = now; if !inRoutine { syncMusicOnly() } }
             tickLatchAndGate()
             if formatDirty.load(ordering: .acquiring) != 0 || now.timeIntervalSince(lastFormatCheck) >= 1 { lastFormatCheck = now; checkFormat() }
-            if let up = pendingUpgrade, playing, !inRoutine {
+            // not while a skip made during a switch waits for its turn: the upgrade is the skipped track's, and its
+            // switch took the engine's own pause for the listener's and left Music paused at the wrong rate
+            if let up = pendingUpgrade, playing, !inRoutine, deferredTrackNotice == nil {
                 pendingUpgrade = nil
                 trackRate = up.rate
                 restartGridAwaiting(SourceInference.lossyRenditionAwait)
