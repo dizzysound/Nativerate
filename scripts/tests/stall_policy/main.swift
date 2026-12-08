@@ -417,7 +417,7 @@ do {
 do {
     // Pause While Switching: a direct pause sent right after Playing can be ignored with noErr (#123, 8 of 12).
     // `confirm` drives the same poll/resend schedule with fakes for Music and the clock.
-    func run(_ states: [String?], cancelAfter: Int? = nil, sameTrack: Bool = true) -> StallPolicy.PauseConfirmation.Outcome {
+    func run(_ states: [String?], cancelAfter: Int? = nil, maxSends: Int = 3) -> StallPolicy.PauseConfirmation.Outcome {
         var t = MonotonicInstant(seconds: 100)
         var polls = 0
         var resendCount = 0
@@ -426,8 +426,8 @@ do {
             now: { t },
             sleep: { t = t.addingTimeInterval($0) },
             state: { defer { polls += 1 }; return polls < states.count ? states[polls] : "playing" },
+            maxSends: maxSends,
             resend: { resendCount += 1; return Int32(-1700 - resendCount) },
-            onSameTrack: { sameTrack },
             cancelled: { if let c = cancelAfter { return polls >= c } else { return false } })
     }
     var o = run(["paused"])
@@ -449,14 +449,13 @@ do {
             sleep: { _ in },
             state: { stopped = true; return "playing" },
             resend: { resends += 1; return 0 },
-            onSameTrack: { true },
             cancelled: { stopped })
         check("confirm: stop during the state query sends no pause", resends, 0)
         check("confirm: stop during the state query is cancelled", r.cancelled, true)
     }
-    // Music moved to another track (or the id is unreadable) before the retry: no app-wide pause is sent.
-    o = run([], sameTrack: false)
-    check("confirm: track changed sends no second pause", o, .init(paused: false, sends: 1, statuses: [0], cancelled: true))
+    // Standard Mode passes maxSends 1: the first pause is never repeated, an unconfirmed one gives up.
+    o = run([], maxSends: 1)
+    check("confirm: maxSends 1 sends no second pause", o, .init(paused: false, sends: 1, statuses: [0], cancelled: false))
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
