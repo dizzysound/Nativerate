@@ -141,7 +141,7 @@ Remove: menu Settings > Advanced > Exclusive Mode driver > Remove..., then delet
 If something goes wrong: menu About Nativerate > Export logs..., and send the zip with what you did.
 TXT
 # bench builds only: the tester brief from the private research repo (never in a RELEASE zip)
-"$(dirname "$0")/add_bench_brief.sh" "$OUT"
+./scripts/typecheck/add_bench_brief.sh "$OUT"
 TMPZIP="$DD/archive.zip"
 (cd "$OUT" && ditto -c -k --sequesterRsrc . "$TMPZIP")
 mv -f "$TMPZIP" "$DEST"
