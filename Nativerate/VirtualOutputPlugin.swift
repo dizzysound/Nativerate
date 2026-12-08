@@ -248,7 +248,7 @@ final class DriverUpdatePrompt: ObservableObject {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9, 1.2.1 = 10, 1.3.0 = 11, 1.4.0 = 12).
+    /// What an installed plug-in of this build lacks, newest last (builds: 1.1.4 = 6, 1.1.5 = 7, 1.1.6 = 8, 1.2.0 = 9, 1.2.1 = 10, 1.3.0 = 11, 1.4.0 = 12, 1.4.1 = 13).
     static func missing(installedBuild b: Int) -> [String] {
         var m: [String] = []
         if b < 6 { m.append("Other apps' sound is mixed into Music on the DAC, so playback isn't bit-perfect. Newer drivers send other apps and alert sounds to the Mac's speakers.") }
@@ -257,6 +257,7 @@ final class DriverUpdatePrompt: ObservableObject {
         if b < 9 { m.append("The device still appears as \"LosslessSwitcher\" in Sound settings; newer drivers name it Nativerate (1.2.0).") }
         if b < 11 { m.append("Older drivers can deadlock or drop rate switches under load and use blocking locks on the audio thread (fixed in 1.3.0).") }
         if b < 12 { m.append("Eliminates data races in clock-snapshot and zero-timestamp ring reads under concurrent audio I/O (fixed in 1.4.0).") }
+        if b < 13 { m.append("Fixes rate-change requests that could be lost, applied out of order, or leave the audio callback waiting on a paused writer (fixed in 1.4.1).") }
         return m
     }
 }
