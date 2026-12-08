@@ -200,6 +200,10 @@ class TrackBoundarySwitcher {
             sleep: { Thread.sleep(forTimeInterval: $0) },
             state: { MusicAppleEvents.playerState() },
             resend: { self.scripts.pauseStatus() },
+            onSameTrack: {
+                guard let live = MusicAppleEvents.currentTrackPersistentID() else { return false }
+                return StallPolicy.persistentID(fromHex: live) == StallPolicy.persistentID(fromHex: persistentID)
+            },
             cancelled: { self.isCancelled || self.isSuperseded(generation) || Defaults.preferRendererEngine })
         if confirmation.cancelled {
             print("[TrackBoundary] user took over or superseded while confirming the pause; not switching")

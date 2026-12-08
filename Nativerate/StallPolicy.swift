@@ -206,6 +206,7 @@ enum StallPolicy {
                             sleep: (TimeInterval) -> Void,
                             state: () -> String?,
                             resend: () -> Int32,
+                            onSameTrack: () -> Bool,
                             cancelled: () -> Bool) -> Outcome {
             var c = PauseConfirmation(sentAt: sentAt)
             var statuses = [firstStatus]
@@ -219,7 +220,14 @@ enum StallPolicy {
                 switch c.observe(state: current, at: now()) {
                 case .done: return Outcome(paused: true, sends: c.sends, statuses: statuses, cancelled: false)
                 case .giveUp: return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: false)
-                case .resend: statuses.append(resend())
+                case .resend:
+                    // A pause command is app-wide: it would stop whatever Music plays now. Music may have moved
+                    // on (skip, stream start) before Nativerate saw the notice, so the retry goes out only while
+                    // the track is still the one the first pause was for (an unreadable id counts as moved).
+                    guard onSameTrack() else {
+                        return Outcome(paused: false, sends: statuses.count, statuses: statuses, cancelled: true)
+                    }
+                    statuses.append(resend())
                 case .wait: break
                 }
             }
