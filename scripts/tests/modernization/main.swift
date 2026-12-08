@@ -66,6 +66,15 @@ do {
     check("#145 readChunk on closed fd -> nil (no crash)", MusicLogObserver.readChunk(fd: fds[0]) == nil, true)
 }
 
+// ensureStarted/subscribe must respect backoff and the circuit breaker (#145)
+check("#145 shouldSpawn: first start", MusicLogObserver.shouldSpawn(active: false, processRunning: false, retryPending: false, quickDeaths: 0), true)
+check("#145 shouldSpawn: running -> no", MusicLogObserver.shouldSpawn(active: true, processRunning: true, retryPending: false, quickDeaths: 0), false)
+check("#145 shouldSpawn: exited, no backoff -> yes", MusicLogObserver.shouldSpawn(active: true, processRunning: false, retryPending: false, quickDeaths: 0), true)
+check("#145 shouldSpawn: backoff pending -> no", MusicLogObserver.shouldSpawn(active: true, processRunning: false, retryPending: true, quickDeaths: 2), false)
+check("#145 shouldSpawn: at maxQuickDeaths -> yes", MusicLogObserver.shouldSpawn(active: true, processRunning: false, retryPending: false, quickDeaths: 5), true)
+check("#145 shouldSpawn: circuit breaker open -> no", MusicLogObserver.shouldSpawn(active: true, processRunning: false, retryPending: false, quickDeaths: 6), false)
+check("#145 shouldSpawn: start in flight -> no", MusicLogObserver.shouldSpawn(active: true, processRunning: false, retryPending: false, quickDeaths: 0, launching: true), false)
+
 check("#105 CA.ioThreadWorkgroup(0) -> nil", CA.ioThreadWorkgroup(0) == nil, true)
 check("#105 CA.array on unknown object -> empty", CA.array(0, CA.addr(kAudioDevicePropertyStreams), AudioStreamID.self).isEmpty, true)
 
