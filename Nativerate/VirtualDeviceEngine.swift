@@ -1344,6 +1344,7 @@ final class VirtualDeviceEngine {
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             confirmed = pf.mSampleRate == vf.mSampleRate
                 && pf.mSampleRate == curRate
+                && CA.nominal(ls) == curRate // B never runs against a virtual device that is still at another rate
                 && DACFormatPolicy.isSupportedFormat(vf)
                 && (nm
                     ? vf.mFormatFlags == pf.mFormatFlags && vf.mBitsPerChannel == pf.mBitsPerChannel && vf.mBytesPerFrame == pf.mBytesPerFrame
@@ -1455,8 +1456,12 @@ final class VirtualDeviceEngine {
             let st = CA.setNominal(ls, nom)
             let ok = waitPlain(2) { CA.nominal(self.ls) == nom }
             log("DAC rate is now \(Int(nom)) Hz; virtual device -> \(Int(nom)): \(st)\(ok ? "" : " (NOT confirmed)")")
-            adoptRate(nom)
-            resetLock()
+            if ok {
+                adoptRate(nom)
+                resetLock()
+            } else {
+                log("virtual device did not take \(Int(nom)) Hz; B stays muted and the check retries")
+            }
         case .adoptOnly:
             log("DAC rate is now \(Int(nom)) Hz")
             adoptRate(nom)
