@@ -17,3 +17,5 @@ xcrun swiftc -o "$out/modernization" ../../Nativerate/MonotonicClock.swift ../..
 "$out/modernization"
 xcrun swiftc -o "$out/driver_scripts" ../../Nativerate/DriverScripts.swift driver_scripts/main.swift
 "$out/driver_scripts"
+xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move/main.swift
+"$out/alerts_move"
