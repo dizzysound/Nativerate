@@ -2469,7 +2469,8 @@ final class VirtualDeviceEngine {
                 let held = MonotonicInstant.now.timeIntervalSince(g)
                 if !playing {
                     // another app's sound, or Music never reported Playing (or paused again since)
-                    if held > (gateWaitsForMusic ? 4.0 : 1.5) { releaseGate("Music not playing"); regateOnSilence = true }
+                    // a stream wait owns its marker (#142): its decision or its own 3 s end resolves it
+                    if awaiting == nil, held > (gateWaitsForMusic ? 4.0 : 1.5) { releaseGate("Music not playing"); regateOnSilence = true }
                 } else if awaiting == nil, held > 5 {
                     // Music says Playing, but no track decision is under way (its notices were dropped, or
                     // its decoder line never came): the 3 s waits end in a release, so this is a stuck gate
@@ -2712,13 +2713,16 @@ final class VirtualDeviceEngine {
         // local file's header; the DAC's current rate if none says
         var pid = (activeInfo["PersistentID"] as? NSNumber)?.int64Value ?? (name.isEmpty ? nil : Int64(truncatingIfNeeded: name.hashValue))
         // Double-check Music's actual current track in case a skip landed before its distributed notice arrived (#112).
+        // #142: the live name sits between two id reads; the id counts only if both agree, so name and id belong to one track
+        let liveIDBefore = MusicAppleEvents.currentTrackPersistentID()
         if let live = scripts.trackRate(), !live.name.isEmpty, live.name != name {
             log("resume: Music is already on \(live.name) (take-back started for \(name)); adopting current track")
             name = live.name
             // #142: the id Music's own notice will carry, or that notice would look like another track's (a station has none: the name's hash, as handleInfo gives it)
-            // The id is read after the name, so a skip between the two reads would pair B's name with C's id: the id counts only if the name reads the same again
-            let liveID = MusicAppleEvents.currentTrackPersistentID().flatMap { StallPolicy.persistentID(fromHex: $0) }
-            pid = MusicAppleEvents.currentTrackName() == live.name ? liveID ?? Int64(truncatingIfNeeded: name.hashValue) : Int64(truncatingIfNeeded: name.hashValue)
+            // a skip during the reads makes the two ids differ; then the name hash stands in
+            let liveIDAfter = MusicAppleEvents.currentTrackPersistentID()
+            let liveID = liveIDBefore == liveIDAfter ? liveIDAfter.flatMap { StallPolicy.persistentID(fromHex: $0) } : nil
+            pid = liveID ?? Int64(truncatingIfNeeded: name.hashValue)
             activeAt = MonotonicInstant.now
             trackChangedDuringTakeBack = true
             pausedAt = confirmPause("resume (current track)", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: false).lastSendAt
