@@ -37,6 +37,7 @@ final class MusicLogObserver: @unchecked Sendable {
     private var lastLineAt: MonotonicInstant?
     private var quickDeaths = 0
     private var active = false
+    private var retryPending = false // a backoff respawn is scheduled
     private var stoppedForTermination = false
     private var subscribers: [Subscriber] = []
     private var recentEntries: [RecentEntry] = []
@@ -47,7 +48,7 @@ final class MusicLogObserver: @unchecked Sendable {
     func ensureStarted() {
         lock.lock()
         guard !stoppedForTermination else { lock.unlock(); return }
-        let needsSpawn = !active || process == nil || process?.isRunning == false
+        let needsSpawn = Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths)
         active = true
         lock.unlock()
         if needsSpawn {
@@ -64,7 +65,7 @@ final class MusicLogObserver: @unchecked Sendable {
         let id = UUID()
         lock.lock()
         subscribers.append(Subscriber(id: id, onLines: onLines, onNote: onNote))
-        let shouldStart = !stoppedForTermination && (!active || process == nil || process?.isRunning == false)
+        let shouldStart = !stoppedForTermination && Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths)
         active = true
         lock.unlock()
         if shouldStart {
@@ -84,6 +85,7 @@ final class MusicLogObserver: @unchecked Sendable {
         lock.lock()
         guard !stoppedForTermination else { lock.unlock(); return }
         quickDeaths = 0
+        retryPending = false
         active = true
         let subs = subscribers
         lock.unlock()
@@ -95,6 +97,7 @@ final class MusicLogObserver: @unchecked Sendable {
     func stop(forTermination: Bool = true) {
         lock.lock()
         active = false
+        retryPending = false
         if forTermination { stoppedForTermination = true }
         let old = process; process = nil
         let oldPipe = pipe; pipe = nil
@@ -120,6 +123,13 @@ final class MusicLogObserver: @unchecked Sendable {
         lock.unlock()
         let lastStr = last.map { "last line \(Int(MonotonicInstant.now.timeIntervalSince($0))) s ago" } ?? "no line yet this run"
         return "decoder log stream \(running ? "running, started \(Int(MonotonicInstant.now.timeIntervalSince(started))) s ago" : "NOT running"), \(lastStr)"
+    }
+
+    /// Whether `ensureStarted()`/`subscribe()` may spawn now. A scheduled backoff respawn and the
+    /// `maxQuickDeaths` circuit breaker both hold it off; only `restart(reason:)` clears them.
+    static func shouldSpawn(active: Bool, processRunning: Bool, retryPending: Bool, quickDeaths: Int) -> Bool {
+        if retryPending || quickDeaths > maxQuickDeaths { return false }
+        return !active || !processRunning
     }
 
     /// Computes exponential backoff delay (1 s, 2 s, 4 s, 8 s, 16 s, capped at 30 s) for consecutive quick exits.
@@ -194,6 +204,7 @@ final class MusicLogObserver: @unchecked Sendable {
             }
             let deaths = self.quickDeaths
             let giveUp = deaths > Self.maxQuickDeaths
+            if current && !giveUp { self.retryPending = true }
             let subs = self.subscribers
             self.lock.unlock()
 
@@ -209,6 +220,7 @@ final class MusicLogObserver: @unchecked Sendable {
                 guard let self else { return }
                 self.lock.lock()
                 let still = self.process === proc && self.active && !self.stoppedForTermination
+                if self.process === proc { self.retryPending = false }
                 self.lock.unlock()
                 if still { self.spawnStream() }
             }
