@@ -396,6 +396,7 @@ final class VirtualDeviceEngine {
     private let marker = Atomic<Int>(-1)      // ring position B doesn't read past; -1 none
     private let atBoundary = Atomic<Int>(0)   // B reached the marker
     private let command = Atomic<Int>(0)      // engine -> B: 1 go on past the marker, 2 flush and refill
+    private let releaseOf = Atomic<Int>(-1)    // the marker value command 1 releases (-1: none); a newer marker stays
     private let latchZeros = Atomic<Int>(0)   // > 0: latch armed, zero run (frames) that marks the boundary
     private let gate = Atomic<Int>(0)         // 1: A marks the ring at the first nonzero frame
     private let trimIdle = Atomic<Int>(0)     // 1: Music isn't playing; B keeps the ring at the target
@@ -689,7 +690,7 @@ final class VirtualDeviceEngine {
         softGain = 1; cutFadeGain = 1; cutFadeAction = 0; bPlaying = false; zeroRun = 0; gapRun = 0
         dropInput.store(0, ordering: .releasing)
         marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
-        command.store(0, ordering: .releasing); latchZeros.store(0, ordering: .releasing)
+        command.store(0, ordering: .releasing); releaseOf.store(-1, ordering: .releasing); latchZeros.store(0, ordering: .releasing)
         gate.store(0, ordering: .releasing); trimIdle.store(0, ordering: .releasing)
         refill.store(0, ordering: .releasing); trimToTarget.store(0, ordering: .releasing)
         formatDirty.store(0, ordering: .releasing)
@@ -2492,7 +2493,7 @@ final class VirtualDeviceEngine {
         if let l = latchedAt, MonotonicInstant.now.timeIntervalSince(l) > 4 { disarm("latched 4 s without a new track") }
         // a marker nobody owns (A set it just as the gate or latch was released): let B go on
         if StallPolicy.markerIsStray(markerSet: m >= 0, gatePending: gatePending, latched: latchedAt != nil, armed: armedAt != nil) {
-            if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; command.store(1, ordering: .releasing); log("stray marker at ring \(m); released") } }
+            if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; releaseMarker(); log("stray marker at ring \(m); released") } }
             else { strayMarkerAt = MonotonicInstant.now }
         } else { strayMarkerAt = nil }
         if procA != nil, !inputSeen, let s = setUpAt, MonotonicInstant.now.timeIntervalSince(s) > 3 {
@@ -2885,11 +2886,18 @@ final class VirtualDeviceEngine {
         "source depth kept: \(sourceLossy ? "lossy" : publishedDepth.map { "\($0) bit" } ?? "unknown")"
     }
 
+    /// Asks B to go on past the current marker. The release names that marker: B runs it some cycles
+    /// later, and a cut or gate placed in between must stay.
+    private func releaseMarker() {
+        releaseOf.store(marker.load(ordering: .acquiring), ordering: .releasing)
+        command.store(1, ordering: .releasing)
+    }
+
     private func disarm(_ why: String) {
         let wasLatched = latchedAt != nil || marker.load(ordering: .acquiring) >= 0
         armAt = nil; armedAt = nil; latchedAt = nil; lateArmAt = nil
         latchZeros.store(0, ordering: .releasing)
-        if wasLatched || marker.load(ordering: .acquiring) >= 0 { command.store(1, ordering: .releasing) }
+        if wasLatched || marker.load(ordering: .acquiring) >= 0 { releaseMarker() }
         log("\(why); \(wasLatched ? "latch released" : "disarmed")")
     }
 
@@ -2905,7 +2913,7 @@ final class VirtualDeviceEngine {
         gatePending = false
         gate.store(0, ordering: .releasing)
         if marker.load(ordering: .acquiring) >= 0 {
-            command.store(1, ordering: .releasing)
+            releaseMarker()
             let held = gateMarkedAt.map { String(format: "%.0f ms", MonotonicInstant.now.timeIntervalSince($0) * 1000) } ?? "< 10 ms"
             log("gate released (\(why)) \(held) after the output started")
         }
@@ -3098,7 +3106,13 @@ final class VirtualDeviceEngine {
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
-        if !flushed { _ = command.compareExchange(expected: 2, desired: 0, ordering: .acquiringAndReleasing) }
+        if !flushed, command.compareExchange(expected: 2, desired: 0, ordering: .acquiringAndReleasing).exchanged {
+            // B never ran the flush: do its work here, or it stays blocked on the old cut and the ring keeps the old rate's frames
+            releaseOf.store(-1, ordering: .releasing)
+            marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
+            ring.trim(keep: 0)
+            log("  B did not flush within 1 s; cut cleared and ring emptied here")
+        }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
         recorder?.segmentOut(seg >= 0 ? seg : outFrames.load(ordering: .acquiring), r)
@@ -3569,9 +3583,10 @@ final class VirtualDeviceEngine {
             return
         }
         switch command.exchange(0, ordering: .acquiringAndReleasing) {
-        case 1: // go on past the marker
-            marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
+        case 1: // go on past the marker it was issued for; a newer one stays
+            if MarkerRelease.apply(marker, releasing: releaseOf.exchange(-1, ordering: .acquiringAndReleasing)) { atBoundary.store(0, ordering: .releasing) }
         case 2: // the DAC runs at the new rate: drop the wrong-rate start and the pause fade, refill
+            releaseOf.store(-1, ordering: .releasing)
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
             ring.trim(keep: 0); bPlaying = false
             cutFadeGain = 1; cutFadeAction = 0
