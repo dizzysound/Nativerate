@@ -161,6 +161,60 @@ static Float64								gDevice_PendingSampleRate		= 0.0;
 //	so an old request's abort or perform never clears a newer request for the same rate.
 static UInt64								gDevice_RateRequestSeq			= 0;
 static UInt64								gDevice_PendingRateSeq			= 0;
+//	Outstanding rate requests, oldest first. The pending rate is the newest one still outstanding, so a request that
+//	fails or aborts falls back to the next newest instead of to the active rate. Guarded by gPlugIn_StateMutex.
+#define										kRateOutstandingMax				16
+static UInt64								gRate_OutSeq[kRateOutstandingMax];
+static Float64								gRate_OutRate[kRateOutstandingMax];
+static int									gRate_OutCount					= 0;
+static void LS_RateOutstandingSync(void)
+{
+	gDevice_PendingSampleRate = (gRate_OutCount > 0) ? gRate_OutRate[gRate_OutCount - 1] : 0.0;
+	gDevice_PendingRateSeq = (gRate_OutCount > 0) ? gRate_OutSeq[gRate_OutCount - 1] : 0;
+}
+static void LS_RateOutstandingAdd(UInt64 inSeq, Float64 inRate)
+{
+	if(gRate_OutCount == kRateOutstandingMax)
+	{
+		memmove(&gRate_OutSeq[0], &gRate_OutSeq[1], sizeof(UInt64) * (kRateOutstandingMax - 1));
+		memmove(&gRate_OutRate[0], &gRate_OutRate[1], sizeof(Float64) * (kRateOutstandingMax - 1));
+		--gRate_OutCount;
+	}
+	gRate_OutSeq[gRate_OutCount] = inSeq;
+	gRate_OutRate[gRate_OutCount] = inRate;
+	++gRate_OutCount;
+	LS_RateOutstandingSync();
+}
+//	A performed request supersedes every older outstanding request.
+static void LS_RateOutstandingPerformed(UInt64 inSeq)
+{
+	int j = 0;
+	for(int i = 0; i < gRate_OutCount; ++i)
+	{
+		if(gRate_OutSeq[i] > inSeq)
+		{
+			gRate_OutSeq[j] = gRate_OutSeq[i];
+			gRate_OutRate[j] = gRate_OutRate[i];
+			++j;
+		}
+	}
+	gRate_OutCount = j;
+	LS_RateOutstandingSync();
+}
+static void LS_RateOutstandingRemove(UInt64 inSeq)
+{
+	for(int i = 0; i < gRate_OutCount; ++i)
+	{
+		if(gRate_OutSeq[i] == inSeq)
+		{
+			memmove(&gRate_OutSeq[i], &gRate_OutSeq[i + 1], sizeof(UInt64) * (gRate_OutCount - i - 1));
+			memmove(&gRate_OutRate[i], &gRate_OutRate[i + 1], sizeof(Float64) * (gRate_OutCount - i - 1));
+			--gRate_OutCount;
+			break;
+		}
+	}
+	LS_RateOutstandingSync();
+}
 #define										LS_ActionRate(a)				((UInt64)(a) & 0xFFFFFFFFULL)
 #define										LS_ActionSeq(a)					((UInt64)(a) >> 32)
 static UInt64								gDevice_IOIsRunning				= 0;
@@ -1182,7 +1236,11 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 	
 	//	change the sample rate
 	gDevice_SampleRate = (Float64)theActionRate;
-	if((theActionSeq != 0) ? (theActionSeq == gDevice_PendingRateSeq) : (gDevice_PendingSampleRate == gDevice_SampleRate))
+	if(theActionSeq != 0)
+	{
+		LS_RateOutstandingPerformed(theActionSeq);
+	}
+	else if(gDevice_PendingSampleRate == gDevice_SampleRate)
 	{
 		gDevice_PendingSampleRate = 0.0;
 		gDevice_PendingRateSeq = 0;
@@ -1252,11 +1310,7 @@ static void LS_RequestRateChange(UInt64 inNewRate)
 		if(theStatus != 0)
 		{
 			pthread_mutex_lock(&gPlugIn_StateMutex);
-			if(LS_ActionSeq(inNewRate) == gDevice_PendingRateSeq)
-			{
-				gDevice_PendingSampleRate = 0.0;
-				gDevice_PendingRateSeq = 0;
-			}
+			LS_RateOutstandingRemove(LS_ActionSeq(inNewRate));
 			pthread_mutex_unlock(&gPlugIn_StateMutex);
 		}
 	});
@@ -1279,7 +1333,11 @@ static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriver
 	if(LS_IsSupportedRate((Float64)LS_ActionRate(inChangeAction)))
 	{
 		pthread_mutex_lock(&gPlugIn_StateMutex);
-		if((LS_ActionSeq(inChangeAction) != 0) ? (LS_ActionSeq(inChangeAction) == gDevice_PendingRateSeq) : (gDevice_PendingSampleRate == (Float64)inChangeAction))
+		if(LS_ActionSeq(inChangeAction) != 0)
+		{
+			LS_RateOutstandingRemove(LS_ActionSeq(inChangeAction));
+		}
+		else if(gDevice_PendingSampleRate == (Float64)inChangeAction)
 		{
 			gDevice_PendingSampleRate = 0.0;
 			gDevice_PendingRateSeq = 0;
@@ -3436,8 +3494,7 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
 				{
-					gDevice_PendingSampleRate = theRequestedRate;
-					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
+					LS_RateOutstandingAdd(++gDevice_RateRequestSeq, theRequestedRate);
 					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
 					LS_RequestRateChange(theNewSampleRate);
 				}
@@ -4070,8 +4127,7 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
 				{
-					gDevice_PendingSampleRate = theRequestedRate;
-					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
+					LS_RateOutstandingAdd(++gDevice_RateRequestSeq, theRequestedRate);
 					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
 					LS_RequestRateChange(theNewSampleRate);
 				}
