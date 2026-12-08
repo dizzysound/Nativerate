@@ -1763,9 +1763,10 @@ final class VirtualDeviceEngine {
     private func moveAlerts(to sp: AudioObjectID) {
         let cur = CA.systemOutput()
         let before = alertsBefore != 0 ? alertsBefore : cur
-        let saved = UserDefaults.standard.stringArray(forKey: Self.alertsMovedKey) != nil
-        if before != sp, !saved {
-            UserDefaults.standard.set([CA.string(before, kAudioDevicePropertyDeviceUID), CA.string(sp, kAudioDevicePropertyDeviceUID)], forKey: Self.alertsMovedKey)
+        if let record = AlertsMove.record(saved: UserDefaults.standard.stringArray(forKey: Self.alertsMovedKey),
+                                          before: CA.string(before, kAudioDevicePropertyDeviceUID),
+                                          target: CA.string(sp, kAudioDevicePropertyDeviceUID)) {
+            UserDefaults.standard.set(record, forKey: Self.alertsMovedKey)
         }
         if cur != sp {
             log("alert sounds -> \(CA.string(sp, kAudioObjectPropertyName)) (were on \(CA.string(cur, kAudioObjectPropertyName))): \(CA.setSystemOutput(sp))")
