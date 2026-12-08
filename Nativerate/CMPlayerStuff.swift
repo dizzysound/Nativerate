@@ -79,6 +79,7 @@ class CMPlayerParser {
         var lastDate: Date?
         var sampleRate: Double?
         var bitDepth: Int?
+        var lossy = false
         
         var stats = [CMPlayerStats]()
         
@@ -89,6 +90,7 @@ class CMPlayerParser {
             if let lastDate = lastDate, abs(date.timeIntervalSince(lastDate)) > kTimeDifferenceAcceptance {
                 sampleRate = nil
                 bitDepth = nil
+                lossy = false
             }
             
             if rawMessage.contains("ACAppleLosslessDecoder.cpp") && rawMessage.contains("Input format:") {
@@ -103,10 +105,18 @@ class CMPlayerParser {
                 }
             }
             
+            // Lossy playback decoder (AAC, MP3): no source depth in the line, 24 like the Music-log path.
+            if sampleRate == nil, let lossyRate = DecoderInputFormat.lossyPlaybackRate(rawMessage) {
+                sampleRate = lossyRate
+                bitDepth = 24
+                lossy = true
+            }
+
             if let sr = sampleRate, sr > 0, sr.isFinite,
                let bd = bitDepth, bd > 0 {
                 var stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
                 stat.lineOrder = entry.order
+                stat.lossy = lossy
                 stats.append(stat)
                 sampleRate = nil
                 bitDepth = nil

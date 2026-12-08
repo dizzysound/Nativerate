@@ -187,6 +187,12 @@ do {
     let aacPlayback = DecoderInputFormat.parse("playback black place Input format: 2 ch, 44100 Hz, 'aac ' (0x00000000) 0 bits/channel, 1024 frames/packet")
     check("#98 aac with 'playback'/'black'/'place' is NOT lossless", aacPlayback == DecoderInputFormat(rate: 44100, bits: nil, lossless: false), true)
 
+    // #145: Standard Mode follows lossy playback decoder lines
+    check("#145 AAC decoder line gives a lossy rate", DecoderInputFormat.lossyPlaybackRate("ACMP4AACBaseDecoder.cpp:311   (0x74c1088e40) Input format:  2 ch,  44100 Hz, aac  (0x00000000) 0 bits/channel, 0 bytes/packet, 1024 frames/packet, 0") == 44100, true)
+    check("#145 AAC encoder line is not a playback rate", DecoderInputFormat.lossyPlaybackRate("ACMP4AACBaseEncoder.cpp:311 (0x1) Input format:  2 ch,  44100 Hz, Float32, interleaved") == nil, true)
+    check("#145 ALAC line is not a lossy rate", DecoderInputFormat.lossyPlaybackRate("ACAppleLosslessDecoder.cpp:681 (0x1) Input format:  2 ch,  96000 Hz, alac (0x00000003) from 24-bit source, 4096 frames/packet") == nil, true)
+    check("#145 qlac wrapper line is not a lossy rate", DecoderInputFormat.lossyPlaybackRate("ACCPEDecoderWrapper.cpp:320 (0x1) Input format:  2 ch,  44100 Hz, qlac (0x00000001) 0 bits/channel") == nil, true)
+
     check("#98 zero Hz rejected", DecoderInputFormat.parse("Input format: 2 ch, 0 Hz, 'alac'") == nil, true)
 }
 

@@ -421,6 +421,17 @@ struct DecoderInputFormat: Equatable {
     }
 }
 
+extension DecoderInputFormat {
+    /// Standard Mode (#145): whether a Core Audio log line may feed the rate parser. ALAC decoder lines always
+    /// did; a lossy playback decoder line (AAC, MP3) now does too, so a lossy track switches the DAC.
+    /// Encoder lines and lossless wrapper duplicates (qlac, no depth) stay out.
+    static func lossyPlaybackRate(_ line: String) -> Double? {
+        guard line.contains("Decoder.cpp"), !line.contains("Wrapper"),
+              let f = parse(line), !f.lossless else { return nil }
+        return f.rate
+    }
+}
+
 /// Music's "Sound Check on, flags 0x0, err 0, scalar 0.434" line (com.apple.coreaudio, MEMixerChannel): the gain
 /// Music applies to a track's samples. The log shows what Music actually applied, which can differ from
 /// `optimizeSongVolume` until Music restarts after the preference changes.
