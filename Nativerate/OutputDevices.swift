@@ -196,7 +196,7 @@ class OutputDevices: ObservableObject {
         stateLock.unlock()
         // The log keeps 10 s of lines: right after a track change the newest may still be the previous track's.
         let allStats = self.getAllStats().filter {
-            $0.priority >= 100 || freshness.isFresh(lineDate: $0.date, alreadySwitched: switchedBefore)
+            $0.priority >= 100 || freshness.isFresh(lineOrder: $0.lineOrder, alreadySwitched: switchedBefore)
         }
         guard let defaultDevice = self.activeOutputDevice else { return }
 
@@ -232,7 +232,7 @@ class OutputDevices: ObservableObject {
                 self.apply(suitableFormat, device: defaultDevice)
                 stateLock.lock()
                 switchedCurrentTrack = true
-                if first.priority < 100 { statFreshness.noteApplied(lineDate: first.date) }
+                if first.priority < 100 { statFreshness.noteApplied(lineOrder: first.lineOrder) }
                 stateLock.unlock()
             }
         }
