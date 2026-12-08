@@ -128,6 +128,22 @@ do {
     check("#83 setMixable failure: keeps ownsOutputKey", res.shouldClearOwnsOutput, false)
 }
 
+do {
+    // 6. hog owner unknown (read error) -> no mixable write, no default change, keeps ownsOutputKey
+    var order: [String] = []
+    let res = OutputRecovery.recover(
+        myPID: 4242,
+        currentDefault: 99,
+        dac: 10,
+        hogOwner: { HogMode.unknown },
+        releaseHog: { order.append("releaseHog"); return noErr },
+        setMixable: { order.append("setMixable"); return noErr },
+        setDefault: { d in order.append("setDefault(\(d))"); return noErr }
+    )
+    check("#140 unknown hog owner: no calls", order, [])
+    check("#140 unknown hog owner: keeps ownsOutputKey", res.shouldClearOwnsOutput, false)
+}
+
 // MARK: - #85 DACFormatPolicy tests
 
 do {
@@ -600,6 +616,14 @@ do {
     slept = 0
     let never = DACFormatPolicy.waitUntil(sleep: { slept += $0 }) { false }
     checkTrue("read-back: gives up after about 3 s", !never && abs(slept - 3) < 0.05)
+}
+
+do {
+    // #140: a failed hog-mode read (device without the property) means "no owner" (-1), never 0
+    check("#140 hog read failed: no owner", HogMode.owner(status: kAudioHardwareUnknownPropertyError, value: 0), -1)
+    check("#140 hog read other error: unknown, not free", HogMode.owner(status: kAudioHardwareIllegalOperationError, value: 0), HogMode.unknown)
+    check("#140 hog read ok: owner kept", HogMode.owner(status: noErr, value: 4242), 4242)
+    check("#140 hog read ok: free", HogMode.owner(status: noErr, value: -1), -1)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }

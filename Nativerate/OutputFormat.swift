@@ -802,3 +802,18 @@ enum ClockScalarPolicy {
         return .following(nextLS: slew(from: currentLS, toward: rB))
     }
 }
+
+
+/// Core Audio reports "nobody hogs this device" as -1. A device without kAudioDevicePropertyHogMode
+/// (Bluetooth, AirPlay, virtual or aggregate devices) fails the read with an unknown-property error;
+/// that also means no owner. Any other read error leaves the owner unknown: `unknown` is neither -1
+/// nor a real pid, so output recovery keeps its retry flag instead of treating the DAC as free.
+enum HogMode {
+    static let unknown: pid_t = pid_t.min
+
+    static func owner(status: OSStatus, value: pid_t) -> pid_t {
+        if status == noErr { return value }
+        if status == kAudioHardwareUnknownPropertyError { return -1 }
+        return unknown
+    }
+}
