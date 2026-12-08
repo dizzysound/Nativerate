@@ -33,7 +33,9 @@ static OSStatus H_PropertiesChanged(AudioServerPlugInHostRef h, AudioObjectID o,
 static OSStatus H_Copy(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef* d) { *d = NULL; return 0; }
 static OSStatus H_Write(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyListRef d) { return 0; }
 static OSStatus H_Delete(AudioServerPlugInHostRef h, CFStringRef k) { return 0; }
-static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { atomic_store(&gRequestedChange, action); return 0; }
+static _Atomic UInt64 gReqLog[4096];
+static _Atomic int gReqLogN = 0;
+static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { atomic_store(&gRequestedChange, action); int i = atomic_fetch_add(&gReqLogN, 1); if(i < 4096) atomic_store(&gReqLog[i], action); return 0; }
 static AudioServerPlugInHostInterface gHost = { H_PropertiesChanged, H_Copy, H_Write, H_Delete, H_Request };
 
 enum { kDev = 3, kIn = 4, kOut = 8 };
@@ -696,6 +698,37 @@ int main(int argc, char** argv)
         CHECK(atomic_load(&gRequestedChange) == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), curR);
         // Settle config change back to curR
         I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
+
+        // 4b. An aborted rate change must not wedge its target rate: the same rate can be requested again
+        atomic_store(&gRequestedChange, 0);
+        I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
+        usleep(50000);
+        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#144 rate change to %.0f requested", rateB);
+        CHECK(I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL) == 0, "#144 abort of the rate change succeeds");
+        atomic_store(&gRequestedChange, 0);
+        I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
+        usleep(50000);
+        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#144 same rate requested again after abort (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), rateB);
+        I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
+
+        // 4c. Rapid A -> B -> A -> B ... requests reach the host in the order they were made
+        {
+            enum { kToggles = 400 };
+            atomic_store(&gReqLogN, 0);
+            for(int i = 0; i < kToggles; i++) {
+                Float64 want = (i % 2 == 0) ? rateB : curR;
+                I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof want, &want);
+            }
+            usleep(500000);
+            int n = atomic_load(&gReqLogN); int bad = 0;
+            for(int i = 0; i < n && i < 4096; i++) {
+                UInt64 want = (i % 2 == 0) ? (UInt64)rateB : (UInt64)curR;
+                if(atomic_load(&gReqLog[i]) != want) bad++;
+            }
+            CHECK(n == kToggles && bad == 0, "#144 %d rapid rate requests arrive in order (%d logged, %d out of order)", (int)kToggles, n, bad);
+            I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
+            I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
+        }
 
         // 5. Right-channel-only audio updates othersPeakRead
         AudioServerPlugInClientInfo otherC = { 701, 7701, false, NULL };

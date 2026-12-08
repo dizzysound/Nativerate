@@ -269,6 +269,7 @@ typedef struct
 static LSZTSCacheSlot						gRT_ZTSRing[kClock_SnapSlots];
 static _Atomic uint64_t						gRT_ZTSWriteCursor				= 1;
 static _Atomic uint64_t						gRT_ZTSPub						= 0;	//	(pubGen << 4) | slotIdx
+static _Atomic uint8_t						gRT_ZTSClaim[kClock_SnapSlots];	//	1 while a writer owns the slot
 static _Atomic uint64_t						gClock_JumpSeedOffset			= 0;
 //	Loopback: what is mixed for the output stream at sample time S is read back on the input stream
 //	at sample time S. The ring is indexed by sample time; a read clears what it read.
@@ -1220,6 +1221,19 @@ Done:
 	return theAnswer;
 }
 
+//	Rate-change requests go through one serial queue so they reach the host in the order they were made.
+static dispatch_queue_t LS_RateQueue(void)
+{
+	static dispatch_queue_t sQueue;
+	static dispatch_once_t sOnce;
+	dispatch_once(&sOnce, ^{ sQueue = dispatch_queue_create("nativerate.rate-request", DISPATCH_QUEUE_SERIAL); });
+	return sQueue;
+}
+static void LS_RequestRateChange(UInt64 inNewRate)
+{
+	dispatch_async(LS_RateQueue(), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, inNewRate, NULL); });
+}
+
 static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID, UInt64 inChangeAction, void* inChangeInfo)
 {
 	//	Clean up any pending hold state so an aborted config change never wedges kLS_Hold.
@@ -1232,6 +1246,14 @@ static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriver
 	//	check the arguments
 	FailWithAction(inDriver != gAudioServerPlugInDriverRef, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AbortDeviceConfigurationChange: bad driver reference");
 	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AbortDeviceConfigurationChange: bad device ID");
+
+	//	An aborted rate change must not leave its target rate pending, or the same rate can never be requested again.
+	if(LS_IsSupportedRate((Float64)inChangeAction))
+	{
+		pthread_mutex_lock(&gPlugIn_StateMutex);
+		if(gDevice_PendingSampleRate == (Float64)inChangeAction) { gDevice_PendingSampleRate = 0.0; }
+		pthread_mutex_unlock(&gPlugIn_StateMutex);
+	}
 
 	pthread_mutex_lock(&gHold_Mutex);
 	int theCurHold = atomic_load_explicit(&gHold_State, memory_order_relaxed);
@@ -3390,7 +3412,7 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				if(theNeedChange)
 				{
 					theNewSampleRate = (UInt64)theRequestedRate;
-					dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+					LS_RequestRateChange(theNewSampleRate);
 				}
 			}
 			break;
@@ -4028,7 +4050,7 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 				if(theNeedChange)
 				{
 					theNewSampleRate = (UInt64)theRequestedRate;
-					dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, theNewSampleRate, NULL); });
+					LS_RequestRateChange(theNewSampleRate);
 				}
 			}
 			break;
@@ -5193,14 +5215,24 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 			theNext.hostTime = LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)(theNext.nts * kDevice_RingBufferSize));
 		}
 
-		uint64_t theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
+		//	Claim a slot no other writer owns and that is not the live published slot, so a writer never overwrites data a reader is using.
+		uint64_t theSlot;
+		for(;;)
+		{
+			theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
+			if(theSlot == (atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire) & kClock_SnapMask)) continue;
+			uint8_t theFree = 0;
+			if(atomic_compare_exchange_strong_explicit(&gRT_ZTSClaim[theSlot], &theFree, 1, memory_order_acquire, memory_order_relaxed)) break;
+		}
 		LSZTSCacheSlot* theDest = &gRT_ZTSRing[theSlot];
 		atomic_store_explicit(&theDest->epoch, theNext.epoch, memory_order_relaxed);
 		atomic_store_explicit(&theDest->nts, theNext.nts, memory_order_relaxed);
 		atomic_store_explicit(&theDest->hostTime, theNext.hostTime, memory_order_relaxed);
 		atomic_store_explicit(&theDest->seed, theNext.seed, memory_order_relaxed);
 		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
-		if(atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire))
+		bool thePublished = atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire);
+		atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release);
+		if(thePublished)
 		{
 			*outSampleTime = (Float64)(theNext.nts * kDevice_RingBufferSize);
 			*outHostTime = theNext.hostTime;
