@@ -1243,9 +1243,23 @@ static dispatch_queue_t LS_RateQueue(void)
 	dispatch_once(&sOnce, ^{ sQueue = dispatch_queue_create("nativerate.rate-request", DISPATCH_QUEUE_SERIAL); });
 	return sQueue;
 }
+//	Call with gPlugIn_StateMutex held, right after the sequence number is allocated, so queue order equals sequence order.
+//	If the host rejects the request, no abort callback follows: clear the pending rate if it is still this request.
 static void LS_RequestRateChange(UInt64 inNewRate)
 {
-	dispatch_async(LS_RateQueue(), ^{ gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, inNewRate, NULL); });
+	dispatch_async(LS_RateQueue(), ^{
+		OSStatus theStatus = gPlugIn_Host->RequestDeviceConfigurationChange(gPlugIn_Host, kObjectID_Device, inNewRate, NULL);
+		if(theStatus != 0)
+		{
+			pthread_mutex_lock(&gPlugIn_StateMutex);
+			if(LS_ActionSeq(inNewRate) == gDevice_PendingRateSeq)
+			{
+				gDevice_PendingSampleRate = 0.0;
+				gDevice_PendingRateSeq = 0;
+			}
+			pthread_mutex_unlock(&gPlugIn_StateMutex);
+		}
+	});
 }
 
 static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef inDriver, AudioObjectID inDeviceObjectID, UInt64 inChangeAction, void* inChangeInfo)
@@ -3418,7 +3432,6 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 			//	and do not emit a premature PropertiesChanged before PerformDeviceConfigurationChange runs.
 			{
 				Float64 theRequestedRate = *((const Float64*)inData);
-				bool theNeedChange = false;
 				pthread_mutex_lock(&gPlugIn_StateMutex);
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
@@ -3426,13 +3439,9 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 					gDevice_PendingSampleRate = theRequestedRate;
 					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
 					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
-					theNeedChange = true;
-				}
-				pthread_mutex_unlock(&gPlugIn_StateMutex);
-				if(theNeedChange)
-				{
 					LS_RequestRateChange(theNewSampleRate);
 				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
 			}
 			break;
 
@@ -4057,7 +4066,6 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 			//	Compare against pending rate so rapid A -> B -> A stream format changes are never dropped.
 			{
 				Float64 theRequestedRate = ((const AudioStreamBasicDescription*)inData)->mSampleRate;
-				bool theNeedChange = false;
 				pthread_mutex_lock(&gPlugIn_StateMutex);
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
@@ -4065,13 +4073,9 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 					gDevice_PendingSampleRate = theRequestedRate;
 					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
 					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
-					theNeedChange = true;
-				}
-				pthread_mutex_unlock(&gPlugIn_StateMutex);
-				if(theNeedChange)
-				{
 					LS_RequestRateChange(theNewSampleRate);
 				}
+				pthread_mutex_unlock(&gPlugIn_StateMutex);
 			}
 			break;
 		
