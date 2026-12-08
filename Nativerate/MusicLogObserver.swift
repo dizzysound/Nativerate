@@ -157,11 +157,12 @@ final class MusicLogObserver: @unchecked Sendable {
         p.standardInput = FileHandle.nullDevice
 
         var partial = Data() // touched only on this pipe's serial readability handler
-        // Read through the raw descriptor, captured before any close can happen. The read end is
-        // not closed explicitly: the Pipe closes it on dealloc, after an in-flight callback ends.
+        // Read through the raw descriptor, captured before any close can happen. The handler keeps
+        // `out` alive for the whole read, so the descriptor cannot be closed (and its number reused)
+        // under an in-flight callback. Clearing `readabilityHandler` drops this reference.
         let readFD = out.fileHandleForReading.fileDescriptor
-        out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            guard let chunk = Self.readChunk(fd: readFD), !chunk.isEmpty else {
+        out.fileHandleForReading.readabilityHandler = { [weak self, out] h in
+            guard let chunk = withExtendedLifetime(out, { Self.readChunk(fd: readFD) }), !chunk.isEmpty else {
                 h.readabilityHandler = nil
                 return
             }
@@ -217,7 +218,6 @@ final class MusicLogObserver: @unchecked Sendable {
             try p.run()
         } catch {
             out.fileHandleForReading.readabilityHandler = nil
-            try? out.fileHandleForReading.close()
             try? out.fileHandleForWriting.close()
             lock.lock()
             let subs = subscribers
