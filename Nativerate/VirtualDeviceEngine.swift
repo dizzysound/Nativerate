@@ -2383,6 +2383,8 @@ final class VirtualDeviceEngine {
            SourceInference.lateLineRelabelsLossless(sourceLossy: sourceLossy, lossless: lossless, atTrackRate: rate == trackRate, left: scripts.remaining() ?? 0) {
             log("a late lossless line at \(Int(rate)) Hz: the label follows it; playback is left alone")
             setSource(bits, lossy: false)
+            // the lossless decoder plays now: off the grids can be Sound Check or volume, as after an upgrade (#143)
+            upgradedToLossless = true
             restartGridAwaiting(SourceInference.lossyRenditionAwait)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
