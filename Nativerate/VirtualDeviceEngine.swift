@@ -1763,15 +1763,23 @@ final class VirtualDeviceEngine {
     private func moveAlerts(to sp: AudioObjectID) {
         let cur = CA.systemOutput()
         let before = alertsBefore != 0 ? alertsBefore : cur
-        if let record = AlertsMove.record(saved: UserDefaults.standard.stringArray(forKey: Self.alertsMovedKey),
-                                          before: CA.string(before, kAudioDevicePropertyDeviceUID),
-                                          target: CA.string(sp, kAudioDevicePropertyDeviceUID)) {
-            UserDefaults.standard.set(record, forKey: Self.alertsMovedKey)
-        }
+        let saved = UserDefaults.standard.stringArray(forKey: Self.alertsMovedKey)
+        let record = AlertsMove.record(saved: saved,
+                                       before: CA.string(before, kAudioDevicePropertyDeviceUID),
+                                       target: CA.string(sp, kAudioDevicePropertyDeviceUID))
+        // The first move is journalled before the Core Audio call (crash recovery needs it). A later move
+        // keeps the last confirmed target until Core Audio accepts the new one.
+        let journalFirst = saved == nil
+        if journalFirst, let record { UserDefaults.standard.set(record, forKey: Self.alertsMovedKey) }
         if cur != sp {
-            log("alert sounds -> \(CA.string(sp, kAudioObjectPropertyName)) (were on \(CA.string(cur, kAudioObjectPropertyName))): \(CA.setSystemOutput(sp))")
-        } else if before != sp {
-            log("alert sounds on \(CA.string(sp, kAudioObjectPropertyName)) (macOS moved them off the hogged DAC; were on \(CA.string(before, kAudioObjectPropertyName)))")
+            let st = CA.setSystemOutput(sp)
+            log("alert sounds -> \(CA.string(sp, kAudioObjectPropertyName)) (were on \(CA.string(cur, kAudioObjectPropertyName))): \(st)")
+            if !journalFirst, st == 0, let record { UserDefaults.standard.set(record, forKey: Self.alertsMovedKey) }
+        } else {
+            if !journalFirst, let record { UserDefaults.standard.set(record, forKey: Self.alertsMovedKey) }
+            if before != sp {
+                log("alert sounds on \(CA.string(sp, kAudioObjectPropertyName)) (macOS moved them off the hogged DAC; were on \(CA.string(before, kAudioObjectPropertyName)))")
+            }
         }
     }
 
