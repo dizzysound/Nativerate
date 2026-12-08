@@ -129,7 +129,9 @@ class CMPlayerParser {
             lastDate = date
             
         }
-        if stats.isEmpty, let fallback = lossyFallback {
+        // Keep the lossy line as a second candidate behind the ALAC stat. The switcher drops a stale ALAC line
+        // (one a switch already used), then the lossy line of the new track is still there. ALAC stays first.
+        if let fallback = lossyFallback {
             print("detected stat \(fallback)")
             stats.append(fallback)
         }
