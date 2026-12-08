@@ -817,9 +817,15 @@ final class VirtualDeviceEngine {
                         // keep the old handle running until setUp succeeds; destroy it only then, so a failed rebuild keeps the old callback and retry path
                         let oldProcA = procA
                         procA = nil
-                        if setUp() {
+                        let dropBefore = dropInput.load(ordering: .acquiring)
+                        if oldProcA != nil { dropInput.store(1, ordering: .releasing) }  // only the new callback may write to the ring
+                        if setUp(keepInputClosed: oldProcA != nil) {
                             if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
-                        } else { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                            dropInput.store(0, ordering: .releasing)
+                        } else {
+                            dropInput.store(dropBefore, ordering: .releasing)  // failed rebuild: the retry path starts from the state before the wake
+                            missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+                        }
                     }
                 } else if procB != nil {
                     checkFormat()
@@ -1006,7 +1012,7 @@ final class VirtualDeviceEngine {
 
     // MARK: - Setup and teardown
 
-    private func setUp() -> Bool {
+    private func setUp(keepInputClosed: Bool = false) -> Bool {
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
@@ -1047,7 +1053,8 @@ final class VirtualDeviceEngine {
             return false
         }
         // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
-        dropInput.store(0, ordering: .releasing)
+        // keepInputClosed: the wake rebuild still has an old callback running; the caller reopens input after it is destroyed
+        if !keepInputClosed { dropInput.store(0, ordering: .releasing) }
         steppedAside = false; steppedAsideForSleep = false
         if wasPlaying { playChecked() }
         return true
