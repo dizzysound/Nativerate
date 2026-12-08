@@ -8,7 +8,7 @@ echo secret > $T/brief.md
 fail=0
 for mode in bench release; do
   mkdir -p $T/$mode; echo readme > $T/$mode/README.txt
-  if [ $mode = release ]; then RELEASE=1 BENCH_BRIEF=$T/brief.md $S $T/$mode; else BENCH_BRIEF=$T/brief.md $S $T/$mode; fi
+  if [ $mode = release ]; then RELEASE=1 BENCH_BRIEF=$T/brief.md $S $T/$mode; else RELEASE= BENCH_BRIEF=$T/brief.md $S $T/$mode; fi
 done
 [ -f $T/bench/BENCH-BRIEF.md ] || { echo "FAIL bench build lost the brief"; fail=1; }
 grep -q BENCH-BRIEF $T/bench/README.txt || { echo "FAIL bench README lacks the brief line"; fail=1; }
