@@ -297,6 +297,12 @@ do {
     check("already lossy: not marked again", SourceInference.ownLossyLineMarksLossy(sourceLossy: true, takeBackLine: false, ownLosslessLineSeen: false), false)
 }
 
+// MARK: - #142: the window for a track's own lines after a switch's play
+do {
+    check("a verified rate: 1 s after the play", SourceInference.ownLineWindowAfterPlay(rateUnverified: false) == 1, true)
+    check("an unverified stream rate: 3 s, its line comes 1.4-2.3 s after the play", SourceInference.ownLineWindowAfterPlay(rateUnverified: true) == 3, true)
+}
+
 // MARK: - Music's rate for a track stays unverified unless a fresh line of its own or a file confirms it
 do {
     func unverified(streamed: Bool = false, ownLineAge: TimeInterval?, file: Bool = false, libLossy: Bool = false) -> Bool {

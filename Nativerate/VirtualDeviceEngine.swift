@@ -3100,7 +3100,7 @@ final class VirtualDeviceEngine {
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
         _ = scripts.play()
         // the play re-creates this track's decoder: that line is its own, not a next track's
-        ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(1))
+        ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(SourceInference.ownLineWindowAfterPlay(rateUnverified: musicRateUnverified)))
         let fromTakeBack = resumeAt.map { !newTrack ? ", take-back began at \(String(format: "%.3f", $0))" : "" } ?? ""
         let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(rawPos.map { String(format: "%.3f", $0) } ?? "unreadable"), played ~\(String(format: "%.3f", played)) s\(fromTakeBack))" } ?? "position unreadable (not rewound)"
         log("  \(posDesc), play; switch \(switches) done \(ms(t)) after the request")

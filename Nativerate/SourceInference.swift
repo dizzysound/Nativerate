@@ -143,6 +143,11 @@ enum SourceInference {
         return streamed || age > ownLineGrace
     }
 
+    /// How long after a switch's play a decoder line still counts as the track's own. The play re-creates its decoder
+    /// (1 s). A stream at Music's unverified rate: its own lossless line came 1.4-2.3 s after a play, past 1 s (#142),
+    /// so the window stays the 3 s a new track gets.
+    static func ownLineWindowAfterPlay(rateUnverified: Bool) -> TimeInterval { rateUnverified ? 3 : 1 }
+
     /// Whether a lossy decoder line of the playing track (at its rate, in its own window) marks its source lossy.
     /// Not once the track's own lossless line has come: an Apple Music lossless stream sets up its AAC rendition
     /// and its ALAC decoder in pairs, again on every seek, rewind or rebuffer (Down In It, 44.1k/16: decided
