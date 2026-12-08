@@ -637,5 +637,15 @@ do {
     checkTrue("#141 no frames: not finite", !ClockScalarPolicy.estimatedRateScalar(frames: 0, seconds: 1, nominalRate: 48_000).isFinite)
 }
 
+do {
+    // #141: an external DAC rate change must bring the virtual device along, or they run at different rates
+    check("#141 rate unchanged, ls agrees: nothing", DACRateSync.action(dacNominal: 48_000, curRate: 48_000, lsNominal: 48_000, lsRates: [44_100, 48_000]), .none)
+    check("#141 rate unchanged, ls differs: sync ls", DACRateSync.action(dacNominal: 48_000, curRate: 48_000, lsNominal: 44_100, lsRates: [44_100, 48_000]), .syncVirtualDevice)
+    check("#141 DAC moved, ls behind: sync ls", DACRateSync.action(dacNominal: 96_000, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000, 96_000]), .syncVirtualDevice)
+    check("#141 DAC moved, ls already there: adopt only", DACRateSync.action(dacNominal: 96_000, curRate: 48_000, lsNominal: 96_000, lsRates: [48_000, 96_000]), .adoptOnly)
+    check("#141 DAC moved to a rate ls lacks: keep B muted", DACRateSync.action(dacNominal: 352_800, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000, 96_000]), .unsupported)
+    check("#141 DAC rate unreadable: nothing", DACRateSync.action(dacNominal: 0, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000]), .none)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
