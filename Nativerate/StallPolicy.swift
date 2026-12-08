@@ -212,7 +212,11 @@ enum StallPolicy {
             while true {
                 sleep(pollInterval)
                 if cancelled() { return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: true) }
-                switch c.observe(state: state(), at: now()) {
+                let current = state()
+                // The state query can take a while: a stop that came in during it ends the wait before any
+                // resend, so a pause for a track the listener already left is never sent.
+                if cancelled() { return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: true) }
+                switch c.observe(state: current, at: now()) {
                 case .done: return Outcome(paused: true, sends: c.sends, statuses: statuses, cancelled: false)
                 case .giveUp: return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: false)
                 case .resend: statuses.append(resend())
