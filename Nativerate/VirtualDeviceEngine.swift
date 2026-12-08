@@ -1868,7 +1868,8 @@ final class VirtualDeviceEngine {
         if playing { gateWaitsForMusic = false; regateOnSilence = false }
         let armedOrLatched = armAt != nil || latchZeros.load(ordering: .acquiring) > 0 || latchedAt != nil
         if !playing {
-            if pid == lastTrackID, armedOrLatched { disarm("\(state) on the same track") }
+            // a stream's wait for its line owns the marker it latched (#142): disarming would release it onto buffered frames of the old rate
+            if pid == lastTrackID, armedOrLatched, awaiting == nil { disarm("\(state) on the same track") }
             // the next play waits at the gate until its track's rate is known
             if !gatePending { gatePending = true; gateMarkedAt = nil; gate.store(1, ordering: .releasing) }
             trimIdle.store(1, ordering: .releasing)
@@ -2371,6 +2372,8 @@ final class VirtualDeviceEngine {
                 return
             }
             awaiting = nil
+            // the held track's own lossless line verifies its rate: no later pre-roll may take it over, no longer window for it (#142)
+            if lossless { musicRateUnverified = false }
             decide(rate, bits: bits, lossless: lossless, seenAgo: -at.timeIntervalSince(aw.tPlay), name: aw.name, tPlay: aw.tPlay, lineAt: at, lossyReason: lossless ? nil : "decoder line \(Int(rate)) Hz (lossy) while awaiting")
             return
         }
@@ -2713,7 +2716,9 @@ final class VirtualDeviceEngine {
             log("resume: Music is already on \(live.name) (take-back started for \(name)); adopting current track")
             name = live.name
             // #142: the id Music's own notice will carry, or that notice would look like another track's (a station has none: the name's hash, as handleInfo gives it)
-            pid = MusicAppleEvents.currentTrackPersistentID().flatMap { StallPolicy.persistentID(fromHex: $0) } ?? Int64(truncatingIfNeeded: name.hashValue)
+            // The id is read after the name, so a skip between the two reads would pair B's name with C's id: the id counts only if the name reads the same again
+            let liveID = MusicAppleEvents.currentTrackPersistentID().flatMap { StallPolicy.persistentID(fromHex: $0) }
+            pid = MusicAppleEvents.currentTrackName() == live.name ? liveID ?? Int64(truncatingIfNeeded: name.hashValue) : Int64(truncatingIfNeeded: name.hashValue)
             activeAt = MonotonicInstant.now
             trackChangedDuringTakeBack = true
             pausedAt = confirmPause("resume (current track)", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: false).lastSendAt
