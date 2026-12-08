@@ -25,8 +25,8 @@ enum EntryType: String {
         switch self {
         case .coreAudio:
             return NSPredicate(
-                format: "(subsystem == %@) AND (process == %@) AND (composedMessage CONTAINS %@) AND (composedMessage CONTAINS %@)",
-                argumentArray: [rawValue, "Music", "ACAppleLosslessDecoder.cpp", "Input format:"]
+                format: "(subsystem == %@) AND (process == %@) AND (composedMessage CONTAINS %@) AND (composedMessage CONTAINS %@) AND NOT (composedMessage CONTAINS %@)",
+                argumentArray: [rawValue, "Music", "Decoder.cpp", "Input format:", "Encoder.cpp"]
             )
         case .music:
             return NSPredicate(
@@ -60,7 +60,7 @@ class Console {
         if type == .coreAudio {
             MusicLogObserver.shared.ensureStarted()
             let streamed = MusicLogObserver.shared.recentEntries(within: 10.0)
-                .filter { $0.message.contains("ACAppleLosslessDecoder.cpp") && $0.message.contains("Input format:") }
+                .filter { ($0.message.contains("ACAppleLosslessDecoder.cpp") && $0.message.contains("Input format:")) || DecoderInputFormat.lossyPlaybackRate($0.message) != nil }
                 .map { SimpleConsole(date: $0.wallClock, message: $0.message, order: $0.sequence) }
             if !streamed.isEmpty {
                 return streamed

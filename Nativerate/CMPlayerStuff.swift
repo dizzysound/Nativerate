@@ -79,6 +79,7 @@ class CMPlayerParser {
         var lastDate: Date?
         var sampleRate: Double?
         var bitDepth: Int?
+        var lossyFallback: CMPlayerStats?
         
         var stats = [CMPlayerStats]()
         
@@ -89,6 +90,7 @@ class CMPlayerParser {
             if let lastDate = lastDate, abs(date.timeIntervalSince(lastDate)) > kTimeDifferenceAcceptance {
                 sampleRate = nil
                 bitDepth = nil
+                if lossyFallback != nil { break }
             }
             
             if rawMessage.contains("ACAppleLosslessDecoder.cpp") && rawMessage.contains("Input format:") {
@@ -103,6 +105,16 @@ class CMPlayerParser {
                 }
             }
             
+            // Lossy playback decoder (AAC, MP3): no source depth in the line, 24 like the Music-log path.
+            // Only a fallback: an ALAC line for the same track (within the time window) wins, since a
+            // lossless stream also logs an AAC rendition line.
+            if lossyFallback == nil, let lossyRate = DecoderInputFormat.lossyPlaybackRate(rawMessage), lossyRate > 0, lossyRate.isFinite {
+                var stat = CMPlayerStats(sampleRate: lossyRate, bitDepth: 24, date: date, priority: 5)
+                stat.lineOrder = entry.order
+                stat.lossy = true
+                lossyFallback = stat
+            }
+
             if let sr = sampleRate, sr > 0, sr.isFinite,
                let bd = bitDepth, bd > 0 {
                 var stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
@@ -116,6 +128,12 @@ class CMPlayerParser {
             
             lastDate = date
             
+        }
+        // Keep the lossy line as a second candidate behind the ALAC stat. The switcher drops a stale ALAC line
+        // (one a switch already used), then the lossy line of the new track is still there. ALAC stays first.
+        if let fallback = lossyFallback {
+            print("detected stat \(fallback)")
+            stats.append(fallback)
         }
         return stats
     }

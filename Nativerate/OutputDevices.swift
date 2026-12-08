@@ -195,7 +195,16 @@ class OutputDevices: ObservableObject {
         let switchedBefore = switchedCurrentTrack
         stateLock.unlock()
         // The log keeps 10 s of lines: right after a track change the newest may still be the previous track's.
-        let allStats = self.getAllStats().filter {
+        let rawStats = self.getAllStats()
+        // Every line in the buffer now belongs to the current track or an earlier one. Once this track is
+        // switched, mark them all as seen, so a late line of this track (for example an AAC rendition of a
+        // lossless stream) cannot pass as the next track's line after a track change.
+        if switchedBefore, let seenMax = rawStats.filter({ $0.priority < 100 }).compactMap({ $0.lineOrder }).max() {
+            stateLock.lock()
+            statFreshness.noteApplied(lineOrder: seenMax)
+            stateLock.unlock()
+        }
+        let allStats = rawStats.filter {
             $0.priority >= 100 || freshness.isFresh(lineOrder: $0.lineOrder, alreadySwitched: switchedBefore)
         }
         guard let defaultDevice = self.activeOutputDevice else { return }
@@ -232,7 +241,13 @@ class OutputDevices: ObservableObject {
                 self.apply(suitableFormat, device: defaultDevice)
                 stateLock.lock()
                 switchedCurrentTrack = true
-                if first.priority < 100 { statFreshness.noteApplied(lineOrder: first.lineOrder) }
+                if first.priority < 100 {
+                    statFreshness.noteApplied(lineOrder: first.lineOrder)
+                    // Lines already in the buffer (a lossy rendition of this same track) are this track's too.
+                    if let seenMax = rawStats.filter({ $0.priority < 100 }).compactMap({ $0.lineOrder }).max() {
+                        statFreshness.noteApplied(lineOrder: seenMax)
+                    }
+                }
                 stateLock.unlock()
             }
         }
