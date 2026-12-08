@@ -43,12 +43,24 @@ class MenuBarController {
         let outputDevices = OutputDevices()
         self.outputDevices = outputDevices
         DACInfoCache.shared.bind(to: outputDevices)
-        self.mrController = MediaRemoteController(outputDevices: outputDevices)
-        self.trackBoundarySwitcher = TrackBoundarySwitcher(outputDevices: outputDevices)
         self.bitPerfectCheck = BitPerfectCheck(outputDevice: { [weak outputDevices] in
             (outputDevices?.selectedOutputDevice ?? outputDevices?.defaultOutputDevice)?.id
         })
         self.virtualEngine = VirtualDeviceEngine(outputDevices: outputDevices)
+    }
+
+    @ObservationIgnored
+    private var started = false
+
+    /// Starts everything that acts: the Music listener, the track-boundary switcher, the output recovery
+    /// and Exclusive Mode. AppDelegate calls it once the account is known to be an administrator's, so a
+    /// non-admin account never gets a hogged DAC behind the "Requires Privileges" alert.
+    func start() {
+        guard !started else { return }
+        started = true
+        let outputDevices = self.outputDevices!
+        self.mrController = MediaRemoteController(outputDevices: outputDevices)
+        self.trackBoundarySwitcher = TrackBoundarySwitcher(outputDevices: outputDevices)
         // an earlier run that died can leave the virtual device as the default output
         VirtualDeviceEngine.recoverOutput()
         self.rendererCancellable = Defaults.shared.$userPreferRendererEngine
@@ -63,6 +75,8 @@ class MenuBarController {
     /// hog mode and non-mixable integer output on the DAC. Without the plug-in nothing starts and
     /// the setting goes off (the menu only offers Exclusive Mode once the driver is installed).
     private func startRenderer() {
+        // a driver install or removal in flight starts it afterwards (changeVirtualDevice) if the setting is still on
+        guard !driverOpPending, !VirtualOutputPlugin.shared.busy else { return }
         startGeneration += 1
         let gen = startGeneration
         if VirtualDeviceEngine.findDevice() != nil {
