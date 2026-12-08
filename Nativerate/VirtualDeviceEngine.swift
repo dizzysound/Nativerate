@@ -2209,7 +2209,7 @@ final class VirtualDeviceEngine {
         // #124: a window that starts within 1 s of a notice or a decoder line of the track (a seek, a rewind,
         // a decoder handover) is dropped too: those windows were 74-90% on the grid.
         let clean = SourceInference.gridWindowIsClean(playing: playing, inRoutine: inRoutine, start: start, end: now, measuringSince: since,
-                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt)
+                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt, holdingForLine: awaiting != nil)
         let step = gridMeter.add(win, clean: clean, at: now, minNonzero: Int(curRate))
         switch step.await {
         case .onGrid(let after)?: log("source depth: on the 24-bit grid \(String(format: "%.1f", after)) s after the lossless decoder; measuring")
@@ -2469,6 +2469,7 @@ final class VirtualDeviceEngine {
                 setSource(nil, lossy: ll, known: ll, reason: ll ? "library metadata marked lossy after 3 s without decoder line" : nil)
                 newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
                 if latchedAt != nil || armAt != nil || latchZeros.load(ordering: .acquiring) > 0 { disarm("no rate") }
+                resetGrid() // measure the new track afresh; the hold's samples are not its own (#143)
                 releaseGate("no decoder line")
             }
         }

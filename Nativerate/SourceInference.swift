@@ -266,11 +266,13 @@ extension SourceInference {
     /// (re)started, and it STARTS 1 s or more after the last play/pause/track notice and the last decoder line of
     /// the playing track. Music ramps the level at a pause (~50 ms off every grid), and every seek or decoder
     /// handover gives one or two windows only 74-90% on the grid (Age of Anxiety I and Down In It, recorded while
-    /// seeking): the verdict only ranks up, so one such window used to settle the track. The notice test used the
+    /// seeking): the verdict only ranks up, so one such window used to settle the track.
+    /// #143: Not while a new track is held at the gate for its decoder line (`holdingForLine`): the samples are the
+    /// previous track's tail and the wrong-rate resample, off every grid. The notice test used the
     /// window's end, which let a window starting 0.5 s after a notice count.
     static func gridWindowIsClean(playing: Bool, inRoutine: Bool, start: MonotonicInstant, end: MonotonicInstant, measuringSince: MonotonicInstant,
-                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant) -> Bool {
-        playing && !inRoutine
+                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant, holdingForLine: Bool = false) -> Bool {
+        playing && !inRoutine && !holdingForLine
             && end.timeIntervalSince(start) <= 1
             && end.timeIntervalSince(measuringSince) >= 1
             && start.timeIntervalSince(lastNoticeAt) >= gridQuietAfterEvent

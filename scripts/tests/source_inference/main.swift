@@ -558,5 +558,14 @@ do {
     check("#143 a line at the track's rate counts", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: true, inOwnWindow: false, left: 5), true)
 }
 
+do {
+    func at(_ s: TimeInterval) -> MonotonicInstant { MonotonicInstant.now.addingTimeInterval(s - 1000) }
+    func clean(holding: Bool) -> Bool {
+        SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(10), end: at(10.5), measuringSince: at(0), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast, holdingForLine: holding)
+    }
+    check("#143 a window while the track is held for its decoder line is not clean", clean(holding: true), false)
+    check("#143 the same window with no hold is clean", clean(holding: false), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
