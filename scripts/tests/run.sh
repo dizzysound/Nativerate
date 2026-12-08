@@ -19,3 +19,5 @@ xcrun swiftc -o "$out/driver_scripts" ../../Nativerate/DriverScripts.swift drive
 "$out/driver_scripts"
 xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move/main.swift
 "$out/alerts_move"
+xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
+"$out/exclusive_readings"

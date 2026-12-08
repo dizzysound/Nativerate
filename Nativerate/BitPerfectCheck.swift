@@ -58,10 +58,13 @@ final class BitPerfectCheck: ObservableObject {
         let dacID = RendererOutput.shared.dacID
         let exclusiveStatus = RendererOutput.shared.exclusiveStatus
         let others = RendererOutput.shared.othersRoute
-        let offGrid = RendererOutput.shared.offGrid
-        let nearGrid = RendererOutput.shared.nearGrid
+        // Exclusive Mode's readings count only while it holds a DAC; in Standard Mode Music's own settings answer
+        let readings = ExclusiveReadings(dacHeld: dacID != nil, offGrid: RendererOutput.shared.offGrid,
+                                         nearGrid: RendererOutput.shared.nearGrid, soundCheck: RendererOutput.shared.soundCheck)
+        let offGrid = readings.offGrid
+        let nearGrid = readings.nearGrid
         let softwareVolume = RendererOutput.shared.softwareVolume
-        let soundCheck = RendererOutput.shared.soundCheck
+        let soundCheck = readings.soundCheck
         queue.async { [weak self] in
             var items = Self.check(outputDevice: device, dacID: dacID, exclusiveStatus: exclusiveStatus, soundCheck: soundCheck)
             if let softwareVolume { items.append(Item(id: "softwareVolume", ok: false, text: softwareVolume)) }
