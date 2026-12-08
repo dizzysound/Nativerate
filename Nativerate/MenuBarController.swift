@@ -75,6 +75,8 @@ class MenuBarController {
     /// hog mode and non-mixable integer output on the DAC. Without the plug-in nothing starts and
     /// the setting goes off (the menu only offers Exclusive Mode once the driver is installed).
     private func startRenderer() {
+        // a driver install or removal in flight starts it afterwards (changeVirtualDevice) if the setting is still on
+        guard !driverOpPending, !VirtualOutputPlugin.shared.busy else { return }
         startGeneration += 1
         let gen = startGeneration
         if VirtualDeviceEngine.findDevice() != nil {
