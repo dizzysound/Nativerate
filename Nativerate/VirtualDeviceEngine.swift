@@ -1982,6 +1982,10 @@ final class VirtualDeviceEngine {
                 if !held {
                     armAt = nil; lateArmAt = nil
                     gatePending = true; gateMarkedAt = nil; gate.store(1, ordering: .releasing)
+                } else if preLatchedAtGap, !gatePending, latchedAt == nil {
+                    // #142: the pre-latch set the marker with no owner; the hold owns it now, so the stray-marker
+                    // check does not let B go on 0.5 s into the 3 s wait. The wait's end or the line releases it.
+                    latchedAt = MonotonicInstant.now
                 }
                 if alreadyPausedAt != nil { _ = scripts.play() }
                 log("new track \(name): Music says \(Int(r)) Hz for a streamed track with no decoder line of its own yet; \(held ? "holding at the gate or the old track's end" : "closing the gate") for its line (3 s)")
@@ -2445,7 +2449,7 @@ final class VirtualDeviceEngine {
         }
         if let l = latchedAt, MonotonicInstant.now.timeIntervalSince(l) > 4 { disarm("latched 4 s without a new track") }
         // a marker nobody owns (A set it just as the gate or latch was released): let B go on
-        if m >= 0, !gatePending, latchedAt == nil, armedAt == nil {
+        if StallPolicy.markerIsStray(markerSet: m >= 0, gatePending: gatePending, latched: latchedAt != nil, armed: armedAt != nil) {
             if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; command.store(1, ordering: .releasing); log("stray marker at ring \(m); released") } }
             else { strayMarkerAt = MonotonicInstant.now }
         } else { strayMarkerAt = nil }

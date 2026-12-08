@@ -125,6 +125,12 @@ enum StallPolicy {
     /// wait's end, decides the rate, and a release before it leaks the old rate's audio to the DAC.
     static func sameTrackPlayingReleasesGate(waitingForLine: Bool) -> Bool { !waitingForLine }
 
+    /// A marker B stops at that no gate, latch or arm owns was set by A just as one of them ended: B goes on after 0.5 s.
+    /// A pre-latch at the inter-track gap that enters a stream's hold owns itself through `latchedAt` (#142).
+    static func markerIsStray(markerSet: Bool, gatePending: Bool, latched: Bool, armed: Bool) -> Bool {
+        markerSet && !gatePending && !latched && !armed
+    }
+
     /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
     /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
     /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.
