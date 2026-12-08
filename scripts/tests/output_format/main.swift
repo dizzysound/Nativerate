@@ -700,5 +700,38 @@ do {
     check("#141 release queued: command is 1", cmd.load(ordering: .acquiring), 1)
 }
 
+do {
+    // #131 gaps: the DAC's own rate and bit depth decide, not the last value the app stored.
+    var rate: Float64? = 44100
+    var sets: [Float64] = []
+    func ensure(_ target: Float64, force: Bool = false, setOK: Bool = true, settles: Bool = true) -> Bool {
+        DACFormatPolicy.ensureNominalRate(target, force: force, current: { rate }, set: { r in sets.append(r); if setOK && settles { rate = r }; return setOK }, sleep: { _ in })
+    }
+    checkTrue("rate: device already at target needs no set but counts as reached", ensure(44100))
+    check("rate: no set sent when already there", sets, [])
+    checkTrue("rate: device elsewhere is set and awaited", ensure(96000))
+    check("rate: set sent once", sets, [96000])
+    sets = []
+    checkTrue("rate: force sets again even at the target", ensure(96000, force: true))
+    check("rate: forced set sent", sets, [96000])
+    sets = []; rate = 44100
+    checkTrue("rate: set that never lands is not reached", !ensure(96000, settles: false))
+    checkTrue("rate: rejected set is not reached", !ensure(96000, setOK: false))
+    rate = nil
+    checkTrue("rate: unreadable device is set", { sets = []; _ = ensure(48000); return sets == [48000] }())
+
+    let f16 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 4, bitsPerChannel: 16)
+    let f24 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, bitsPerChannel: 24)
+    let f24x96 = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, bitsPerChannel: 24)
+    checkTrue("format: same rate, other bit depth is not settled", !DACFormatPolicy.settled(current: f16, fallbackRate: 44100, target: f24))
+    checkTrue("format: same rate and depth is settled", DACFormatPolicy.settled(current: f24, fallbackRate: 44100, target: f24))
+    checkTrue("format: other rate is not settled", !DACFormatPolicy.settled(current: f24, fallbackRate: 44100, target: f24x96))
+    checkTrue("format: unreadable format falls back to the nominal rate", DACFormatPolicy.settled(current: nil, fallbackRate: 44100, target: f24))
+    checkTrue("format: unreadable format and other rate is not settled", !DACFormatPolicy.settled(current: nil, fallbackRate: 96000, target: f24))
+    // A nominal-rate-only switch reads back the rate alone: it must not publish a depth the DAC never adopted.
+    check("depth: physical format switch publishes the format's depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: true, target: f24), 24)
+    check("depth: nominal-only switch publishes no depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: false, target: f24), nil)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

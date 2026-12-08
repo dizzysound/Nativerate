@@ -180,10 +180,10 @@ enum StallPolicy {
         init(sentAt: MonotonicInstant) { lastSendAt = sentAt }
 
         /// `state`: Music's player state at this poll (nil: unreadable). `.resend` counts the send it asks for.
-        mutating func observe(state: String?, at now: MonotonicInstant) -> Decision {
+        mutating func observe(state: String?, at now: MonotonicInstant, maxSends: Int = PauseConfirmation.maxSends) -> Decision {
             if let state, !ListenerWatch.wasPlaying(state) { return .done }
             guard now.timeIntervalSince(lastSendAt) >= Self.resendAfter - 1e-9 else { return .wait }
-            guard sends < Self.maxSends else { return .giveUp }
+            guard sends < maxSends else { return .giveUp }
             sends += 1
             lastSendAt = now
             return .resend
@@ -205,6 +205,7 @@ enum StallPolicy {
                             now: () -> MonotonicInstant,
                             sleep: (TimeInterval) -> Void,
                             state: () -> String?,
+                            maxSends: Int = PauseConfirmation.maxSends,
                             resend: () -> Int32,
                             cancelled: () -> Bool) -> Outcome {
             var c = PauseConfirmation(sentAt: sentAt)
@@ -216,10 +217,13 @@ enum StallPolicy {
                 // The state query can take a while: a stop that came in during it ends the wait before any
                 // resend, so a pause for a track the listener already left is never sent.
                 if cancelled() { return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: true) }
-                switch c.observe(state: current, at: now()) {
+                switch c.observe(state: current, at: now(), maxSends: maxSends) {
                 case .done: return Outcome(paused: true, sends: c.sends, statuses: statuses, cancelled: false)
                 case .giveUp: return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: false)
-                case .resend: statuses.append(resend())
+                case .resend:
+                    // A pause command is app-wide: a retry can stop a track Music started after the first pause.
+                    // Standard Mode passes maxSends 1, so this runs only where the caller accepts that.
+                    statuses.append(resend())
                 case .wait: break
                 }
             }

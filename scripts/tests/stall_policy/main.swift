@@ -417,7 +417,7 @@ do {
 do {
     // Pause While Switching: a direct pause sent right after Playing can be ignored with noErr (#123, 8 of 12).
     // `confirm` drives the same poll/resend schedule with fakes for Music and the clock.
-    func run(_ states: [String?], cancelAfter: Int? = nil) -> StallPolicy.PauseConfirmation.Outcome {
+    func run(_ states: [String?], cancelAfter: Int? = nil, maxSends: Int = 3) -> StallPolicy.PauseConfirmation.Outcome {
         var t = MonotonicInstant(seconds: 100)
         var polls = 0
         var resendCount = 0
@@ -426,6 +426,7 @@ do {
             now: { t },
             sleep: { t = t.addingTimeInterval($0) },
             state: { defer { polls += 1 }; return polls < states.count ? states[polls] : "playing" },
+            maxSends: maxSends,
             resend: { resendCount += 1; return Int32(-1700 - resendCount) },
             cancelled: { if let c = cancelAfter { return polls >= c } else { return false } })
     }
@@ -452,6 +453,9 @@ do {
         check("confirm: stop during the state query sends no pause", resends, 0)
         check("confirm: stop during the state query is cancelled", r.cancelled, true)
     }
+    // Standard Mode passes maxSends 1: the first pause is never repeated, an unconfirmed one gives up.
+    o = run([], maxSends: 1)
+    check("confirm: maxSends 1 sends no second pause", o, .init(paused: false, sends: 1, statuses: [0], cancelled: false))
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }

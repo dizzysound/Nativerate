@@ -192,13 +192,16 @@ class TrackBoundarySwitcher {
             outputDevices.applySerialized(format, device: device, force: true)
             return
         }
-        // #123: Music can ignore a pause sent right after Playing and still return noErr. Confirm it, and send it
-        // again while Music plays; a switch made under a playing Music would make restartIfPaused abort the rewind.
+        // #123: Music can ignore a pause sent right after Playing and still return noErr. Confirm it;
+        // when Music still plays, a switch made under a playing Music would make restartIfPaused abort the rewind.
         let confirmation = StallPolicy.PauseConfirmation.confirm(
             firstStatus: firstStatus, sentAt: pausedAt,
             now: { MonotonicInstant.now },
             sleep: { Thread.sleep(forTimeInterval: $0) },
             state: { MusicAppleEvents.playerState() },
+            // No retry: a pause carries no track id, so a resend could stop the next track. An unconfirmed pause
+            // falls back to switching during playback below.
+            maxSends: 1,
             resend: { self.scripts.pauseStatus() },
             cancelled: { self.isCancelled || self.isSuperseded(generation) || Defaults.preferRendererEngine })
         if confirmation.cancelled {
