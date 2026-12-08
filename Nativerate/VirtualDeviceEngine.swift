@@ -814,10 +814,12 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-                        // destroy the old IOProc handle before dropping it; only that, so a failed setUp keeps the old retry path
-                        if let p = procA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
+                        // keep the old handle running until setUp succeeds; destroy it only then, so a failed rebuild keeps the old callback and retry path
+                        let oldProcA = procA
                         procA = nil
-                        if !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                        if setUp() {
+                            if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
+                        } else { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                     }
                 } else if procB != nil {
                     checkFormat()
