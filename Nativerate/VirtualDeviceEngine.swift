@@ -396,6 +396,10 @@ final class VirtualDeviceEngine {
     private let marker = Atomic<Int>(-1)      // ring position B doesn't read past; -1 none
     private let atBoundary = Atomic<Int>(0)   // B reached the marker
     private let command = Atomic<Int>(0)      // engine -> B: 1 go on past the marker, 2 flush and refill
+    private let releaseOf = Atomic<Int>(-1)    // the marker value command 1 releases (-1: none); a newer marker stays
+    private let releaseGen = Atomic<Int>(-1)   // cutGen when command 1 was issued
+    private let releaseInFlight = Atomic<Int>(-1) // the marker B is releasing right now (-1: none); a switch waits for it
+    private let cutGen = Atomic<Int>(0)        // bumped when a switch takes a cut over: releases issued before it are void
     private let latchZeros = Atomic<Int>(0)   // > 0: latch armed, zero run (frames) that marks the boundary
     private let gate = Atomic<Int>(0)         // 1: A marks the ring at the first nonzero frame
     private let trimIdle = Atomic<Int>(0)     // 1: Music isn't playing; B keeps the ring at the target
@@ -689,7 +693,7 @@ final class VirtualDeviceEngine {
         softGain = 1; cutFadeGain = 1; cutFadeAction = 0; bPlaying = false; zeroRun = 0; gapRun = 0
         dropInput.store(0, ordering: .releasing)
         marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
-        command.store(0, ordering: .releasing); latchZeros.store(0, ordering: .releasing)
+        command.store(0, ordering: .releasing); releaseOf.store(-1, ordering: .releasing); latchZeros.store(0, ordering: .releasing)
         gate.store(0, ordering: .releasing); trimIdle.store(0, ordering: .releasing)
         refill.store(0, ordering: .releasing); trimToTarget.store(0, ordering: .releasing)
         formatDirty.store(0, ordering: .releasing)
@@ -1276,6 +1280,12 @@ final class VirtualDeviceEngine {
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
         mutedRetryAt = .distantPast
+        adoptRate(effectiveRate)
+    }
+
+    /// The state that follows the rate the DAC and the virtual device now share: shared by `applyRate`
+    /// and by `checkFormat` when the DAC's rate changed outside the engine.
+    private func adoptRate(_ effectiveRate: Float64) {
         curRate = effectiveRate
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
         targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
@@ -1338,6 +1348,7 @@ final class VirtualDeviceEngine {
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             confirmed = pf.mSampleRate == vf.mSampleRate
                 && pf.mSampleRate == curRate
+                && CA.nominal(ls) == curRate // B never runs against a virtual device that is still at another rate
                 && DACFormatPolicy.isSupportedFormat(vf)
                 && (nm
                     ? vf.mFormatFlags == pf.mFormatFlags && vf.mBitsPerChannel == pf.mBitsPerChannel && vf.mBytesPerFrame == pf.mBytesPerFrame
@@ -1354,16 +1365,14 @@ final class VirtualDeviceEngine {
             return
         }
         let chCount = Int(vf.mChannelsPerFrame)
-        let streamEnd = dacStreamStart + chCount
         var stereo = dacStereo
         if let sel = CA.selectPreferredOutputStream(dac), sel.stream == dacOut {
             dacStreamStart = sel.startChannel
             dacStreamChCount = chCount
             stereo = (sel.left, sel.right)
         }
-        if stereo.0 < dacStreamStart || stereo.0 >= streamEnd || stereo.1 < dacStreamStart || stereo.1 >= streamEnd {
-            stereo = (dacStreamStart, dacStreamStart + (chCount >= 2 ? 1 : 0))
-        }
+        // checked against the stream's new start: its channel count can shift with the rate (ADAT SMUX)
+        stereo = OutputChannels.stereo(current: stereo, streamStart: dacStreamStart, chCount: chCount)
         dacStereo = stereo
         dacStreamChCount = chCount
         let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1, streamStart: dacStreamStart, streamChCount: chCount)
@@ -1390,23 +1399,34 @@ final class VirtualDeviceEngine {
         let stream = dacOut
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self else { return }
-            let cur = self.outFormat.load(ordering: .acquiring)
-            let now = OutFormat(packed: cur)
-            let (pf, vf) = CA.physicalAndVirtual(stream)
-            let fresh = OutFormat(asbd: vf, left: now.left, right: now.right, streamStart: now.streamStart, streamChCount: now.streamChCount)
-            if now.isMuted {
-                // Keep bytes/sample accurate even while muted if the virtual format transitions.
-                if fresh.bytes > 0 && fresh.bytes != now.bytes {
-                    self.outFormat.store(fresh.asMuted.packed, ordering: .releasing)
-                }
-                return
+            func wakeEngine() {
+                self.formatDirty.store(1, ordering: .releasing)
+                self.inboxLock.lock(); self.wakeEngineLoopLocked(); self.inboxLock.unlock()
             }
-            // B's format still describes the buffers (and the physical side agrees): nothing to do
-            if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate { return }
-            let mutedPacked = fresh.bytes > 0 ? fresh.asMuted.packed : now.asMuted.packed
-            self.outFormat.store(mutedPacked, ordering: .releasing)
-            self.formatDirty.store(1, ordering: .releasing)
-            self.inboxLock.lock(); self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+            // The HAL read can take long: updateOutFormat() may publish a new slot meanwhile. A failed
+            // compare-and-exchange drops everything read so far (slot and HAL snapshot) and starts again,
+            // so a mute is never built from a stale slot.
+            for _ in 0..<8 {
+                let cur = self.outFormat.load(ordering: .acquiring)
+                let now = OutFormat(packed: cur)
+                let (pf, vf) = CA.physicalAndVirtual(stream)
+                let fresh = OutFormat(asbd: vf, left: now.left, right: now.right, streamStart: now.streamStart, streamChCount: now.streamChCount)
+                if now.isMuted {
+                    // Keep bytes/sample accurate even while muted if the virtual format transitions.
+                    guard fresh.bytes > 0, fresh.bytes != now.bytes else { return }
+                    // the format changed under a muted B: the engine thread re-confirms it
+                    if OutFormat.republishMuted(self.outFormat, expected: cur, fresh: fresh) { wakeEngine(); return }
+                    continue
+                }
+                // B's format still describes the buffers (and the physical side agrees): nothing to do
+                if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate { return }
+                let mutedPacked = fresh.bytes > 0 ? fresh.asMuted.packed : now.asMuted.packed
+                if self.outFormat.compareExchange(expected: cur, desired: mutedPacked, ordering: .acquiringAndReleasing).exchanged {
+                    wakeEngine(); return
+                }
+            }
+            // the slot kept changing: let the engine thread re-confirm
+            wakeEngine()
         }
         formatListener = block
         listenedStream = dacOut
@@ -1442,7 +1462,27 @@ final class VirtualDeviceEngine {
         }
         muteOutFormat()
         let nom = CA.nominal(dac)
-        if nom > 0 { curRate = nom }
+        switch DACRateSync.action(dacNominal: nom, curRate: curRate, lsNominal: CA.nominal(ls), lsRates: CA.nominalRates(ls)) {
+        case .none:
+            break
+        case .syncVirtualDevice:
+            let st = CA.setNominal(ls, nom)
+            let ok = waitPlain(2) { CA.nominal(self.ls) == nom }
+            log("DAC rate is now \(Int(nom)) Hz; virtual device -> \(Int(nom)): \(st)\(ok ? "" : " (NOT confirmed)")")
+            if ok {
+                adoptRate(nom)
+                resetLock()
+            } else {
+                log("virtual device did not take \(Int(nom)) Hz; B stays muted and the check retries")
+            }
+        case .adoptOnly:
+            log("DAC rate is now \(Int(nom)) Hz")
+            adoptRate(nom)
+            resetLock()
+        case .unsupported:
+            // B stays muted: updateOutFormat() cannot confirm a DAC rate that differs from curRate
+            log("DAC rate is now \(Int(nom)) Hz, which the virtual device does not offer; B stays muted")
+        }
         updateOutFormat()
         if OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
             mutedRetryAt = MonotonicInstant.now.addingTimeInterval(2)
@@ -2178,7 +2218,7 @@ final class VirtualDeviceEngine {
         // #124: a window that starts within 1 s of a notice or a decoder line of the track (a seek, a rewind,
         // a decoder handover) is dropped too: those windows were 74-90% on the grid.
         let clean = SourceInference.gridWindowIsClean(playing: playing, inRoutine: inRoutine, start: start, end: now, measuringSince: since,
-                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt)
+                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt, holdingForLine: awaiting != nil)
         let step = gridMeter.add(win, clean: clean, at: now, minNonzero: Int(curRate))
         switch step.await {
         case .onGrid(let after)?: log("source depth: on the 24-bit grid \(String(format: "%.1f", after)) s after the lossless decoder; measuring")
@@ -2284,8 +2324,14 @@ final class VirtualDeviceEngine {
         // #122: Allow late lossless upgrades up to 30 s (if not inside the next-track pre-roll window).
         let lossyElapsed = lossyTrackAt.map { at.timeIntervalSince($0) }
         let withinUpgradeWindow = lossyElapsed.map { $0 < 10 || ($0 < 30 && (scripts.remaining() ?? 0) > 13) } ?? false
-        let ownUpgrade = lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 30 } ?? false) && withinUpgradeWindow
-        if lossless, withinUpgradeWindow { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
+        // The stream's depthless 'qlac' line took the upgrade and cleared lossyTrackAt; its 'alac ... from N-bit
+        // source' line milliseconds later is the same upgrade's depth, not a new line (#143).
+        let completesUpgrade = lossless && (pendingUpgrade.map {
+            SourceInference.depthCompletesUpgrade(pendingRate: $0.rate, pendingBits: $0.bits, rate: rate, bits: bits, sincePending: at.timeIntervalSince($0.lineAt))
+        } ?? false)
+        let ownUpgrade = completesUpgrade || (lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 30 } ?? false) && withinUpgradeWindow)
+        if completesUpgrade, let up = pendingUpgrade { pendingUpgrade = (rate, bits, up.lineAt) }
+        else if lossless, withinUpgradeWindow { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
         decoderRates.append((at, rate, bits, lossless))
         let preRoll = bits != nil && lossless && !ownUpgrade && playing && !inRoutine && awaiting == nil && at > (ownLinesUntil ?? .distantPast)
         if preRoll {
@@ -2295,7 +2341,7 @@ final class VirtualDeviceEngine {
         if decoderRates.count > 200 { decoderRates.removeFirst(100) }
         // #124: a line of the playing track (in its own window, or at its rate: a seek or a decoder handover; not
         // the next track's pre-roll) starts a handover the next measuring windows must not see
-        let playingTracksLine = !preRoll && (rate == trackRate || at <= (ownLinesUntil ?? .distantPast))
+        let playingTracksLine = SourceInference.isPlayingTracksLine(preRoll: preRoll, lossless: lossless, atTrackRate: rate == trackRate, inOwnWindow: at <= (ownLinesUntil ?? .distantPast), left: awaiting == nil ? (scripts.remaining() ?? 0) : 0) // asked only for a cross-rate lossy line, never while a hold owns the line (the hold branch below records it; Music may answer slowly)
         if playingTracksLine { lastDecoderLineAt = at }
         // ALAC logs a 'qlac' line without the depth, then 'alac ... from N-bit source': a line in the
         // track's own window at its rate fills in the depth the menu shows
@@ -2352,6 +2398,8 @@ final class VirtualDeviceEngine {
            SourceInference.lateLineRelabelsLossless(sourceLossy: sourceLossy, lossless: lossless, atTrackRate: rate == trackRate, left: scripts.remaining() ?? 0) {
             log("a late lossless line at \(Int(rate)) Hz: the label follows it; playback is left alone")
             setSource(bits, lossy: false)
+            // the lossless decoder plays now: off the grids can be Sound Check or volume, as after an upgrade (#143)
+            upgradedToLossless = true
             restartGridAwaiting(SourceInference.lossyRenditionAwait)
         }
         // A stream's own line, in its window after Playing: it confirms Music's rate, or replaces it when the
@@ -2426,6 +2474,7 @@ final class VirtualDeviceEngine {
                 decide(f.rate, bits: nil, lossless: f.lossless, seenAgo: aw.tPlay.timeIntervalSince(f.date), name: aw.name, tPlay: aw.tPlay, lossyReason: f.lossless ? nil : "fallback earlier lossy decoder \(Int(f.rate)) Hz")
             } else {
                 log("no decoder line for \(aw.name) within 3 s; playing at \(Int(curRate)) Hz")
+                resetGrid() // measure the new track afresh, and publish no old grid flags with the fallback (#143)
                 let ll = libraryLossy(name: aw.name)
                 setSource(nil, lossy: ll, known: ll, reason: ll ? "library metadata marked lossy after 3 s without decoder line" : nil)
                 newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
@@ -2465,7 +2514,7 @@ final class VirtualDeviceEngine {
         if let l = latchedAt, MonotonicInstant.now.timeIntervalSince(l) > 4 { disarm("latched 4 s without a new track") }
         // a marker nobody owns (A set it just as the gate or latch was released): let B go on
         if StallPolicy.markerIsStray(markerSet: m >= 0, gatePending: gatePending, latched: latchedAt != nil, armed: armedAt != nil) {
-            if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; command.store(1, ordering: .releasing); log("stray marker at ring \(m); released") } }
+            if let s = strayMarkerAt { if MonotonicInstant.now.timeIntervalSince(s) > 0.5 { strayMarkerAt = nil; releaseMarker(); log("stray marker at ring \(m); released") } }
             else { strayMarkerAt = MonotonicInstant.now }
         } else { strayMarkerAt = nil }
         if procA != nil, !inputSeen, let s = setUpAt, MonotonicInstant.now.timeIntervalSince(s) > 3 {
@@ -2858,11 +2907,19 @@ final class VirtualDeviceEngine {
         "source depth kept: \(sourceLossy ? "lossy" : publishedDepth.map { "\($0) bit" } ?? "unknown")"
     }
 
+    /// Asks B to go on past the current marker. The release names that marker: B runs it some cycles
+    /// later, and a cut or gate placed in between must stay.
+    private func releaseMarker() {
+        releaseOf.store(marker.load(ordering: .acquiring), ordering: .releasing)
+        releaseGen.store(cutGen.load(ordering: .acquiring), ordering: .releasing)
+        _ = MarkerRelease.queue(command)
+    }
+
     private func disarm(_ why: String) {
         let wasLatched = latchedAt != nil || marker.load(ordering: .acquiring) >= 0
         armAt = nil; armedAt = nil; latchedAt = nil; lateArmAt = nil
         latchZeros.store(0, ordering: .releasing)
-        if wasLatched || marker.load(ordering: .acquiring) >= 0 { command.store(1, ordering: .releasing) }
+        if wasLatched || marker.load(ordering: .acquiring) >= 0 { releaseMarker() }
         log("\(why); \(wasLatched ? "latch released" : "disarmed")")
     }
 
@@ -2878,7 +2935,7 @@ final class VirtualDeviceEngine {
         gatePending = false
         gate.store(0, ordering: .releasing)
         if marker.load(ordering: .acquiring) >= 0 {
-            command.store(1, ordering: .releasing)
+            releaseMarker()
             let held = gateMarkedAt.map { String(format: "%.0f ms", MonotonicInstant.now.timeIntervalSince($0) * 1000) } ?? "< 10 ms"
             log("gate released (\(why)) \(held) after the output started")
         }
@@ -3009,6 +3066,7 @@ final class VirtualDeviceEngine {
         // Place the ring cut marker BEFORE running pauseIfPlaying() (~100-200 ms AppleScript) so B
         // stops at the inter-track gap (or current readPos) immediately instead of leaking resampled
         // next-track audio to the DAC while Music is being paused (#113).
+        cutGen.wrappingAdd(1, ordering: .sequentiallyConsistent); MarkerRelease.awaitSettled(releaseInFlight) // a release still on its way to B must not clear the cut taken over here
         var m = marker.load(ordering: .acquiring)
         let retro = m < 0 && newTrack ? retroGap() : nil
         let how = m >= 0 ? (gatePending ? "held at the gate" : "latched at the old track's end")
@@ -3036,7 +3094,7 @@ final class VirtualDeviceEngine {
             pausedBySwitchAtStop = !watch.listenerPaused
             return
         }
-        let change = r != curRate || CA.nominal(dac) != r || formatDiffers(r, want: wantBits)
+        let change = r != curRate || CA.nominal(dac) != r || CA.nominal(ls) != r || formatDiffers(r, want: wantBits)
         log("switch \(switches): \(name) \(change ? "needs \(Int(r)) Hz (DAC \(Int(curRate)))" : "restarts at \(Int(r)) Hz (no rate change)"); \(how); paused; boundary \(reached ? "reached" : "NOT reached") \(ms(t))")
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
         if change { muteOutFormat(); applyRate(r) }
@@ -3071,7 +3129,11 @@ final class VirtualDeviceEngine {
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
-        if !flushed { _ = command.compareExchange(expected: 2, desired: 0, ordering: .acquiringAndReleasing) }
+        if !flushed {
+            // The flush stays queued: B alone moves the ring's read position and clears the cut, so it
+            // does both when it next runs. Clearing them here would race a B that has just started.
+            log("  B did not flush within 1 s; the flush stays queued for it")
+        }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
         recorder?.segmentOut(seg >= 0 ? seg : outFrames.load(ordering: .acquiring), r)
@@ -3542,9 +3604,11 @@ final class VirtualDeviceEngine {
             return
         }
         switch command.exchange(0, ordering: .acquiringAndReleasing) {
-        case 1: // go on past the marker
-            marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
+        case 1: // go on past the marker it was issued for; a newer one stays
+            let releasing = releaseOf.exchange(-1, ordering: .acquiringAndReleasing)
+            if MarkerRelease.apply(marker, releasing: releasing, cutGen: cutGen, issuedGen: releaseGen.load(ordering: .acquiring), inFlight: releaseInFlight) { atBoundary.store(0, ordering: .releasing) }
         case 2: // the DAC runs at the new rate: drop the wrong-rate start and the pause fade, refill
+            releaseOf.store(-1, ordering: .releasing)
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
             ring.trim(keep: 0); bPlaying = false
             cutFadeGain = 1; cutFadeAction = 0

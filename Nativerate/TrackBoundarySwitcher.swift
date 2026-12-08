@@ -185,8 +185,34 @@ class TrackBoundarySwitcher {
         guard !isSuperseded(generation), let signedID = MusicPlayer.signedPersistentID(persistentID) else { return }
         setWait(.pausing(signedID))
         defer { setWait(.idle) }
-        guard scripts.pause() else {
-            print("[TrackBoundary] could not pause Music; switching during playback")
+        let pausedAt = MonotonicInstant.now
+        let firstStatus = scripts.pauseStatus()
+        guard firstStatus == noErr else {
+            print("[TrackBoundary] could not pause Music (AppleEvent status \(firstStatus)); switching during playback")
+            outputDevices.applySerialized(format, device: device, force: true)
+            return
+        }
+        // #123: Music can ignore a pause sent right after Playing and still return noErr. Confirm it;
+        // when Music still plays, a switch made under a playing Music would make restartIfPaused abort the rewind.
+        let confirmation = StallPolicy.PauseConfirmation.confirm(
+            firstStatus: firstStatus, sentAt: pausedAt,
+            now: { MonotonicInstant.now },
+            sleep: { Thread.sleep(forTimeInterval: $0) },
+            state: { MusicAppleEvents.playerState() },
+            // No retry: a pause carries no track id, so a resend could stop the next track. An unconfirmed pause
+            // falls back to switching during playback below.
+            maxSends: 1,
+            resend: { self.scripts.pauseStatus() },
+            cancelled: { self.isCancelled || self.isSuperseded(generation) || Defaults.preferRendererEngine })
+        if confirmation.cancelled {
+            print("[TrackBoundary] user took over or superseded while confirming the pause; not switching")
+            return
+        }
+        if confirmation.sends > 1 || !confirmation.paused {
+            print("[TrackBoundary] pause \(confirmation.paused ? "confirmed" : "NOT confirmed: Music still playing"); sent \(confirmation.sends) time(s), AppleEvent status \(confirmation.statuses.map { String($0) }.joined(separator: ", "))")
+        }
+        guard confirmation.paused else {
+            print("[TrackBoundary] Music did not pause; switching during playback")
             outputDevices.applySerialized(format, device: device, force: true)
             return
         }
@@ -477,6 +503,10 @@ enum MusicPlayer {
     final class CompiledScripts {
         func pause() -> Bool {
             MusicAppleEvents.pause()
+        }
+
+        func pauseStatus() -> OSStatus {
+            MusicAppleEvents.pauseStatus()
         }
 
         private func queryLocalSampleRate() -> LocalTrack.Lookup {

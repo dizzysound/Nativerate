@@ -18,6 +18,8 @@ struct CMPlayerStats {
     /// it's lossy. bitDepth stays the value format matching uses.
     var sourceBits: Int? = nil
     var lossy = false
+    /// Arrival number of the decoder line (MusicLogObserver); nil when the source cannot order lines.
+    var lineOrder: UInt64? = nil
 }
 
 class CMPlayerParser {
@@ -103,7 +105,8 @@ class CMPlayerParser {
             
             if let sr = sampleRate, sr > 0, sr.isFinite,
                let bd = bitDepth, bd > 0 {
-                let stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
+                var stat = CMPlayerStats(sampleRate: sr, bitDepth: bd, date: date, priority: 5)
+                stat.lineOrder = entry.order
                 stats.append(stat)
                 sampleRate = nil
                 bitDepth = nil

@@ -514,5 +514,62 @@ do {
     check("#135 no lines: Music's rate", pick([], prev: 9, announced: 10, playing: 10.5) == nil, true)
 }
 
+do {
+    // #143: the depth line right after the depthless 'qlac' line of an upgrade completes it
+    check("#143 depth line 20 ms after the depthless line, same rate", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: 24, sincePending: 0.02), true)
+    check("#143 not a depthless line", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: nil, sincePending: 0.02), false)
+    check("#143 not when the upgrade has a depth", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: 16, rate: 44100, bits: 24, sincePending: 0.02), false)
+    check("#143 not another rate", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 96000, bits: 24, sincePending: 0.02), false)
+    check("#143 not seconds later (the next track's pre-roll)", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: 24, sincePending: 2), false)
+    // #143: a track relabeled lossless late is lossless: off the grids under Sound Check or volume is not lossy
+    check("#143 late relabel without the upgraded flag reads off-grid as lossy (the defect)",
+          SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), true)
+    check("#143 late relabel with the upgraded flag defers to Music's samples-alone check",
+          SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: true, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), false)
+}
+
+do {
+    // #143: a loud 24-bit master near its grid with too few low-level samples in the first windows to tell
+    // must not lock "neither": the verdict from too little evidence gives way once enough low samples are in.
+    func at(_ s: TimeInterval) -> MonotonicInstant { MonotonicInstant.now.addingTimeInterval(s - 1000) }
+    let loud = GridCounts(nz: 96000, off16: 96000, off24: 500, far16: 95000, low: 500, far24: 0)
+    var m = GridDepthMeter()
+    m.reset(at: at(0))
+    var t = 0.5
+    while t <= 2.0 { _ = m.add(loud, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 too few low-level samples: a provisional verdict", m.verdict == 0, true)
+    while t <= 6 { _ = m.add(loud, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 24 bit near its grid once 2000 low-level samples are in", m.verdict == 24 && m.near, true)
+    // enough low-level samples and far from the grid: neither, and it stays
+    let aacLow = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 700)
+    var n = GridDepthMeter()
+    n.reset(at: at(0))
+    t = 0.5
+    while t <= 4 { _ = n.add(aacLow, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 enough evidence off every grid: neither", n.verdict == 0, true)
+}
+
+do {
+    // #143: a lossy 48k line of a 96k stream past the own-line window, mid-track
+    check("#143 cross-rate lossy line past the window, 200 s left: the playing track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), true)
+    check("#143 cross-rate lossy line in the last 13 s: the next track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 11), false)
+    check("#143 cross-rate lossless line past the window: not counted", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    check("#143 a pre-roll line is never the playing track's", SourceInference.isPlayingTracksLine(preRoll: true, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    var asked = false
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: { asked = true; return 0 }())
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: true, inOwnWindow: false, left: { asked = true; return 0 }())
+    check("#143 Music is not asked for the position unless a cross-rate lossy line needs it", asked, false)
+    check("#143 a line at the track's rate counts", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: true, inOwnWindow: false, left: 5), true)
+}
+
+do {
+    func at(_ s: TimeInterval) -> MonotonicInstant { MonotonicInstant.now.addingTimeInterval(s - 1000) }
+    func clean(holding: Bool) -> Bool {
+        SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(10), end: at(10.5), measuringSince: at(0), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast, holdingForLine: holding)
+    }
+    check("#143 a window while the track is held for its decoder line is not clean", clean(holding: true), false)
+    check("#143 the same window with no hold is clean", clean(holding: false), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

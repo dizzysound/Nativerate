@@ -57,6 +57,29 @@ enum DACFormatPolicy {
         return reached()
     }
 
+    /// Brings the device's nominal rate to `target`. The device's own rate decides: a rate already there is reached
+    /// without a set (the caller still syncs its state), and one changed from outside is set again even when the
+    /// app's last stored rate equals `target`. `force` sets even at the target.
+    static func ensureNominalRate(_ target: Float64, force: Bool,
+                                  current: () -> Float64?, set: (Float64) -> Bool,
+                                  sleep: (Double) -> Void = { Thread.sleep(forTimeInterval: $0) }) -> Bool {
+        if !force, current() == target { return true }
+        return set(target) && waitUntil(sleep: sleep) { current() == target }
+    }
+
+    /// The bit depth to publish after a switch. Only a physical-format switch reads the depth back; a nominal-rate-only
+    /// switch confirms the rate alone, so its target depth was never adopted by the DAC and is not published.
+    static func confirmedDepth(physicalFormatSet: Bool, target: AudioStreamBasicDescription) -> Int? {
+        physicalFormatSet ? Int(target.mBitsPerChannel) : nil
+    }
+
+    /// A physical format change has landed: the rate and the bit depth match. `current` nil (unreadable) falls
+    /// back to the nominal rate. Rate alone returned at once for a same-rate bit-depth change (44.1/16 to 44.1/24).
+    static func settled(current: AudioStreamBasicDescription?, fallbackRate: Float64, target: AudioStreamBasicDescription) -> Bool {
+        guard let current else { return fallbackRate == target.mSampleRate }
+        return current.mSampleRate == target.mSampleRate && current.mBitsPerChannel == target.mBitsPerChannel
+    }
+
     /// Full structural comparison of two linear-PCM format descriptions (replaces the broken
     /// retroactive `AudioStreamBasicDescription: Equatable` that compared only rate and bit depth).
     static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {
@@ -422,6 +445,12 @@ struct OutFormat: CustomStringConvertible, Equatable {
 
     var isMuted: Bool { muted || bytes == 0 }
 
+    /// Replaces `expected` in `slot` by `fresh` muted, only while the slot still holds `expected`: a
+    /// concurrent unmute or mute is never overwritten. False when the slot changed.
+    static func republishMuted(_ slot: borrowing Atomic<Int>, expected: Int, fresh: OutFormat) -> Bool {
+        slot.compareExchange(expected: expected, desired: fresh.asMuted.packed, ordering: .acquiringAndReleasing).exchanged
+    }
+
     var asMuted: OutFormat {
         var copy = self
         copy.muted = true
@@ -729,6 +758,63 @@ final class GapHistory: @unchecked Sendable {
 /// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
+/// The release of a ring cut marker (engine command 1), which reaches B some IO cycles after the engine issued it.
+enum MarkerRelease {
+    /// Clears `marker` only while it still holds `releasing`, the value it had when the release was issued;
+    /// a newer cut or gate placed since is kept. False when nothing was cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int) -> Bool {
+        guard releasing >= 0 else { return false }
+        return marker.compareExchange(expected: releasing, desired: -1, ordering: .acquiringAndReleasing).exchanged
+    }
+
+    /// As the plain apply, for a release issued at cut generation issuedGen. B announces the release in inFlight
+    /// BEFORE it reads the generation; a switch bumps the generation BEFORE it looks at inFlight (both sequentially
+    /// consistent). So either B sees the bump and leaves the cut alone, or the switch sees inFlight and waits (see
+    /// awaitSettled) until the marker is final: the switch never reads the marker while B holds it cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int, cutGen: borrowing Atomic<Int>, issuedGen: Int, inFlight: borrowing Atomic<Int>) -> Bool {
+        guard releasing >= 0 else { return false }
+        inFlight.store(releasing, ordering: .sequentiallyConsistent)
+        defer { inFlight.store(-1, ordering: .sequentiallyConsistent) }
+        guard cutGen.load(ordering: .sequentiallyConsistent) == issuedGen else { return false }
+        return apply(marker, releasing: releasing)
+    }
+
+    /// For the switch, after it bumped the cut generation: waits until no release is between its announce and its
+    /// end (a few instructions on B). Bounded so a stopped B can never hold the engine.
+    static func awaitSettled(_ inFlight: borrowing Atomic<Int>) {
+        var n = 0
+        while inFlight.load(ordering: .sequentiallyConsistent) >= 0, n < 200_000 { sched_yield(); n += 1 }
+    }
+
+    /// Queues a release (command 1) unless a flush (command 2) is still pending: the flush clears the marker
+    /// itself, after B trims the ring, and a release must not replace it. False when the flush kept the slot.
+    static func queue(_ command: borrowing Atomic<Int>) -> Bool {
+        let r = command.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing)
+        return r.exchanged || r.original == 1
+    }
+}
+
+/// Which output channels B writes the stereo pair to.
+enum OutputChannels {
+    /// `current` kept when it lies inside the stream `[streamStart, streamStart + chCount)`, else the stream's first two channels.
+    static func stereo(current: (Int, Int), streamStart: Int, chCount: Int) -> (Int, Int) {
+        let end = streamStart + chCount
+        if current.0 >= streamStart, current.0 < end, current.1 >= streamStart, current.1 < end { return current }
+        return (streamStart, streamStart + (chCount >= 2 ? 1 : 0))
+    }
+}
+
+/// What the engine does when the DAC's nominal rate is not the rate it last applied (Audio MIDI Setup,
+/// a hardware clock change, a wake): the virtual device and the DAC must run at one rate.
+enum DACRateSync {
+    enum Action: Equatable { case none, syncVirtualDevice, adoptOnly, unsupported }
+    static func action(dacNominal: Double, curRate: Double, lsNominal: Double, lsRates: [Double]) -> Action {
+        guard dacNominal > 0 else { return .none }
+        if lsNominal == dacNominal { return dacNominal == curRate ? .none : .adoptOnly }
+        return lsRates.contains(dacNominal) ? .syncVirtualDevice : .unsupported
+    }
+}
+
 enum ClockScalarPolicy {
     /// `mRateScalar` stand-in for a DAC that reports none: host ticks per frame over the nominal
     /// ticks per frame (the definition LSOutput.c and the PLL phase extrapolation use). A clock

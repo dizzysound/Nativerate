@@ -178,10 +178,27 @@ enum SourceInference {
         return (own.rate, false)
     }
 
+    /// #124, #143: Whether a decoder line belongs to the playing track: not the next track's pre-roll, and in its own
+    /// window or at its rate (a seek, a handover). A lossy line past the window at another rate also counts when more
+    /// than 13 s of the track are left (so it is not the next track's pre-roll): a stream that drops to its 48k AAC
+    /// rendition on a seek or a slow network logs it at the AAC rate, not the track's.
+    static func isPlayingTracksLine(preRoll: Bool, lossless: Bool, atTrackRate: Bool, inOwnWindow: Bool, left: @autoclosure () -> TimeInterval) -> Bool {
+        // `left` asks Music for the position (a blocking AppleEvent): only a cross-rate lossy line needs it
+        !preRoll && (atTrackRate || inOwnWindow || (!lossless && left() > 13))
+    }
+
     /// A lossless line for a track labeled lossy, too late to be an upgrade that switches: the label alone follows it,
     /// and the samples check it. Only at the track's rate, and not in its last 13 s, when the line is the next track's.
     static func lateLineRelabelsLossless(sourceLossy: Bool, lossless: Bool, atTrackRate: Bool, left: TimeInterval) -> Bool {
         sourceLossy && lossless && atTrackRate && left > 13
+    }
+
+    /// #143: A lossless line with a depth right after the depthless lossless line that started an upgrade, at the
+    /// same rate: Music logs each ALAC setup as a 'qlac' line and an 'alac ... from N-bit source' line within
+    /// milliseconds. The depth belongs to that upgrade.
+    static let upgradeDepthLineWindow: TimeInterval = 0.5
+    static func depthCompletesUpgrade(pendingRate: Float64, pendingBits: Int?, rate: Float64, bits: Int?, sincePending: TimeInterval) -> Bool {
+        pendingBits == nil && bits != nil && rate == pendingRate && sincePending >= 0 && sincePending < upgradeDepthLineWindow
     }
 
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
@@ -250,11 +267,13 @@ extension SourceInference {
     /// (re)started, and it STARTS 1 s or more after the last play/pause/track notice and the last decoder line of
     /// the playing track. Music ramps the level at a pause (~50 ms off every grid), and every seek or decoder
     /// handover gives one or two windows only 74-90% on the grid (Age of Anxiety I and Down In It, recorded while
-    /// seeking): the verdict only ranks up, so one such window used to settle the track. The notice test used the
+    /// seeking): the verdict only ranks up, so one such window used to settle the track.
+    /// #143: Not while a new track is held at the gate for its decoder line (`holdingForLine`): the samples are the
+    /// previous track's tail and the wrong-rate resample, off every grid. The notice test used the
     /// window's end, which let a window starting 0.5 s after a notice count.
     static func gridWindowIsClean(playing: Bool, inRoutine: Bool, start: MonotonicInstant, end: MonotonicInstant, measuringSince: MonotonicInstant,
-                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant) -> Bool {
-        playing && !inRoutine
+                                  lastNoticeAt: MonotonicInstant, lastDecoderLineAt: MonotonicInstant, holdingForLine: Bool = false) -> Bool {
+        playing && !inRoutine && !holdingForLine
             && end.timeIntervalSince(start) <= 1
             && end.timeIntervalSince(measuringSince) >= 1
             && start.timeIntervalSince(lastNoticeAt) >= gridQuietAfterEvent
@@ -285,6 +304,9 @@ struct GridDepthMeter {
     private(set) var verdict: Int? // 16, 24, or 0 = on neither grid
     private(set) var near = false  // the verdict's depth is near its grid (rounded in the playback path), not on it
     private(set) var near16 = false, near24 = false
+    private(set) var provisionalVerdict = false
+    /// Low-level samples (below -24 dBFS) a near-grid 24-bit verdict needs to tell it from a level change.
+    static let nearGridMinLow = 2000
     private(set) var awaitUntil: MonotonicInstant?
 
     /// Measuring starts over at `at` (a new track or decoder), with no await.
@@ -330,12 +352,17 @@ struct GridDepthMeter {
         let n16 = t.off24 > 0 && t.far16 == 0
         // The same for a 24-bit source: under 1% of the low-level samples past 3/8 of a step (a real
         // level change puts ~24% there), with enough of them to tell.
-        let n24 = t.off24 > 0 && !n16 && t.low >= 2000 && t.far24 * 100 < t.low
+        let n24 = t.off24 > 0 && !n16 && t.low >= Self.nearGridMinLow && t.far24 * 100 < t.low
         let n = n16 || n24
         let v = n16 ? 16 : n24 ? 24 : t.off24 > 0 ? 0 : t.off16 > 0 ? 24 : 16
         // only ever up: 16 -> 16 near -> 24 -> 24 near -> neither
         let rank = { (v: Int, n: Bool) in v == 16 ? (n ? 1 : 0) : v == 24 ? (n ? 3 : 2) : 4 }
-        if let g = verdict, rank(v, n) <= rank(g, near) { return step }
+        // #143: "neither" from too few low-level samples to tell a near-grid 24-bit source from a real level change
+        // (a loud master has few) is provisional: it gives way once they are in, instead of locking the track.
+        let isProvisional = v == 0 && t.low < Self.nearGridMinLow
+        if verdict == v, near == n { provisionalVerdict = isProvisional; return step }
+        if let g = verdict, !provisionalVerdict, rank(v, n) <= rank(g, near) { return step }
+        provisionalVerdict = isProvisional
         verdict = v; near = n; near16 = n16; near24 = n24
         step.newVerdict = true
         return step

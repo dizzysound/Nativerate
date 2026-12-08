@@ -37,6 +37,7 @@ class OutputDevices: ObservableObject {
     private var previousTrack: MediaTrack?
     private var currentTrack: MediaTrack?
     private var switchedCurrentTrack = false
+    private var statFreshness = StatFreshness()
     private var cachedSelectedDevice: HALAudioDevice?
     private var cachedDefaultDevice: HALAudioDevice?
 
@@ -189,7 +190,14 @@ class OutputDevices: ObservableObject {
     }
     
     func switchLatestSampleRate(recursion: Bool = false) {
-        let allStats = self.getAllStats()
+        stateLock.lock()
+        let freshness = statFreshness
+        let switchedBefore = switchedCurrentTrack
+        stateLock.unlock()
+        // The log keeps 10 s of lines: right after a track change the newest may still be the previous track's.
+        let allStats = self.getAllStats().filter {
+            $0.priority >= 100 || freshness.isFresh(lineOrder: $0.lineOrder, alreadySwitched: switchedBefore)
+        }
         guard let defaultDevice = self.activeOutputDevice else { return }
 
         if let first = allStats.first, !defaultDevice.nominalSampleRates.isEmpty {
@@ -222,7 +230,10 @@ class OutputDevices: ObservableObject {
                     return
                 }
                 self.apply(suitableFormat, device: defaultDevice)
-                stateLock.lock(); switchedCurrentTrack = true; stateLock.unlock()
+                stateLock.lock()
+                switchedCurrentTrack = true
+                if first.priority < 100 { statFreshness.noteApplied(lineOrder: first.lineOrder) }
+                stateLock.unlock()
             }
         }
         else if !recursion {
@@ -259,19 +270,18 @@ class OutputDevices: ObservableObject {
     func apply(_ suitableFormat: AudioStreamBasicDescription, device: HALAudioDevice?, force: Bool = false) {
         guard let device else { return }
         let bitDepthEnabled = Defaults.preferBitDepthDetection
-        stateLock.lock(); let prev = previousSampleRate; stateLock.unlock()
         var applied = false
         if bitDepthEnabled {
             applied = self.setFormats(device: device, format: suitableFormat)
         }
-        else if force || suitableFormat.mSampleRate != prev { // bit depth disabled
-            if device.nominalSampleRate != suitableFormat.mSampleRate || force {
-                applied = device.setNominalSampleRate(suitableFormat.mSampleRate)
-                    && DACFormatPolicy.waitUntil { CA.nominal(device.id) == suitableFormat.mSampleRate }
-            }
+        else { // bit depth disabled: the device's own rate decides, not the last stored one
+            applied = DACFormatPolicy.ensureNominalRate(suitableFormat.mSampleRate, force: force,
+                                                        current: { CA.nominal(device.id) },
+                                                        set: { device.setNominalSampleRate($0) })
         }
         guard applied else { return }
-        self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
+        self.updateSampleRate(suitableFormat.mSampleRate,
+                              bitDepth: DACFormatPolicy.confirmedDepth(physicalFormatSet: bitDepthEnabled, target: suitableFormat))
     }
     
     private func preferredOutputStream(for device: HALAudioDevice) -> AudioStreamID? {
@@ -296,10 +306,10 @@ class OutputDevices: ObservableObject {
     func setFormats(device: HALAudioDevice?, format: AudioStreamBasicDescription?) -> Bool {
         guard let device, let format else { return false }
         guard let stream = preferredOutputStream(for: device) else { return false }
-        if let current = CA.physicalFormat(stream), DACFormatPolicy.same(current, format) { return false }
+        if let current = CA.physicalFormat(stream), DACFormatPolicy.same(current, format) { return true } // already there: the caller syncs its state
         guard CA.setPhysicalFormat(stream, format) == noErr else { return false }
         return DACFormatPolicy.waitUntil {
-            (CA.physicalFormat(stream)?.mSampleRate ?? CA.nominal(device.id)) == format.mSampleRate
+            DACFormatPolicy.settled(current: CA.physicalFormat(stream), fallbackRate: CA.nominal(device.id), target: format)
         }
     }
     

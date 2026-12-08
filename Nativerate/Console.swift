@@ -12,6 +12,8 @@ import Cocoa
 struct SimpleConsole {
     let date: Date
     let message: String
+    /// Arrival number from MusicLogObserver; nil for lines from the OSLogStore fallback.
+    var order: UInt64? = nil
 }
 
 enum EntryType: String {
@@ -59,7 +61,7 @@ class Console {
             MusicLogObserver.shared.ensureStarted()
             let streamed = MusicLogObserver.shared.recentEntries(within: 10.0)
                 .filter { $0.message.contains("ACAppleLosslessDecoder.cpp") && $0.message.contains("Input format:") }
-                .map { SimpleConsole(date: $0.wallClock, message: $0.message) }
+                .map { SimpleConsole(date: $0.wallClock, message: $0.message, order: $0.sequence) }
             if !streamed.isEmpty {
                 return streamed
             }

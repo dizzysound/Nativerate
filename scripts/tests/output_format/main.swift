@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Synchronization
 
 // Run: scripts/tests/run.sh
 var failed = 0
@@ -635,6 +636,101 @@ do {
     checkTrue("#141 slow DAC clock: scalar above 1", abs(slow - 1 / 0.9996) < 1e-9)
     checkTrue("#141 nominal clock: scalar 1", ClockScalarPolicy.estimatedRateScalar(frames: 96_000, seconds: 2, nominalRate: 48_000) == 1)
     checkTrue("#141 no frames: not finite", !ClockScalarPolicy.estimatedRateScalar(frames: 0, seconds: 1, nominalRate: 48_000).isFinite)
+}
+
+do {
+    // #141: an external DAC rate change must bring the virtual device along, or they run at different rates
+    check("#141 rate unchanged, ls agrees: nothing", DACRateSync.action(dacNominal: 48_000, curRate: 48_000, lsNominal: 48_000, lsRates: [44_100, 48_000]), .none)
+    check("#141 rate unchanged, ls differs: sync ls", DACRateSync.action(dacNominal: 48_000, curRate: 48_000, lsNominal: 44_100, lsRates: [44_100, 48_000]), .syncVirtualDevice)
+    check("#141 DAC moved, ls behind: sync ls", DACRateSync.action(dacNominal: 96_000, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000, 96_000]), .syncVirtualDevice)
+    check("#141 DAC moved, ls already there: adopt only", DACRateSync.action(dacNominal: 96_000, curRate: 48_000, lsNominal: 96_000, lsRates: [48_000, 96_000]), .adoptOnly)
+    check("#141 DAC moved to a rate ls lacks: keep B muted", DACRateSync.action(dacNominal: 352_800, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000, 96_000]), .unsupported)
+    check("#141 DAC rate unreadable: nothing", DACRateSync.action(dacNominal: 0, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000]), .none)
+}
+
+do {
+    // #141: the stereo pair is checked against the stream's NEW start, not the one from before the rate change
+    let r1 = OutputChannels.stereo(current: (2, 3), streamStart: 0, chCount: 2)
+    check("#141 pair outside the old-start stream: reset to its start", r1.0 == 0 && r1.1 == 1 ? 1 : 0, 1)
+    let r2 = OutputChannels.stereo(current: (2, 3), streamStart: 2, chCount: 2)
+    check("#141 pair inside the new stream: kept", r2.0 == 2 && r2.1 == 3 ? 1 : 0, 1)
+    let r3 = OutputChannels.stereo(current: (2, 3), streamStart: 8, chCount: 4)
+    check("#141 pair below the new stream: reset to its start", r3.0 == 8 && r3.1 == 9 ? 1 : 0, 1)
+    let r4 = OutputChannels.stereo(current: (8, 9), streamStart: 0, chCount: 2)
+    check("#141 pair above the new stream: reset to its start", r4.0 == 0 && r4.1 == 1 ? 1 : 0, 1)
+    let r5 = OutputChannels.stereo(current: (3, 4), streamStart: 3, chCount: 1)
+    check("#141 mono stream: both channels the one", r5.0 == 3 && r5.1 == 3 ? 1 : 0, 1)
+    // #141: the listener's muted re-publish must not overwrite an unmute that landed after it read the slot
+    let slot = Atomic<Int>(0)
+    let mutedOld = OutFormat.muted(bytes: 2, streamStart: 0, streamChCount: 2)
+    let mutedNew = OutFormat.muted(bytes: 4, streamStart: 0, streamChCount: 2)
+    slot.store(mutedOld.packed, ordering: .releasing)
+    check("#141 republish while still the same: stored", OutFormat.republishMuted(slot, expected: mutedOld.packed, fresh: mutedNew), true)
+    check("#141 republish: slot holds the new muted bytes", slot.load(ordering: .acquiring), mutedNew.asMuted.packed)
+    let unmuted = OutFormat(asbd: AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat, mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0), left: 0, right: 1, streamStart: 0, streamChCount: 2)
+    slot.store(unmuted.packed, ordering: .releasing)
+    check("#141 republish after an unmute: refused", OutFormat.republishMuted(slot, expected: mutedOld.packed, fresh: mutedNew), false)
+    check("#141 republish after an unmute: slot untouched", slot.load(ordering: .acquiring), unmuted.packed)
+}
+
+do {
+    // #141: a release (command 1) clears only the marker it was issued for, never a newer one
+    let mk = Atomic<Int>(500)
+    check("#141 release of the marker still there: cleared", MarkerRelease.apply(mk, releasing: 500), true)
+    check("#141 release: marker is -1", mk.load(ordering: .acquiring), -1)
+    mk.store(900, ordering: .releasing) // a new cut placed after the release was issued
+    check("#141 stale release: new marker kept", MarkerRelease.apply(mk, releasing: 500), false)
+    check("#141 stale release: marker unchanged", mk.load(ordering: .acquiring), 900)
+    check("#141 release without a marker: new marker kept", MarkerRelease.apply(mk, releasing: -1), false)
+    check("#141 release without a marker: marker unchanged", mk.load(ordering: .acquiring), 900)
+    // a switch that bumped the cut generation voids the release; one that bumps between the clear and the recheck gets the cut back
+    let gen = Atomic<Int>(3)
+    let fl = Atomic<Int>(-1)
+    mk.store(500, ordering: .releasing)
+    check("#141 release at a bumped generation: refused", MarkerRelease.apply(mk, releasing: 500, cutGen: gen, issuedGen: 2, inFlight: fl), false)
+    check("#141 release at a bumped generation: cut kept", mk.load(ordering: .acquiring), 500)
+    check("#141 release at the current generation: cleared", MarkerRelease.apply(mk, releasing: 500, cutGen: gen, issuedGen: 3, inFlight: fl), true)
+    check("#141 release ends: nothing left in flight", fl.load(ordering: .acquiring), -1)
+    // a pending flush is not replaced by a release
+    let cmd = Atomic<Int>(2)
+    check("#141 release queued over a flush: refused", MarkerRelease.queue(cmd), false)
+    check("#141 release queued over a flush: flush kept", cmd.load(ordering: .acquiring), 2)
+    cmd.store(0, ordering: .releasing)
+    check("#141 release queued on an idle command", MarkerRelease.queue(cmd), true)
+    check("#141 release queued: command is 1", cmd.load(ordering: .acquiring), 1)
+}
+
+do {
+    // #131 gaps: the DAC's own rate and bit depth decide, not the last value the app stored.
+    var rate: Float64? = 44100
+    var sets: [Float64] = []
+    func ensure(_ target: Float64, force: Bool = false, setOK: Bool = true, settles: Bool = true) -> Bool {
+        DACFormatPolicy.ensureNominalRate(target, force: force, current: { rate }, set: { r in sets.append(r); if setOK && settles { rate = r }; return setOK }, sleep: { _ in })
+    }
+    checkTrue("rate: device already at target needs no set but counts as reached", ensure(44100))
+    check("rate: no set sent when already there", sets, [])
+    checkTrue("rate: device elsewhere is set and awaited", ensure(96000))
+    check("rate: set sent once", sets, [96000])
+    sets = []
+    checkTrue("rate: force sets again even at the target", ensure(96000, force: true))
+    check("rate: forced set sent", sets, [96000])
+    sets = []; rate = 44100
+    checkTrue("rate: set that never lands is not reached", !ensure(96000, settles: false))
+    checkTrue("rate: rejected set is not reached", !ensure(96000, setOK: false))
+    rate = nil
+    checkTrue("rate: unreadable device is set", { sets = []; _ = ensure(48000); return sets == [48000] }())
+
+    let f16 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 4, bitsPerChannel: 16)
+    let f24 = makeASBD(rate: 44100, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, bitsPerChannel: 24)
+    let f24x96 = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, bitsPerChannel: 24)
+    checkTrue("format: same rate, other bit depth is not settled", !DACFormatPolicy.settled(current: f16, fallbackRate: 44100, target: f24))
+    checkTrue("format: same rate and depth is settled", DACFormatPolicy.settled(current: f24, fallbackRate: 44100, target: f24))
+    checkTrue("format: other rate is not settled", !DACFormatPolicy.settled(current: f24, fallbackRate: 44100, target: f24x96))
+    checkTrue("format: unreadable format falls back to the nominal rate", DACFormatPolicy.settled(current: nil, fallbackRate: 44100, target: f24))
+    checkTrue("format: unreadable format and other rate is not settled", !DACFormatPolicy.settled(current: nil, fallbackRate: 96000, target: f24))
+    // A nominal-rate-only switch reads back the rate alone: it must not publish a depth the DAC never adopted.
+    check("depth: physical format switch publishes the format's depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: true, target: f24), 24)
+    check("depth: nominal-only switch publishes no depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: false, target: f24), nil)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
