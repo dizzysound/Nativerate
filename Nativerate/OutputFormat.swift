@@ -735,6 +735,16 @@ final class GapHistory: @unchecked Sendable {
 /// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
+/// The release of a ring cut marker (engine command 1), which reaches B some IO cycles after the engine issued it.
+enum MarkerRelease {
+    /// Clears `marker` only while it still holds `releasing`, the value it had when the release was issued;
+    /// a newer cut or gate placed since is kept. False when nothing was cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int) -> Bool {
+        guard releasing >= 0 else { return false }
+        return marker.compareExchange(expected: releasing, desired: -1, ordering: .acquiringAndReleasing).exchanged
+    }
+}
+
 /// Which output channels B writes the stereo pair to.
 enum OutputChannels {
     /// `current` kept when it lies inside the stream `[streamStart, streamStart + chCount)`, else the stream's first two channels.

@@ -673,5 +673,17 @@ do {
     check("#141 republish after an unmute: slot untouched", slot.load(ordering: .acquiring), unmuted.packed)
 }
 
+do {
+    // #141: a release (command 1) clears only the marker it was issued for, never a newer one
+    let mk = Atomic<Int>(500)
+    check("#141 release of the marker still there: cleared", MarkerRelease.apply(mk, releasing: 500), true)
+    check("#141 release: marker is -1", mk.load(ordering: .acquiring), -1)
+    mk.store(900, ordering: .releasing) // a new cut placed after the release was issued
+    check("#141 stale release: new marker kept", MarkerRelease.apply(mk, releasing: 500), false)
+    check("#141 stale release: marker unchanged", mk.load(ordering: .acquiring), 900)
+    check("#141 release without a marker: new marker kept", MarkerRelease.apply(mk, releasing: -1), false)
+    check("#141 release without a marker: marker unchanged", mk.load(ordering: .acquiring), 900)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
