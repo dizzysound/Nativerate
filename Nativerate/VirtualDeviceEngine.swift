@@ -1015,7 +1015,7 @@ final class VirtualDeviceEngine {
 
     // MARK: - Setup and teardown
 
-    private func setUp(keepInputClosed: Bool = false) -> Bool {
+    private func setUp(keepInputClosed: Bool = false, skipIfDACBusy: Bool = false) -> Bool {
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
@@ -1037,6 +1037,13 @@ final class VirtualDeviceEngine {
         guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
         ls = l
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
+        // periodic retry: the DAC may have become busy while we waited for the virtual device; check again
+        // before the default output moves, so system audio keeps its working route
+        if skipIfDACBusy, CA.runningSomewhere(d) {
+            log("DAC in use by another client; not moving the default output")
+            dacBusyAtSetUp = true
+            return false
+        }
         let wasPlaying = musicPlaying()
         if wasPlaying {
             _ = scripts.pause()
@@ -3177,7 +3184,7 @@ final class VirtualDeviceEngine {
                 missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
                 return
             }
-            if !setUp() {
+            if !setUp(skipIfDACBusy: true) {
                 // another client plays to the DAC: each try moves the default output, so retry rarely
                 let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
                 log("setup failed; retrying in \(Int(retryDelay)) s")
@@ -3200,7 +3207,7 @@ final class VirtualDeviceEngine {
                 missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
                 return
             }
-            if !setUp() {
+            if !setUp(skipIfDACBusy: true) {
                 let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
                 log("setup failed; retrying in \(Int(retryDelay)) s")
                 missingLSUntil = MonotonicInstant.now.addingTimeInterval(retryDelay)
