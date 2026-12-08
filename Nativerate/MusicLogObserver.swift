@@ -39,6 +39,7 @@ final class MusicLogObserver: @unchecked Sendable {
     private var quickDeaths = 0
     private var active = false
     private var retryPending = false // a backoff respawn is scheduled
+    private var retryToken = 0 // identifies the scheduled retry; a timer from an older one does nothing
     private var launching = 0 // starts that reserved a slot and have not finished run()
     private var stoppedForTermination = false
     private var subscribers: [Subscriber] = []
@@ -217,7 +218,8 @@ final class MusicLogObserver: @unchecked Sendable {
             }
             let deaths = self.quickDeaths
             let giveUp = deaths > Self.maxQuickDeaths
-            if current && !giveUp { self.retryPending = true }
+            if current && !giveUp { self.retryPending = true; self.retryToken += 1 }
+            let token = self.retryToken
             let subs = self.subscribers
             self.lock.unlock()
 
@@ -228,7 +230,7 @@ final class MusicLogObserver: @unchecked Sendable {
             for s in subs { s.onNote(note) }
             guard !giveUp else { return }
 
-            self.scheduleRetry(after: Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived), owner: proc)
+            self.scheduleRetry(after: Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived), owner: proc, token: token)
         }
 
         // Publish before run(): a child that exits at once is then current in its termination
@@ -260,6 +262,7 @@ final class MusicLogObserver: @unchecked Sendable {
         let subs = subscribers
         var kept: Process?
         var retryDelay: TimeInterval?
+        var retryTok = 0
         if runError != nil, stillCurrent {
             if let old, old.isRunning {
                 // Launch failed: put the working stream back.
@@ -275,7 +278,9 @@ final class MusicLogObserver: @unchecked Sendable {
                 quickDeaths += 1
                 if active, !stoppedForTermination, quickDeaths <= Self.maxQuickDeaths {
                     retryPending = true
+                    retryToken += 1
                     retryDelay = Self.backoffDelay(quickDeaths: quickDeaths, livedSeconds: 0)
+                    retryTok = retryToken
                 }
             }
         }
@@ -286,7 +291,7 @@ final class MusicLogObserver: @unchecked Sendable {
         if let runError {
             out.fileHandleForReading.readabilityHandler = nil
             for s in subs { s.onNote("could not start the decoder log stream: \(runError)") }
-            if let retryDelay { scheduleRetry(after: retryDelay, owner: nil) }
+            if let retryDelay { scheduleRetry(after: retryDelay, owner: nil, token: retryTok) }
             return
         }
         if stale { terminateProcess(p, pipe: out) }
@@ -294,13 +299,13 @@ final class MusicLogObserver: @unchecked Sendable {
 
     /// Starts the stream again after `delay` if `owner` is still the current process (nil: none)
     /// and nothing else has taken the retry. The caller has set `retryPending`.
-    private func scheduleRetry(after delay: TimeInterval, owner: Process?) {
+    private func scheduleRetry(after delay: TimeInterval, owner: Process?, token: Int) {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             // Consume the retry and reserve the launch under one lock hold, so a poll cannot
             // start a replacement in between and this timer cannot start a second one.
             self.lock.lock()
-            let still = self.process === owner && self.retryPending && self.active && !self.stoppedForTermination
+            let still = self.process === owner && self.retryPending && self.retryToken == token && self.active && !self.stoppedForTermination
             if still {
                 self.retryPending = false
                 self.launching += 1
