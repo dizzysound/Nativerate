@@ -626,5 +626,16 @@ do {
     check("#140 hog read ok: free", HogMode.owner(status: noErr, value: -1), -1)
 }
 
+do {
+    // #141: the fallback estimate of mRateScalar is host time per frame over nominal, so a DAC whose
+    // clock runs fast (more frames than nominal in dt) reads below 1.0
+    let fast = ClockScalarPolicy.estimatedRateScalar(frames: 48_000 * 1.0004, seconds: 1, nominalRate: 48_000)
+    checkTrue("#141 fast DAC clock: scalar below 1", abs(fast - 1 / 1.0004) < 1e-9)
+    let slow = ClockScalarPolicy.estimatedRateScalar(frames: 48_000 * 0.9996, seconds: 1, nominalRate: 48_000)
+    checkTrue("#141 slow DAC clock: scalar above 1", abs(slow - 1 / 0.9996) < 1e-9)
+    checkTrue("#141 nominal clock: scalar 1", ClockScalarPolicy.estimatedRateScalar(frames: 96_000, seconds: 2, nominalRate: 48_000) == 1)
+    checkTrue("#141 no frames: not finite", !ClockScalarPolicy.estimatedRateScalar(frames: 0, seconds: 1, nominalRate: 48_000).isFinite)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

@@ -730,6 +730,13 @@ final class GapHistory: @unchecked Sendable {
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
 enum ClockScalarPolicy {
+    /// `mRateScalar` stand-in for a DAC that reports none: host ticks per frame over the nominal
+    /// ticks per frame (the definition LSOutput.c and the PLL phase extrapolation use). A clock
+    /// that delivered more frames than nominal in `seconds` therefore reads below 1.0.
+    static func estimatedRateScalar(frames: Double, seconds: Double, nominalRate: Double) -> Double {
+        (seconds * nominalRate) / frames
+    }
+
     /// Maximum plausible real crystal offset from 1.0 (±1500 ppm = ±0.15%, ~3.7x DragonFly Black).
     static let maxRealOffset: Double = 1500e-6
     /// Maximum `'LSrs'` adjustment allowed per 0.5 s pre-lock tick (±200 ppm).
