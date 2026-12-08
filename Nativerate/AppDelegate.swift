@@ -56,8 +56,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Monitor Apple Music playback and switch audio sample rates without App Nap timer coalescing"
         )
         checkPermissions {
-            // Ensure the controller is initialized once privileges are verified.
-            _ = MenuBarController.shared
+            // The controller acts only once privileges are verified.
+            MenuBarController.shared.start()
         }
     }
     
