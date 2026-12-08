@@ -3173,6 +3173,18 @@ final class VirtualDeviceEngine {
         // The plug-in drops the attachment if it thinks we went away (it can misjudge a
         // reconfiguration); coreaudiod then moves the default off the virtual device. That move is
         // ours, not the user's: re-attach and take the default back instead of following it.
+        if procA == nil {
+            // A failed set-up left no callback: reclaiming the default now would route all system audio
+            // to a virtual device nobody plays out. Set up again, with the same backoff.
+            guard MonotonicInstant.now >= missingLSUntil else { return }
+            log("engine not running; setting up again")
+            tearDown(restoreDefault: false, resumeMusic: false)
+            if !setUp() {
+                log("setup failed; retrying in 5 s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+            }
+            return
+        }
         if !isAttached() {
             log("attachment lost; re-attaching")
             reclaimDefault()
@@ -3207,11 +3219,11 @@ final class VirtualDeviceEngine {
             if s != dac {
                 log("Selected Device changed to \(CA.string(s, kAudioObjectPropertyName)); following it")
                 follow(s)
-            } else if d != ls, d != 0 {
+            } else if d != ls, d != 0, procB != nil {
                 defaultBefore = d
                 log("default output changed to \(CA.string(d, kAudioObjectPropertyName)); Selected Device \(CA.string(dac, kAudioObjectPropertyName)) stays the DAC; default -> virtual device: \(CA.setDefaultOutput(ls))")
             }
-        } else if d != ls, d != 0 {
+        } else if d != ls, d != 0, procB != nil || d != dac {
             defaultBefore = d
             if d == dac {
                 // the DAC itself was picked (it stays listed in the Sound menu while hogged): it's
