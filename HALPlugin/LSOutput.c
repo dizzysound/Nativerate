@@ -172,18 +172,18 @@ static void LS_RateOutstandingSync(void)
 	gDevice_PendingSampleRate = (gRate_OutCount > 0) ? gRate_OutRate[gRate_OutCount - 1] : 0.0;
 	gDevice_PendingRateSeq = (gRate_OutCount > 0) ? gRate_OutSeq[gRate_OutCount - 1] : 0;
 }
-static void LS_RateOutstandingAdd(UInt64 inSeq, Float64 inRate)
+//	Returns false when the table is full: a live request is never evicted, the caller rejects the new one.
+static Boolean LS_RateOutstandingAdd(UInt64 inSeq, Float64 inRate)
 {
 	if(gRate_OutCount == kRateOutstandingMax)
 	{
-		memmove(&gRate_OutSeq[0], &gRate_OutSeq[1], sizeof(UInt64) * (kRateOutstandingMax - 1));
-		memmove(&gRate_OutRate[0], &gRate_OutRate[1], sizeof(Float64) * (kRateOutstandingMax - 1));
-		--gRate_OutCount;
+		return false;
 	}
 	gRate_OutSeq[gRate_OutCount] = inSeq;
 	gRate_OutRate[gRate_OutCount] = inRate;
 	++gRate_OutCount;
 	LS_RateOutstandingSync();
+	return true;
 }
 //	A performed request supersedes every older outstanding request.
 static void LS_RateOutstandingPerformed(UInt64 inSeq)
@@ -3494,9 +3494,16 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
 				{
-					LS_RateOutstandingAdd(++gDevice_RateRequestSeq, theRequestedRate);
-					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
-					LS_RequestRateChange(theNewSampleRate);
+					if(LS_RateOutstandingAdd(gDevice_RateRequestSeq + 1, theRequestedRate))
+					{
+						++gDevice_RateRequestSeq;
+						theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
+						LS_RequestRateChange(theNewSampleRate);
+					}
+					else
+					{
+						theAnswer = kAudioHardwareUnspecifiedError;
+					}
 				}
 				pthread_mutex_unlock(&gPlugIn_StateMutex);
 			}
@@ -4127,9 +4134,16 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 				theOldSampleRate = (gDevice_PendingSampleRate > 0.0) ? gDevice_PendingSampleRate : gDevice_SampleRate;
 				if(theRequestedRate != theOldSampleRate)
 				{
-					LS_RateOutstandingAdd(++gDevice_RateRequestSeq, theRequestedRate);
-					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
-					LS_RequestRateChange(theNewSampleRate);
+					if(LS_RateOutstandingAdd(gDevice_RateRequestSeq + 1, theRequestedRate))
+					{
+						++gDevice_RateRequestSeq;
+						theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
+						LS_RequestRateChange(theNewSampleRate);
+					}
+					else
+					{
+						theAnswer = kAudioHardwareUnspecifiedError;
+					}
 				}
 				pthread_mutex_unlock(&gPlugIn_StateMutex);
 			}

@@ -709,31 +709,57 @@ int main(int argc, char** argv)
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
         usleep(50000);
         CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)rateB, "#144 same rate requested again after abort (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), rateB);
-        I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
+        I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL);
 
         // 4c. Rapid A -> B -> A -> B ... requests reach the host in the order they were made
+        // (batches of 8; the host finishes each batch, so the outstanding table never fills)
         {
-            enum { kToggles = 400 };
+            enum { kBatches = 50, kPer = 8 };
+            int total = 0, bad = 0;
+            for(int bt = 0; bt < kBatches; bt++) {
+                atomic_store(&gReqLogN, 0);
+                for(int i = 0; i < kPer; i++) {
+                    Float64 want = (i % 2 == 0) ? rateB : curR;
+                    I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof want, &want);
+                }
+                for(int w = 0; w < 200 && atomic_load(&gReqLogN) < kPer; w++) usleep(1000);
+                int n = atomic_load(&gReqLogN);
+                for(int i = 0; i < n && i < kPer; i++) {
+                    UInt64 want = (i % 2 == 0) ? (UInt64)rateB : (UInt64)curR;
+                    if((atomic_load(&gReqLog[i]) & 0xFFFFFFFFULL) != want) bad++;
+                }
+                total += n;
+                for(int i = n - 1; i >= 0; i--) I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gReqLog[i]), NULL);
+            }
+            CHECK(total == kBatches * kPer && bad == 0, "#144 %d rapid rate requests arrive in order (%d logged, %d out of order)", (int)(kBatches * kPer), total, bad);
+        }
+
+        // 4e. A full outstanding table rejects the new request and keeps every live one
+        {
+            Float64 two[2] = { rateB, curR };
             atomic_store(&gReqLogN, 0);
-            for(int i = 0; i < kToggles; i++) {
-                Float64 want = (i % 2 == 0) ? rateB : curR;
-                I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof want, &want);
+            OSStatus last = 0; int ok = 0;
+            for(int i = 0; i < 17; i++) {
+                last = I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof two[0], &two[i % 2]);
+                if(last == 0) ok++;
             }
-            usleep(500000);
-            int n = atomic_load(&gReqLogN); int bad = 0;
-            for(int i = 0; i < n && i < 4096; i++) {
-                UInt64 want = (i % 2 == 0) ? (UInt64)rateB : (UInt64)curR;
-                if((atomic_load(&gReqLog[i]) & 0xFFFFFFFFULL) != want) bad++;
-            }
-            CHECK(n == kToggles && bad == 0, "#144 %d rapid rate requests arrive in order (%d logged, %d out of order)", (int)kToggles, n, bad);
-            I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
-            I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
+            for(int w = 0; w < 300 && atomic_load(&gReqLogN) < 16; w++) usleep(1000);
+            usleep(20000);
+            CHECK(ok == 16 && last != 0, "#144 17th outstanding rate request is rejected (%d accepted)", ok);
+            CHECK(atomic_load(&gReqLogN) == 16, "#144 rejected request never reached the host (%d logged)", (int)atomic_load(&gReqLogN));
+            int n = atomic_load(&gReqLogN);
+            for(int i = n - 1; i >= 0; i--) I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gReqLog[i]), NULL);
+            atomic_store(&gReqLogN, 0);
+            I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof two[0], &two[0]);
+            usleep(50000);
+            CHECK(atomic_load(&gReqLogN) == 1, "#144 rate requests work again after the table drains (%d logged)", (int)atomic_load(&gReqLogN));
+            I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gReqLog[0]), NULL);
         }
 
         // 4d. An older request's abort must not clear a newer request for the same rate (B, C, B, abort first B, then ask for A)
         {
             Float64 rateC = (curR != 48000.0 && rateB != 48000.0) ? 48000.0 : 88200.0;
-            I->PerformDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL);
+            I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
             atomic_store(&gReqLogN, 0);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateC, &rateC);
