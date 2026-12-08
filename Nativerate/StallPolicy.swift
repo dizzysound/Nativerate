@@ -131,6 +131,12 @@ enum StallPolicy {
         markerSet && !gatePending && !latched && !armed
     }
 
+    /// A track's PersistentID as Music's playerInfo notice gives it (a signed 64-bit number), from the hex string a
+    /// script reads (checked on the m5, 8 Dec 2026: 1B218978804A7F01 is 1954994863896952577); nil for anything else.
+    static func persistentID(fromHex hex: String) -> Int64? {
+        UInt64(hex.trimmingCharacters(in: .whitespacesAndNewlines), radix: 16).map { Int64(bitPattern: $0) }
+    }
+
     /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
     /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
     /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.
