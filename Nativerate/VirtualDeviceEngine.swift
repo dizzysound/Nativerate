@@ -815,8 +815,13 @@ final class VirtualDeviceEngine {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
                         // stop and destroy the old IOProc first; clearing procA here would leak it
-                        if procA != nil { tearDown(restoreDefault: false, resumeMusic: false) }
-                        if !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                        let tornDown = procA != nil
+                        if tornDown { tearDown(restoreDefault: false, resumeMusic: false) }
+                        if !setUp() {
+                            missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+                            // the old route is gone: leave step-aside so the periodic device check retries
+                            if tornDown { steppedAside = false }
+                        }
                     }
                 } else if procB != nil {
                     checkFormat()
