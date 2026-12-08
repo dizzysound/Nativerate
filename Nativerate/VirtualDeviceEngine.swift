@@ -1873,6 +1873,12 @@ final class VirtualDeviceEngine {
         }
         trimIdle.store(0, ordering: .releasing)
         if pid == lastTrackID { // resume or seek
+            // held for the track's own decoder line: a Playing for it again (Music's answer to our play, or a duplicate)
+            // changes nothing; the line, or the end of the wait, decides and releases the gate
+            if !StallPolicy.sameTrackPlayingReleasesGate(waitingForLine: awaiting != nil) {
+                log("Playing again for \(name) while it waits for its decoder line; the gate stays")
+                return
+            }
             let late = lateArmAt != nil
             if armedOrLatched { disarm("seek on the same track") }
             // the second arm's time moved with the pause or seek: take it from Music again

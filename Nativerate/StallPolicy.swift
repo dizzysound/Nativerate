@@ -120,6 +120,11 @@ enum StallPolicy {
         abs(playingAt.timeIntervalSince(lineAt)) <= 1
     }
 
+    /// A Playing for the track already on (a duplicate, a seek, or Music's answer to our own play) lets the gate go,
+    /// unless the track is held for its own decoder line (the 3 s stream hold or the 1 s wait): that line, or the
+    /// wait's end, decides the rate, and a release before it leaks the old rate's audio to the DAC.
+    static func sameTrackPlayingReleasesGate(waitingForLine: Bool) -> Bool { !waitingForLine }
+
     /// #123: Where a switch rewinds Music before playing it again; nil: no position readable, not rewound.
     /// `positionAtTakeBack`: Music's position read when a resume from idle began taking the DAC back, before
     /// its pause; for a resumed same track that is where the listener stopped hearing it, minus 0.1 s of overlap.
