@@ -184,6 +184,14 @@ enum SourceInference {
         sourceLossy && lossless && atTrackRate && left > 13
     }
 
+    /// #143: A lossless line with a depth right after the depthless lossless line that started an upgrade, at the
+    /// same rate: Music logs each ALAC setup as a 'qlac' line and an 'alac ... from N-bit source' line within
+    /// milliseconds. The depth belongs to that upgrade.
+    static let upgradeDepthLineWindow: TimeInterval = 0.5
+    static func depthCompletesUpgrade(pendingRate: Float64, pendingBits: Int?, rate: Float64, bits: Int?, sincePending: TimeInterval) -> Bool {
+        pendingBits == nil && bits != nil && rate == pendingRate && sincePending >= 0 && sincePending < upgradeDepthLineWindow
+    }
+
     /// #125: Whether a parsed decoder line goes to the log. Music logs bursts of identical lines, so a line
     /// that repeats the previous one within 0.5 s is left out; one that says something new is always logged.
     /// The old rule compared only the rate, so a stream's ALAC line 0.1-0.4 s after its AAC line at the same

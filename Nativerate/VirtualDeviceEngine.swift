@@ -2324,8 +2324,14 @@ final class VirtualDeviceEngine {
         // #122: Allow late lossless upgrades up to 30 s (if not inside the next-track pre-roll window).
         let lossyElapsed = lossyTrackAt.map { at.timeIntervalSince($0) }
         let withinUpgradeWindow = lossyElapsed.map { $0 < 10 || ($0 < 30 && (scripts.remaining() ?? 0) > 13) } ?? false
-        let ownUpgrade = lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 30 } ?? false) && withinUpgradeWindow
-        if lossless, withinUpgradeWindow { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
+        // The stream's depthless 'qlac' line took the upgrade and cleared lossyTrackAt; its 'alac ... from N-bit
+        // source' line milliseconds later is the same upgrade's depth, not a new line (#143).
+        let completesUpgrade = lossless && (pendingUpgrade.map {
+            SourceInference.depthCompletesUpgrade(pendingRate: $0.rate, pendingBits: $0.bits, rate: rate, bits: bits, sincePending: at.timeIntervalSince($0.lineAt))
+        } ?? false)
+        let ownUpgrade = completesUpgrade || (lossless && (lossyStartAt.map { at.timeIntervalSince($0) < 30 } ?? false) && withinUpgradeWindow)
+        if completesUpgrade, let up = pendingUpgrade { pendingUpgrade = (rate, bits, up.lineAt) }
+        else if lossless, withinUpgradeWindow { pendingUpgrade = (rate, bits, at); lossyTrackAt = nil }
         decoderRates.append((at, rate, bits, lossless))
         let preRoll = bits != nil && lossless && !ownUpgrade && playing && !inRoutine && awaiting == nil && at > (ownLinesUntil ?? .distantPast)
         if preRoll {

@@ -515,6 +515,12 @@ do {
 }
 
 do {
+    // #143: the depth line right after the depthless 'qlac' line of an upgrade completes it
+    check("#143 depth line 20 ms after the depthless line, same rate", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: 24, sincePending: 0.02), true)
+    check("#143 not a depthless line", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: nil, sincePending: 0.02), false)
+    check("#143 not when the upgrade has a depth", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: 16, rate: 44100, bits: 24, sincePending: 0.02), false)
+    check("#143 not another rate", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 96000, bits: 24, sincePending: 0.02), false)
+    check("#143 not seconds later (the next track's pre-roll)", SourceInference.depthCompletesUpgrade(pendingRate: 44100, pendingBits: nil, rate: 44100, bits: 24, sincePending: 2), false)
     // #143: a track relabeled lossless late is lossless: off the grids under Sound Check or volume is not lossy
     check("#143 late relabel without the upgraded flag reads off-grid as lossy (the defect)",
           SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), true)
