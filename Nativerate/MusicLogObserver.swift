@@ -129,6 +129,17 @@ final class MusicLogObserver: @unchecked Sendable {
         return min(30.0, pow(2.0, Double(exponent)))
     }
 
+    /// Reads what is available (at most `maxPartialBytes`) with read(2) on a descriptor.
+    /// The legacy `availableData` (and `fileDescriptor`) raise an Objective-C exception (SIGABRT)
+    /// on a closed handle, and `read(upToCount:)` blocks until the full count or EOF.
+    /// Returns nil on a read error such as EBADF, empty Data at EOF.
+    static func readChunk(fd: Int32) -> Data? {
+        var buf = [UInt8](repeating: 0, count: maxPartialBytes)
+        let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+        if n < 0 { return nil }
+        return Data(buf[0..<n])
+    }
+
     // MARK: - Process lifecycle
 
     private func spawnStream() {
@@ -146,9 +157,11 @@ final class MusicLogObserver: @unchecked Sendable {
         p.standardInput = FileHandle.nullDevice
 
         var partial = Data() // touched only on this pipe's serial readability handler
+        // Read through the raw descriptor, captured before any close can happen. The read end is
+        // not closed explicitly: the Pipe closes it on dealloc, after an in-flight callback ends.
+        let readFD = out.fileHandleForReading.fileDescriptor
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let chunk = h.availableData
-            if chunk.isEmpty {
+            guard let chunk = Self.readChunk(fd: readFD), !chunk.isEmpty else {
                 h.readabilityHandler = nil
                 return
             }
@@ -250,8 +263,9 @@ final class MusicLogObserver: @unchecked Sendable {
     }
 
     private func terminateProcess(_ proc: Process?, pipe: Pipe?) {
+        // No explicit close of the read end: an in-flight readabilityHandler may still read it
+        // (#145). Dropping the Pipe closes it once that callback has returned.
         pipe?.fileHandleForReading.readabilityHandler = nil
-        try? pipe?.fileHandleForReading.close()
         proc?.terminationHandler = nil
         if let proc, proc.isRunning {
             proc.terminate()
