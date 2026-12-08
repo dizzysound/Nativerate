@@ -2712,7 +2712,8 @@ final class VirtualDeviceEngine {
         if let live = scripts.trackRate(), !live.name.isEmpty, live.name != name {
             log("resume: Music is already on \(live.name) (take-back started for \(name)); adopting current track")
             name = live.name
-            pid = Int64(truncatingIfNeeded: name.hashValue)
+            // #142: the id Music's own notice will carry, or that notice would look like another track's (a station has none: the name's hash, as handleInfo gives it)
+            pid = MusicAppleEvents.currentTrackPersistentID().flatMap { StallPolicy.persistentID(fromHex: $0) } ?? Int64(truncatingIfNeeded: name.hashValue)
             activeAt = MonotonicInstant.now
             trackChangedDuringTakeBack = true
             pausedAt = confirmPause("resume (current track)", firstStatus: scripts.pauseStatus(), sentAt: MonotonicInstant.now, alwaysLog: false).lastSendAt
