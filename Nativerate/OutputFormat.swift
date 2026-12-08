@@ -802,3 +802,12 @@ enum ClockScalarPolicy {
         return .following(nextLS: slew(from: currentLS, toward: rB))
     }
 }
+
+
+/// Core Audio reports "nobody hogs this device" as -1. A device without kAudioDevicePropertyHogMode
+/// (Bluetooth, AirPlay, virtual or aggregate devices) fails the read; that also means no owner.
+enum HogMode {
+    static func owner(status: OSStatus, value: pid_t) -> pid_t {
+        status == noErr ? value : -1
+    }
+}

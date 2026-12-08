@@ -227,11 +227,11 @@ enum CA {
     }
 
     static func hogOwner(_ d: AudioObjectID) -> pid_t {
-        var h = pid_t(0)
+        var h = pid_t(-1)
         var a = addr(kAudioDevicePropertyHogMode)
         var z = UInt32(MemoryLayout<pid_t>.size)
-        AudioObjectGetPropertyData(d, &a, 0, nil, &z, &h)
-        return h
+        let st = AudioObjectGetPropertyData(d, &a, 0, nil, &z, &h)
+        return HogMode.owner(status: st, value: h)
     }
 
     static func releaseHog(_ d: AudioObjectID) -> OSStatus {
