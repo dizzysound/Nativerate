@@ -814,7 +814,8 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-                        procA = nil
+                        // stop and destroy the old IOProc first; clearing procA here would leak it
+                        if procA != nil { tearDown(restoreDefault: false, resumeMusic: false) }
                         if !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                     }
                 } else if procB != nil {
@@ -3145,7 +3146,6 @@ final class VirtualDeviceEngine {
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
-            procA = nil
             tearDown(restoreDefault: false, resumeMusic: false)
             if !setUp() {
                 log("setup failed; retrying in 5 s")
@@ -3166,7 +3166,6 @@ final class VirtualDeviceEngine {
         if !dacPresent {
             if procB != nil || formatListener != nil || othersDevice != 0 {
                 // Clean up listeners, volume forwarder, others player, and published state for the gone DAC.
-                procB = nil; hogged = false; nonMixable = false
                 tearDownDAC()
             }
             if let f = Self.fallbackOutput(excluding: ls) {
