@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Synchronization
 
 // Run: scripts/tests/run.sh
 var failed = 0
@@ -645,6 +646,31 @@ do {
     check("#141 DAC moved, ls already there: adopt only", DACRateSync.action(dacNominal: 96_000, curRate: 48_000, lsNominal: 96_000, lsRates: [48_000, 96_000]), .adoptOnly)
     check("#141 DAC moved to a rate ls lacks: keep B muted", DACRateSync.action(dacNominal: 352_800, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000, 96_000]), .unsupported)
     check("#141 DAC rate unreadable: nothing", DACRateSync.action(dacNominal: 0, curRate: 48_000, lsNominal: 48_000, lsRates: [48_000]), .none)
+}
+
+do {
+    // #141: the stereo pair is checked against the stream's NEW start, not the one from before the rate change
+    let r1 = OutputChannels.stereo(current: (2, 3), streamStart: 0, chCount: 2)
+    check("#141 pair outside the old-start stream: reset to its start", r1.0 == 0 && r1.1 == 1 ? 1 : 0, 1)
+    let r2 = OutputChannels.stereo(current: (2, 3), streamStart: 2, chCount: 2)
+    check("#141 pair inside the new stream: kept", r2.0 == 2 && r2.1 == 3 ? 1 : 0, 1)
+    let r3 = OutputChannels.stereo(current: (2, 3), streamStart: 8, chCount: 4)
+    check("#141 pair below the new stream: reset to its start", r3.0 == 8 && r3.1 == 9 ? 1 : 0, 1)
+    let r4 = OutputChannels.stereo(current: (8, 9), streamStart: 0, chCount: 2)
+    check("#141 pair above the new stream: reset to its start", r4.0 == 0 && r4.1 == 1 ? 1 : 0, 1)
+    let r5 = OutputChannels.stereo(current: (3, 4), streamStart: 3, chCount: 1)
+    check("#141 mono stream: both channels the one", r5.0 == 3 && r5.1 == 3 ? 1 : 0, 1)
+    // #141: the listener's muted re-publish must not overwrite an unmute that landed after it read the slot
+    let slot = Atomic<Int>(0)
+    let mutedOld = OutFormat.muted(bytes: 2, streamStart: 0, streamChCount: 2)
+    let mutedNew = OutFormat.muted(bytes: 4, streamStart: 0, streamChCount: 2)
+    slot.store(mutedOld.packed, ordering: .releasing)
+    check("#141 republish while still the same: stored", OutFormat.republishMuted(slot, expected: mutedOld.packed, fresh: mutedNew), true)
+    check("#141 republish: slot holds the new muted bytes", slot.load(ordering: .acquiring), mutedNew.asMuted.packed)
+    let unmuted = OutFormat(asbd: AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat, mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0), left: 0, right: 1, streamStart: 0, streamChCount: 2)
+    slot.store(unmuted.packed, ordering: .releasing)
+    check("#141 republish after an unmute: refused", OutFormat.republishMuted(slot, expected: mutedOld.packed, fresh: mutedNew), false)
+    check("#141 republish after an unmute: slot untouched", slot.load(ordering: .acquiring), unmuted.packed)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
