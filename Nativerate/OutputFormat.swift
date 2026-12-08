@@ -422,6 +422,12 @@ struct OutFormat: CustomStringConvertible, Equatable {
 
     var isMuted: Bool { muted || bytes == 0 }
 
+    /// Replaces `expected` in `slot` by `fresh` muted, only while the slot still holds `expected`: a
+    /// concurrent unmute or mute is never overwritten. False when the slot changed.
+    static func republishMuted(_ slot: borrowing Atomic<Int>, expected: Int, fresh: OutFormat) -> Bool {
+        slot.compareExchange(expected: expected, desired: fresh.asMuted.packed, ordering: .acquiringAndReleasing).exchanged
+    }
+
     var asMuted: OutFormat {
         var copy = self
         copy.muted = true
@@ -729,6 +735,16 @@ final class GapHistory: @unchecked Sendable {
 /// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
+/// Which output channels B writes the stereo pair to.
+enum OutputChannels {
+    /// `current` kept when it lies inside the stream `[streamStart, streamStart + chCount)`, else the stream's first two channels.
+    static func stereo(current: (Int, Int), streamStart: Int, chCount: Int) -> (Int, Int) {
+        let end = streamStart + chCount
+        if current.0 >= streamStart, current.0 < end, current.1 >= streamStart, current.1 < end { return current }
+        return (streamStart, streamStart + (chCount >= 2 ? 1 : 0))
+    }
+}
+
 /// What the engine does when the DAC's nominal rate is not the rate it last applied (Audio MIDI Setup,
 /// a hardware clock change, a wake): the virtual device and the DAC must run at one rate.
 enum DACRateSync {

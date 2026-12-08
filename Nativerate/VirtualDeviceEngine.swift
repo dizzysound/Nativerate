@@ -1361,16 +1361,14 @@ final class VirtualDeviceEngine {
             return
         }
         let chCount = Int(vf.mChannelsPerFrame)
-        let streamEnd = dacStreamStart + chCount
         var stereo = dacStereo
         if let sel = CA.selectPreferredOutputStream(dac), sel.stream == dacOut {
             dacStreamStart = sel.startChannel
             dacStreamChCount = chCount
             stereo = (sel.left, sel.right)
         }
-        if stereo.0 < dacStreamStart || stereo.0 >= streamEnd || stereo.1 < dacStreamStart || stereo.1 >= streamEnd {
-            stereo = (dacStreamStart, dacStreamStart + (chCount >= 2 ? 1 : 0))
-        }
+        // checked against the stream's new start: its channel count can shift with the rate (ADAT SMUX)
+        stereo = OutputChannels.stereo(current: stereo, streamStart: dacStreamStart, chCount: chCount)
         dacStereo = stereo
         dacStreamChCount = chCount
         let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1, streamStart: dacStreamStart, streamChCount: chCount)
@@ -1397,16 +1395,23 @@ final class VirtualDeviceEngine {
         let stream = dacOut
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self else { return }
-            let cur = self.outFormat.load(ordering: .acquiring)
-            let now = OutFormat(packed: cur)
+            var cur = self.outFormat.load(ordering: .acquiring)
+            var now = OutFormat(packed: cur)
             let (pf, vf) = CA.physicalAndVirtual(stream)
             let fresh = OutFormat(asbd: vf, left: now.left, right: now.right, streamStart: now.streamStart, streamChCount: now.streamChCount)
-            if now.isMuted {
+            // The IPC above can take long: updateOutFormat() may have unmuted B meanwhile, so a muted
+            // slot is only rewritten while it still holds what was read; otherwise it is read again.
+            while now.isMuted {
                 // Keep bytes/sample accurate even while muted if the virtual format transitions.
-                if fresh.bytes > 0 && fresh.bytes != now.bytes {
-                    self.outFormat.store(fresh.asMuted.packed, ordering: .releasing)
+                guard fresh.bytes > 0, fresh.bytes != now.bytes else { return }
+                if OutFormat.republishMuted(self.outFormat, expected: cur, fresh: fresh) {
+                    // the format changed under a muted B: the engine thread re-confirms it
+                    self.formatDirty.store(1, ordering: .releasing)
+                    self.inboxLock.lock(); self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+                    return
                 }
-                return
+                cur = self.outFormat.load(ordering: .acquiring)
+                now = OutFormat(packed: cur)
             }
             // B's format still describes the buffers (and the physical side agrees): nothing to do
             if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate { return }
