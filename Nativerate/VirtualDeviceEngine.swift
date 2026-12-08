@@ -320,6 +320,7 @@ final class VirtualDeviceEngine {
     private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
     private var musicListWrong = false
     private var mutedRetryAt = MonotonicInstant.distantPast
+    private var dacBusyAtSetUp = false // set when setUp gave up because another client plays to the DAC
     private var missingDACUntil = MonotonicInstant.distantPast
     private var dacMissingLogged = false
     private var missingLSUntil = MonotonicInstant.distantPast
@@ -736,10 +737,12 @@ final class VirtualDeviceEngine {
         // #119: Never strand Exclusive Mode silently idle if initial setUp() hits a transient window
         // (such as LSOutput.driver's 2 s LS_BlinkDevice withdrawal after an unclean previous exit, or
         // a DAC plugged in moments later). Retry immediately on kAudioHardwarePropertyDevices or every 5 s.
-        while !shouldStop && !setUp() {
+        while !shouldStop && !{ dacBusyAtSetUp = false; return setUp() }() {
             othersBuild.abandon()
-            log("setup failed; waiting for audio devices to change or retrying in 5 s")
-            let retryAt = MonotonicInstant.now.addingTimeInterval(5)
+            // another client plays to the DAC: each try moves the default output and pauses Music, so retry rarely
+            let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
+            log("setup failed; waiting for audio devices to change or retrying in \(Int(retryDelay)) s")
+            let retryAt = MonotonicInstant.now.addingTimeInterval(retryDelay)
             while !shouldStop && MonotonicInstant.now < retryAt {
                 inboxLock.lock()
                 let changed = devicesChanged; devicesChanged = false
@@ -1129,6 +1132,7 @@ final class VirtualDeviceEngine {
                 log("paused Music again: DAC \(stopped ? "stopped" : "STILL running") after \(ms(t2))")
                 if !stopped {
                     log("not taking the DAC while another client plays to it")
+                    dacBusyAtSetUp = true
                     return false
                 }
             }
