@@ -2332,7 +2332,7 @@ final class VirtualDeviceEngine {
         if decoderRates.count > 200 { decoderRates.removeFirst(100) }
         // #124: a line of the playing track (in its own window, or at its rate: a seek or a decoder handover; not
         // the next track's pre-roll) starts a handover the next measuring windows must not see
-        let playingTracksLine = !preRoll && (rate == trackRate || at <= (ownLinesUntil ?? .distantPast))
+        let playingTracksLine = SourceInference.isPlayingTracksLine(preRoll: preRoll, lossless: lossless, atTrackRate: rate == trackRate, inOwnWindow: at <= (ownLinesUntil ?? .distantPast), left: scripts.remaining() ?? 0)
         if playingTracksLine { lastDecoderLineAt = at }
         // ALAC logs a 'qlac' line without the depth, then 'alac ... from N-bit source': a line in the
         // track's own window at its rate fills in the depth the menu shows

@@ -178,6 +178,14 @@ enum SourceInference {
         return (own.rate, false)
     }
 
+    /// #124, #143: Whether a decoder line belongs to the playing track: not the next track's pre-roll, and in its own
+    /// window or at its rate (a seek, a handover). A lossy line past the window at another rate also counts when more
+    /// than 13 s of the track are left (so it is not the next track's pre-roll): a stream that drops to its 48k AAC
+    /// rendition on a seek or a slow network logs it at the AAC rate, not the track's.
+    static func isPlayingTracksLine(preRoll: Bool, lossless: Bool, atTrackRate: Bool, inOwnWindow: Bool, left: TimeInterval) -> Bool {
+        !preRoll && (atTrackRate || inOwnWindow || (!lossless && left > 13))
+    }
+
     /// A lossless line for a track labeled lossy, too late to be an upgrade that switches: the label alone follows it,
     /// and the samples check it. Only at the track's rate, and not in its last 13 s, when the line is the next track's.
     static func lateLineRelabelsLossless(sourceLossy: Bool, lossless: Bool, atTrackRate: Bool, left: TimeInterval) -> Bool {

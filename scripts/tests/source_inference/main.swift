@@ -549,5 +549,14 @@ do {
     check("#143 enough evidence off every grid: neither", n.verdict == 0, true)
 }
 
+do {
+    // #143: a lossy 48k line of a 96k stream past the own-line window, mid-track
+    check("#143 cross-rate lossy line past the window, 200 s left: the playing track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), true)
+    check("#143 cross-rate lossy line in the last 13 s: the next track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 11), false)
+    check("#143 cross-rate lossless line past the window: not counted", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    check("#143 a pre-roll line is never the playing track's", SourceInference.isPlayingTracksLine(preRoll: true, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    check("#143 a line at the track's rate counts", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: true, inOwnWindow: false, left: 5), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
