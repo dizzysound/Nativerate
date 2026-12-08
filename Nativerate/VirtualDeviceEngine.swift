@@ -683,6 +683,9 @@ final class VirtualDeviceEngine {
         switches = 0; scriptRate = 0; reportedLatency = -1
         overshootLogged = nil; ditherLogged = nil; softwareVolumeLogged = nil
         settingsCheckDue = true
+        // #142: the engine is reused across stop() and start(): audio left in the ring, its last nonzero frame and the
+        // announced track belong to the run before
+        ring.trim(keep: 0); lastNZ.store(0, ordering: .releasing); announcedTrack = nil
         softGain = 1; cutFadeGain = 1; cutFadeAction = 0; bPlaying = false; zeroRun = 0; gapRun = 0
         dropInput.store(0, ordering: .releasing)
         marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
