@@ -54,6 +54,18 @@ check("#120 MusicLogObserver predicate excludes Encoder.cpp", MusicLogObserver.p
 
 check("#105 CA.lookup(0) -> nil", HALAudioDevice.lookup(id: 0), nil)
 check("#105 CA.nominalSampleRate(0) -> nil", CA.nominalSampleRate(0), nil)
+// readChunk must not raise when the descriptor is closed under it (#145)
+do {
+    var fds: [Int32] = [0, 0]
+    _ = pipe(&fds)
+    _ = write(fds[1], "abc\n", 4)
+    check("#145 readChunk returns pending bytes", MusicLogObserver.readChunk(fd: fds[0])?.count, 4)
+    close(fds[1])
+    check("#145 readChunk at EOF -> empty", MusicLogObserver.readChunk(fd: fds[0])?.isEmpty, true)
+    close(fds[0])
+    check("#145 readChunk on closed fd -> nil (no crash)", MusicLogObserver.readChunk(fd: fds[0]) == nil, true)
+}
+
 check("#105 CA.ioThreadWorkgroup(0) -> nil", CA.ioThreadWorkgroup(0) == nil, true)
 check("#105 CA.array on unknown object -> empty", CA.array(0, CA.addr(kAudioDevicePropertyStreams), AudioStreamID.self).isEmpty, true)
 
