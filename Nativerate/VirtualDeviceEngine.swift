@@ -397,6 +397,8 @@ final class VirtualDeviceEngine {
     private let atBoundary = Atomic<Int>(0)   // B reached the marker
     private let command = Atomic<Int>(0)      // engine -> B: 1 go on past the marker, 2 flush and refill
     private let releaseOf = Atomic<Int>(-1)    // the marker value command 1 releases (-1: none); a newer marker stays
+    private let releaseGen = Atomic<Int>(-1)   // cutGen when command 1 was issued
+    private let cutGen = Atomic<Int>(0)        // bumped when a switch takes a cut over: releases issued before it are void
     private let latchZeros = Atomic<Int>(0)   // > 0: latch armed, zero run (frames) that marks the boundary
     private let gate = Atomic<Int>(0)         // 1: A marks the ring at the first nonzero frame
     private let trimIdle = Atomic<Int>(0)     // 1: Music isn't playing; B keeps the ring at the target
@@ -2890,6 +2892,7 @@ final class VirtualDeviceEngine {
     /// later, and a cut or gate placed in between must stay.
     private func releaseMarker() {
         releaseOf.store(marker.load(ordering: .acquiring), ordering: .releasing)
+        releaseGen.store(cutGen.load(ordering: .acquiring), ordering: .releasing)
         command.store(1, ordering: .releasing)
     }
 
@@ -3044,6 +3047,7 @@ final class VirtualDeviceEngine {
         // Place the ring cut marker BEFORE running pauseIfPlaying() (~100-200 ms AppleScript) so B
         // stops at the inter-track gap (or current readPos) immediately instead of leaking resampled
         // next-track audio to the DAC while Music is being paused (#113).
+        cutGen.wrappingAdd(1, ordering: .acquiringAndReleasing) // a release still on its way to B must not clear the cut taken over here
         var m = marker.load(ordering: .acquiring)
         let retro = m < 0 && newTrack ? retroGap() : nil
         let how = m >= 0 ? (gatePending ? "held at the gate" : "latched at the old track's end")
@@ -3106,12 +3110,10 @@ final class VirtualDeviceEngine {
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
-        if !flushed, command.compareExchange(expected: 2, desired: 0, ordering: .acquiringAndReleasing).exchanged {
-            // B never ran the flush: do its work here, or it stays blocked on the old cut and the ring keeps the old rate's frames
-            releaseOf.store(-1, ordering: .releasing)
-            marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
-            ring.trim(keep: 0)
-            log("  B did not flush within 1 s; cut cleared and ring emptied here")
+        if !flushed {
+            // The flush stays queued: B alone moves the ring's read position and clears the cut, so it
+            // does both when it next runs. Clearing them here would race a B that has just started.
+            log("  B did not flush within 1 s; the flush stays queued for it")
         }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
@@ -3584,7 +3586,9 @@ final class VirtualDeviceEngine {
         }
         switch command.exchange(0, ordering: .acquiringAndReleasing) {
         case 1: // go on past the marker it was issued for; a newer one stays
-            if MarkerRelease.apply(marker, releasing: releaseOf.exchange(-1, ordering: .acquiringAndReleasing)) { atBoundary.store(0, ordering: .releasing) }
+            let releasing = releaseOf.exchange(-1, ordering: .acquiringAndReleasing)
+            if releaseGen.load(ordering: .acquiring) == cutGen.load(ordering: .acquiring),
+               MarkerRelease.apply(marker, releasing: releasing) { atBoundary.store(0, ordering: .releasing) }
         case 2: // the DAC runs at the new rate: drop the wrong-rate start and the pause fade, refill
             releaseOf.store(-1, ordering: .releasing)
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)
