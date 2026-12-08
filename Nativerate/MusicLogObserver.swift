@@ -31,6 +31,7 @@ final class MusicLogObserver: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let spawnLock = NSLock() // serializes whole launches (publish, run, rollback)
     private var process: Process?
     private var pipe: Pipe?
     private var startedAt = MonotonicInstant.now
@@ -159,6 +160,10 @@ final class MusicLogObserver: @unchecked Sendable {
     /// `reserved`: the caller already counted this start in `launching` under the same lock as its
     /// gate check, so no second start can pass the gate while this one is being published.
     private func spawnStream(reserved: Bool = false) {
+        // One launch at a time: a concurrent launch can then never see another's half-done state,
+        // so a rollback restores exactly the stream it replaced.
+        spawnLock.lock()
+        defer { spawnLock.unlock() }
         lock.lock()
         if !reserved { launching += 1 }
         let canRun = active && !stoppedForTermination
@@ -223,20 +228,7 @@ final class MusicLogObserver: @unchecked Sendable {
             for s in subs { s.onNote(note) }
             guard !giveUp else { return }
 
-            let delay = Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived)
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self else { return }
-                // Consume the retry and reserve the launch under one lock hold, so a poll cannot
-                // start a replacement in between and this timer cannot start a second one.
-                self.lock.lock()
-                let still = self.process === proc && self.retryPending && self.active && !self.stoppedForTermination
-                if still {
-                    self.retryPending = false
-                    self.launching += 1
-                }
-                self.lock.unlock()
-                if still { self.spawnStream(reserved: true) }
-            }
+            self.scheduleRetry(after: Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived), owner: proc)
         }
 
         // Publish before run(): a child that exits at once is then current in its termination
@@ -267,6 +259,7 @@ final class MusicLogObserver: @unchecked Sendable {
         let stillCurrent = process === p
         let subs = subscribers
         var kept: Process?
+        var retryDelay: TimeInterval?
         if runError != nil, stillCurrent {
             if let old, old.isRunning {
                 // Launch failed: put the working stream back.
@@ -275,8 +268,15 @@ final class MusicLogObserver: @unchecked Sendable {
                 startedAt = oldStartedAt
                 kept = old
             } else {
+                // Nothing left running (the old stream may have ended while this launch was in
+                // flight, and its handler skipped the retry): treat as a quick death and retry.
                 process = nil
                 pipe = nil
+                quickDeaths += 1
+                if active, !stoppedForTermination, quickDeaths <= Self.maxQuickDeaths {
+                    retryPending = true
+                    retryDelay = Self.backoffDelay(quickDeaths: quickDeaths, livedSeconds: 0)
+                }
             }
         }
         let stale = !stillCurrent || !active || stoppedForTermination
@@ -286,9 +286,28 @@ final class MusicLogObserver: @unchecked Sendable {
         if let runError {
             out.fileHandleForReading.readabilityHandler = nil
             for s in subs { s.onNote("could not start the decoder log stream: \(runError)") }
+            if let retryDelay { scheduleRetry(after: retryDelay, owner: nil) }
             return
         }
         if stale { terminateProcess(p, pipe: out) }
+    }
+
+    /// Starts the stream again after `delay` if `owner` is still the current process (nil: none)
+    /// and nothing else has taken the retry. The caller has set `retryPending`.
+    private func scheduleRetry(after delay: TimeInterval, owner: Process?) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            // Consume the retry and reserve the launch under one lock hold, so a poll cannot
+            // start a replacement in between and this timer cannot start a second one.
+            self.lock.lock()
+            let still = self.process === owner && self.retryPending && self.active && !self.stoppedForTermination
+            if still {
+                self.retryPending = false
+                self.launching += 1
+            }
+            self.lock.unlock()
+            if still { self.spawnStream(reserved: true) }
+        }
     }
 
     private func deliver(lines: [String]) {
