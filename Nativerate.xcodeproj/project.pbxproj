@@ -39,6 +39,7 @@
 		A2914B02A2914B02A2914B02 /* StallPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2914B01A2914B01A2914B01 /* StallPolicy.swift */; };
 		A9474000000000000000B001 /* StatFreshness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9474000000000000000F001 /* StatFreshness.swift */; };
 		A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B01A3044B01A3044B01 /* EngineSlot.swift */; };
+		A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B11A3044B11A3044B11 /* AlertsMove.swift */; };
 		A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */; };
 		D817E202D817E202D817E202 /* DriverScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D817E201D817E201D817E201 /* DriverScripts.swift */; };
 		A8500B02A8500B02A8500B02 /* OutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8500B01A8500B01A8500B01 /* OutputFormat.swift */; };
@@ -100,6 +101,7 @@
 		A2914B01A2914B01A2914B01 /* StallPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StallPolicy.swift; sourceTree = "<group>"; };
 		A9474000000000000000F001 /* StatFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatFreshness.swift; sourceTree = "<group>"; };
 		A3044B01A3044B01A3044B01 /* EngineSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSlot.swift; sourceTree = "<group>"; };
+		A3044B11A3044B11A3044B11 /* AlertsMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsMove.swift; sourceTree = "<group>"; };
 		A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OsascriptRunner.swift; sourceTree = "<group>"; };
 		D817E201D817E201D817E201 /* DriverScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriverScripts.swift; sourceTree = "<group>"; };
 		A8500B01A8500B01A8500B01 /* OutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputFormat.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 				A2914B01A2914B01A2914B01 /* StallPolicy.swift */,
 				A9474000000000000000F001 /* StatFreshness.swift */,
 				A3044B01A3044B01A3044B01 /* EngineSlot.swift */,
+				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
 				D817E201D817E201D817E201 /* DriverScripts.swift */,
 				A8500B01A8500B01A8500B01 /* OutputFormat.swift */,
@@ -308,6 +311,7 @@
 				A2914B02A2914B02A2914B02 /* StallPolicy.swift in Sources */,
 				A9474000000000000000B001 /* StatFreshness.swift in Sources */,
 				A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */,
+				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,
 				D817E202D817E202D817E202 /* DriverScripts.swift in Sources */,
 				A8500B02A8500B02A8500B02 /* OutputFormat.swift in Sources */,
