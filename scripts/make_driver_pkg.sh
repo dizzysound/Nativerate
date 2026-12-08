@@ -76,8 +76,12 @@ exit 0
 EOF
 chmod +x "$SCRIPTS/postinstall"
 
+# not relocatable: installer(8) must not move the payload onto the LSOutput.driver inside Nativerate.app
+"$REPO_ROOT/scripts/driver_pkg_component_plist.sh" "$ROOT" "$WORK/component.plist"
+
 ARGS=(
     --root "$ROOT"
+    --component-plist "$WORK/component.plist"
     --scripts "$SCRIPTS"
     --identifier "com.dizzysound.LSOutput.pkg"
     --version "$VERSION"
