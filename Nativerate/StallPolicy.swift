@@ -188,6 +188,38 @@ enum StallPolicy {
             lastSendAt = now
             return .resend
         }
+
+        /// Result of `confirm`: `paused` Music left the playing state; `sends` pause sends in all; `statuses`
+        /// the AppleEvent status of each send; `cancelled` the caller stopped the wait first.
+        struct Outcome: Equatable {
+            var paused: Bool
+            var sends: Int
+            var statuses: [Int32]
+            var cancelled: Bool
+        }
+
+        /// Confirms a pause sent at `sentAt` with `firstStatus`: polls `state` every `pollInterval` and calls
+        /// `resend` (returns its AppleEvent status) while Music still plays, as `observe` decides.
+        /// `cancelled` ends the wait at once (the caller's own stop rule).
+        static func confirm(firstStatus: Int32, sentAt: MonotonicInstant,
+                            now: () -> MonotonicInstant,
+                            sleep: (TimeInterval) -> Void,
+                            state: () -> String?,
+                            resend: () -> Int32,
+                            cancelled: () -> Bool) -> Outcome {
+            var c = PauseConfirmation(sentAt: sentAt)
+            var statuses = [firstStatus]
+            while true {
+                sleep(pollInterval)
+                if cancelled() { return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: true) }
+                switch c.observe(state: state(), at: now()) {
+                case .done: return Outcome(paused: true, sends: c.sends, statuses: statuses, cancelled: false)
+                case .giveUp: return Outcome(paused: false, sends: c.sends, statuses: statuses, cancelled: false)
+                case .resend: statuses.append(resend())
+                case .wait: break
+                }
+            }
+        }
     }
 
     /// The clock lock holds the ring's fill for good, so a ring that filled up while the DAC stalled is cut
