@@ -5311,9 +5311,11 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 
 		//	Claim a slot first, then check the live slot and the expected publication while holding the claim,
 		//	so no other writer can publish this slot between the check and the write.
-		uint64_t theSlot;
+		uint64_t theSlot = 0;
 		bool theStale = false;
-		for(;;)
+		bool theClaimed = false;
+		//	Bounded scan: visit each candidate at most once so a paused slot owner can never stall this real-time callback.
+		for(uint32_t theTry = 0; theTry < kClock_SnapSlots; ++theTry)
 		{
 			theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
 			uint8_t theFree = 0;
@@ -5321,7 +5323,18 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 			uint64_t theNowPub = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
 			if(theNowPub != thePub) { atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release); theStale = true; break; }
 			if(theSlot == (theNowPub & kClock_SnapMask)) { atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release); continue; }
+			theClaimed = true;
 			break;
+		}
+		if(!theStale && !theClaimed)
+		{
+			//	No slot is free: do not wait. Return the coherent cached stamp if it belongs to this epoch,
+			//	otherwise the stamp computed from the snapshot, unpublished.
+			if(theSameEpoch) { theNext.epoch = theCache.epoch; theNext.nts = theCache.nts; theNext.hostTime = theCache.hostTime; theNext.seed = theCache.seed; }
+			*outSampleTime = (Float64)(theNext.nts * kDevice_RingBufferSize);
+			*outHostTime = theNext.hostTime;
+			*outSeed = theNext.seed;
+			goto Done;
 		}
 		if(theStale) continue;	//	another caller published first: read its timestamp
 		LSZTSCacheSlot* theDest = &gRT_ZTSRing[theSlot];

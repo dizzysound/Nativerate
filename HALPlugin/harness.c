@@ -35,7 +35,8 @@ static OSStatus H_Write(AudioServerPlugInHostRef h, CFStringRef k, CFPropertyLis
 static OSStatus H_Delete(AudioServerPlugInHostRef h, CFStringRef k) { return 0; }
 static _Atomic UInt64 gReqLog[4096];
 static _Atomic int gReqLogN = 0;
-static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { atomic_store(&gRequestedChange, action); int i = atomic_fetch_add(&gReqLogN, 1); if(i < 4096) atomic_store(&gReqLog[i], action); return 0; }
+static _Atomic int gReqLogRes = 0;
+static OSStatus H_Request(AudioServerPlugInHostRef h, AudioObjectID d, UInt64 action, void* info) { atomic_store(&gRequestedChange, action); int i = atomic_fetch_add(&gReqLogRes, 1); if(i < 4096) atomic_store(&gReqLog[i], action); atomic_fetch_add(&gReqLogN, 1); return 0; }
 static AudioServerPlugInHostInterface gHost = { H_PropertiesChanged, H_Copy, H_Write, H_Delete, H_Request };
 
 enum { kDev = 3, kIn = 4, kOut = 8 };
@@ -717,7 +718,7 @@ int main(int argc, char** argv)
             enum { kBatches = 50, kPer = 8 };
             int total = 0, bad = 0;
             for(int bt = 0; bt < kBatches; bt++) {
-                atomic_store(&gReqLogN, 0);
+                atomic_store(&gReqLogRes, 0); atomic_store(&gReqLogN, 0);
                 for(int i = 0; i < kPer; i++) {
                     Float64 want = (i % 2 == 0) ? rateB : curR;
                     I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof want, &want);
@@ -737,7 +738,7 @@ int main(int argc, char** argv)
         // 4e. A full outstanding table rejects the new request and keeps every live one
         {
             Float64 two[2] = { rateB, curR };
-            atomic_store(&gReqLogN, 0);
+            atomic_store(&gReqLogRes, 0); atomic_store(&gReqLogN, 0);
             OSStatus last = 0; int ok = 0;
             for(int i = 0; i < 17; i++) {
                 last = I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof two[0], &two[i % 2]);
@@ -749,7 +750,7 @@ int main(int argc, char** argv)
             CHECK(atomic_load(&gReqLogN) == 16, "#144 rejected request never reached the host (%d logged)", (int)atomic_load(&gReqLogN));
             int n = atomic_load(&gReqLogN);
             for(int i = n - 1; i >= 0; i--) I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gReqLog[i]), NULL);
-            atomic_store(&gReqLogN, 0);
+            atomic_store(&gReqLogRes, 0); atomic_store(&gReqLogN, 0);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof two[0], &two[0]);
             usleep(50000);
             CHECK(atomic_load(&gReqLogN) == 1, "#144 rate requests work again after the table drains (%d logged)", (int)atomic_load(&gReqLogN));
@@ -760,7 +761,7 @@ int main(int argc, char** argv)
         {
             Float64 rateC = (curR != 48000.0 && rateB != 48000.0) ? 48000.0 : 88200.0;
             I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
-            atomic_store(&gReqLogN, 0);
+            atomic_store(&gReqLogRes, 0); atomic_store(&gReqLogN, 0);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateC, &rateC);
             I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
