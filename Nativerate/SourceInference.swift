@@ -293,6 +293,9 @@ struct GridDepthMeter {
     private(set) var verdict: Int? // 16, 24, or 0 = on neither grid
     private(set) var near = false  // the verdict's depth is near its grid (rounded in the playback path), not on it
     private(set) var near16 = false, near24 = false
+    private(set) var provisionalVerdict = false
+    /// Low-level samples (below -24 dBFS) a near-grid 24-bit verdict needs to tell it from a level change.
+    static let nearGridMinLow = 2000
     private(set) var awaitUntil: MonotonicInstant?
 
     /// Measuring starts over at `at` (a new track or decoder), with no await.
@@ -338,12 +341,17 @@ struct GridDepthMeter {
         let n16 = t.off24 > 0 && t.far16 == 0
         // The same for a 24-bit source: under 1% of the low-level samples past 3/8 of a step (a real
         // level change puts ~24% there), with enough of them to tell.
-        let n24 = t.off24 > 0 && !n16 && t.low >= 2000 && t.far24 * 100 < t.low
+        let n24 = t.off24 > 0 && !n16 && t.low >= Self.nearGridMinLow && t.far24 * 100 < t.low
         let n = n16 || n24
         let v = n16 ? 16 : n24 ? 24 : t.off24 > 0 ? 0 : t.off16 > 0 ? 24 : 16
         // only ever up: 16 -> 16 near -> 24 -> 24 near -> neither
         let rank = { (v: Int, n: Bool) in v == 16 ? (n ? 1 : 0) : v == 24 ? (n ? 3 : 2) : 4 }
-        if let g = verdict, rank(v, n) <= rank(g, near) { return step }
+        // #143: "neither" from too few low-level samples to tell a near-grid 24-bit source from a real level change
+        // (a loud master has few) is provisional: it gives way once they are in, instead of locking the track.
+        let isProvisional = v == 0 && t.low < Self.nearGridMinLow
+        if verdict == v, near == n { provisionalVerdict = isProvisional; return step }
+        if let g = verdict, !provisionalVerdict, rank(v, n) <= rank(g, near) { return step }
+        provisionalVerdict = isProvisional
         verdict = v; near = n; near16 = n16; near24 = n24
         step.newVerdict = true
         return step

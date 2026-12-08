@@ -528,5 +528,26 @@ do {
           SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: true, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), false)
 }
 
+do {
+    // #143: a loud 24-bit master near its grid with too few low-level samples in the first windows to tell
+    // must not lock "neither": the verdict from too little evidence gives way once enough low samples are in.
+    func at(_ s: TimeInterval) -> MonotonicInstant { MonotonicInstant.now.addingTimeInterval(s - 1000) }
+    let loud = GridCounts(nz: 96000, off16: 96000, off24: 500, far16: 95000, low: 500, far24: 0)
+    var m = GridDepthMeter()
+    m.reset(at: at(0))
+    var t = 0.5
+    while t <= 2.0 { _ = m.add(loud, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 too few low-level samples: a provisional verdict", m.verdict == 0, true)
+    while t <= 6 { _ = m.add(loud, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 24 bit near its grid once 2000 low-level samples are in", m.verdict == 24 && m.near, true)
+    // enough low-level samples and far from the grid: neither, and it stays
+    let aacLow = GridCounts(nz: 96000, off16: 96000, off24: 95900, far16: 95000, low: 3000, far24: 700)
+    var n = GridDepthMeter()
+    n.reset(at: at(0))
+    t = 0.5
+    while t <= 4 { _ = n.add(aacLow, clean: true, at: at(t), minNonzero: 96000); t += 0.5 }
+    check("#143 enough evidence off every grid: neither", n.verdict == 0, true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
