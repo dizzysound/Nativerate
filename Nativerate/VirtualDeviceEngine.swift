@@ -1082,6 +1082,13 @@ final class VirtualDeviceEngine {
         return Self.fallbackOutput(excluding: ls)
     }
 
+    /// True when the DAC setUp would use is playing for another client. The periodic retry checks this
+    /// before setUp(), which moves the default output to the virtual device before it sees the busy DAC.
+    private func dacBusyForOthers() -> Bool {
+        guard procB == nil, let d = chooseDAC() else { return false }
+        return CA.runningSomewhere(d)
+    }
+
     /// IOProc A: the virtual device's loopback input -> ring.
     private func startLS() -> Bool {
         var st = CA.setScalar(ls, 1.0, Self.kRateScalar)
@@ -3165,6 +3172,11 @@ final class VirtualDeviceEngine {
             log("virtual device gone; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
             dacBusyAtSetUp = false
+            if dacBusyForOthers() {
+                log("DAC in use by another client; retrying in 60 s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
+                return
+            }
             if !setUp() {
                 // another client plays to the DAC: each try moves the default output, so retry rarely
                 let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
@@ -3183,6 +3195,11 @@ final class VirtualDeviceEngine {
             log("engine not running; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
             dacBusyAtSetUp = false
+            if dacBusyForOthers() {
+                log("DAC in use by another client; retrying in 60 s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
+                return
+            }
             if !setUp() {
                 let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
                 log("setup failed; retrying in \(Int(retryDelay)) s")
