@@ -226,11 +226,16 @@ final class MusicLogObserver: @unchecked Sendable {
             let delay = Self.backoffDelay(quickDeaths: deaths, livedSeconds: lived)
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
+                // Consume the retry and reserve the launch under one lock hold, so a poll cannot
+                // start a replacement in between and this timer cannot start a second one.
                 self.lock.lock()
-                let still = self.process === proc && self.active && !self.stoppedForTermination
-                if self.process === proc { self.retryPending = false }
+                let still = self.process === proc && self.retryPending && self.active && !self.stoppedForTermination
+                if still {
+                    self.retryPending = false
+                    self.launching += 1
+                }
                 self.lock.unlock()
-                if still { self.spawnStream() }
+                if still { self.spawnStream(reserved: true) }
             }
         }
 
@@ -241,10 +246,13 @@ final class MusicLogObserver: @unchecked Sendable {
         let oldPipe = pipe
         process = p
         pipe = out
+        let oldStartedAt = startedAt
         startedAt = .now
         retryPending = false
         lock.unlock()
-        terminateProcess(old, pipe: oldPipe)
+        // The old stream is stopped only after the new one has launched (below), so a failed
+        // launch leaves a working stream in place. Its termination handler ignores it now
+        // because it is no longer current.
 
         var runError: Error?
         do {
@@ -258,13 +266,23 @@ final class MusicLogObserver: @unchecked Sendable {
         launching -= 1
         let stillCurrent = process === p
         let subs = subscribers
+        var kept: Process?
         if runError != nil, stillCurrent {
-            process = nil
-            pipe = nil
+            if let old, old.isRunning {
+                // Launch failed: put the working stream back.
+                process = old
+                pipe = oldPipe
+                startedAt = oldStartedAt
+                kept = old
+            } else {
+                process = nil
+                pipe = nil
+            }
         }
         let stale = !stillCurrent || !active || stoppedForTermination
         lock.unlock()
 
+        if kept == nil { terminateProcess(old, pipe: oldPipe) }
         if let runError {
             out.fileHandleForReading.readabilityHandler = nil
             for s in subs { s.onNote("could not start the decoder log stream: \(runError)") }
