@@ -406,5 +406,13 @@ do {
     check("no marker is not stray", StallPolicy.markerIsStray(markerSet: false, gatePending: false, latched: false, armed: false), false)
 }
 
+// #142: a resume adopts the id Music's notice carries
+do {
+    check("hex id from a script is the notice's signed number", StallPolicy.persistentID(fromHex: "1B218978804A7F01"), 1954994863896952577)
+    check("hex id with the top bit set is negative", StallPolicy.persistentID(fromHex: "FFFFFFFFFFFFFFFF"), -1)
+    check("a trailing newline is dropped", StallPolicy.persistentID(fromHex: "1B218978804A7F01\n"), 1954994863896952577)
+    check("not hex: nil", StallPolicy.persistentID(fromHex: "missing value"), nil)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
