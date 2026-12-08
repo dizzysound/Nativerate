@@ -604,3 +604,10 @@ do {
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
+
+do {
+    // #140: a failed hog-mode read (device without the property) means "no owner" (-1), never 0
+    check("#140 hog read failed: no owner", HogMode.owner(status: kAudioHardwareUnknownPropertyError, value: 0), -1)
+    check("#140 hog read ok: owner kept", HogMode.owner(status: noErr, value: 4242), 4242)
+    check("#140 hog read ok: free", HogMode.owner(status: noErr, value: -1), -1)
+}
