@@ -743,6 +743,23 @@ enum MarkerRelease {
         guard releasing >= 0 else { return false }
         return marker.compareExchange(expected: releasing, desired: -1, ordering: .acquiringAndReleasing).exchanged
     }
+
+    /// As the plain apply, for a release issued at cut generation issuedGen. A switch bumps cutGen BEFORE it reads the
+    /// marker, so B checks the generation again after it cleared the marker: a switch that took the cut over in
+    /// between (and may have claimed this very marker) gets it back, and B keeps the boundary.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int, cutGen: borrowing Atomic<Int>, issuedGen: Int) -> Bool {
+        guard cutGen.load(ordering: .acquiring) == issuedGen, apply(marker, releasing: releasing) else { return false }
+        if cutGen.load(ordering: .acquiring) == issuedGen { return true }
+        _ = marker.compareExchange(expected: -1, desired: releasing, ordering: .acquiringAndReleasing)
+        return false
+    }
+
+    /// Queues a release (command 1) unless a flush (command 2) is still pending: the flush clears the marker
+    /// itself, after B trims the ring, and a release must not replace it. False when the flush kept the slot.
+    static func queue(_ command: borrowing Atomic<Int>) -> Bool {
+        let r = command.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing)
+        return r.exchanged || r.original == 1
+    }
 }
 
 /// Which output channels B writes the stereo pair to.

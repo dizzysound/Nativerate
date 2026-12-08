@@ -2893,7 +2893,7 @@ final class VirtualDeviceEngine {
     private func releaseMarker() {
         releaseOf.store(marker.load(ordering: .acquiring), ordering: .releasing)
         releaseGen.store(cutGen.load(ordering: .acquiring), ordering: .releasing)
-        command.store(1, ordering: .releasing)
+        _ = MarkerRelease.queue(command)
     }
 
     private func disarm(_ why: String) {
@@ -3587,8 +3587,7 @@ final class VirtualDeviceEngine {
         switch command.exchange(0, ordering: .acquiringAndReleasing) {
         case 1: // go on past the marker it was issued for; a newer one stays
             let releasing = releaseOf.exchange(-1, ordering: .acquiringAndReleasing)
-            if releaseGen.load(ordering: .acquiring) == cutGen.load(ordering: .acquiring),
-               MarkerRelease.apply(marker, releasing: releasing) { atBoundary.store(0, ordering: .releasing) }
+            if MarkerRelease.apply(marker, releasing: releasing, cutGen: cutGen, issuedGen: releaseGen.load(ordering: .acquiring)) { atBoundary.store(0, ordering: .releasing) }
         case 2: // the DAC runs at the new rate: drop the wrong-rate start and the pause fade, refill
             releaseOf.store(-1, ordering: .releasing)
             marker.store(-1, ordering: .releasing); atBoundary.store(0, ordering: .releasing)

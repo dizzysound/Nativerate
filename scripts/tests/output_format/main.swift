@@ -683,6 +683,19 @@ do {
     check("#141 stale release: marker unchanged", mk.load(ordering: .acquiring), 900)
     check("#141 release without a marker: new marker kept", MarkerRelease.apply(mk, releasing: -1), false)
     check("#141 release without a marker: marker unchanged", mk.load(ordering: .acquiring), 900)
+    // a switch that bumped the cut generation voids the release; one that bumps between the clear and the recheck gets the cut back
+    let gen = Atomic<Int>(3)
+    mk.store(500, ordering: .releasing)
+    check("#141 release at a bumped generation: refused", MarkerRelease.apply(mk, releasing: 500, cutGen: gen, issuedGen: 2), false)
+    check("#141 release at a bumped generation: cut kept", mk.load(ordering: .acquiring), 500)
+    check("#141 release at the current generation: cleared", MarkerRelease.apply(mk, releasing: 500, cutGen: gen, issuedGen: 3), true)
+    // a pending flush is not replaced by a release
+    let cmd = Atomic<Int>(2)
+    check("#141 release queued over a flush: refused", MarkerRelease.queue(cmd), false)
+    check("#141 release queued over a flush: flush kept", cmd.load(ordering: .acquiring), 2)
+    cmd.store(0, ordering: .releasing)
+    check("#141 release queued on an idle command", MarkerRelease.queue(cmd), true)
+    check("#141 release queued: command is 1", cmd.load(ordering: .acquiring), 1)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
