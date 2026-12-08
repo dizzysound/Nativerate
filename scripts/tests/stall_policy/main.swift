@@ -397,5 +397,14 @@ do {
     check("same track Playing, no wait: resume or seek releases the gate", StallPolicy.sameTrackPlayingReleasesGate(waitingForLine: false), true)
 }
 
+// #142: a pre-latch held through a stream's wait for its line is owned, not a stray marker
+do {
+    check("a marker with no owner is stray", StallPolicy.markerIsStray(markerSet: true, gatePending: false, latched: false, armed: false), true)
+    check("a latched marker is owned", StallPolicy.markerIsStray(markerSet: true, gatePending: false, latched: true, armed: false), false)
+    check("a gated marker is owned", StallPolicy.markerIsStray(markerSet: true, gatePending: true, latched: false, armed: false), false)
+    check("an armed marker is owned", StallPolicy.markerIsStray(markerSet: true, gatePending: false, latched: false, armed: true), false)
+    check("no marker is not stray", StallPolicy.markerIsStray(markerSet: false, gatePending: false, latched: false, armed: false), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
