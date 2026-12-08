@@ -3342,7 +3342,7 @@ final class VirtualDeviceEngine {
             let dt = (hB - prev.h) / ticksPerSec
             guard dt >= 0.4 else { return }
             prevStampB = (sB, hB)
-            let est = (sB - prev.s) / (dt * curRate)
+            let est = ClockScalarPolicy.estimatedRateScalar(frames: sB - prev.s, seconds: dt, nominalRate: curRate)
             guard est.isFinite, est > 0.9, est < 1.1 else { return }
             rB = est
         }
