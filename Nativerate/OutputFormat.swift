@@ -735,6 +735,42 @@ final class GapHistory: @unchecked Sendable {
 /// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
+/// The release of a ring cut marker (engine command 1), which reaches B some IO cycles after the engine issued it.
+enum MarkerRelease {
+    /// Clears `marker` only while it still holds `releasing`, the value it had when the release was issued;
+    /// a newer cut or gate placed since is kept. False when nothing was cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int) -> Bool {
+        guard releasing >= 0 else { return false }
+        return marker.compareExchange(expected: releasing, desired: -1, ordering: .acquiringAndReleasing).exchanged
+    }
+
+    /// As the plain apply, for a release issued at cut generation issuedGen. B announces the release in inFlight
+    /// BEFORE it reads the generation; a switch bumps the generation BEFORE it looks at inFlight (both sequentially
+    /// consistent). So either B sees the bump and leaves the cut alone, or the switch sees inFlight and waits (see
+    /// awaitSettled) until the marker is final: the switch never reads the marker while B holds it cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int, cutGen: borrowing Atomic<Int>, issuedGen: Int, inFlight: borrowing Atomic<Int>) -> Bool {
+        guard releasing >= 0 else { return false }
+        inFlight.store(releasing, ordering: .sequentiallyConsistent)
+        defer { inFlight.store(-1, ordering: .sequentiallyConsistent) }
+        guard cutGen.load(ordering: .sequentiallyConsistent) == issuedGen else { return false }
+        return apply(marker, releasing: releasing)
+    }
+
+    /// For the switch, after it bumped the cut generation: waits until no release is between its announce and its
+    /// end (a few instructions on B). Bounded so a stopped B can never hold the engine.
+    static func awaitSettled(_ inFlight: borrowing Atomic<Int>) {
+        var n = 0
+        while inFlight.load(ordering: .sequentiallyConsistent) >= 0, n < 200_000 { sched_yield(); n += 1 }
+    }
+
+    /// Queues a release (command 1) unless a flush (command 2) is still pending: the flush clears the marker
+    /// itself, after B trims the ring, and a release must not replace it. False when the flush kept the slot.
+    static func queue(_ command: borrowing Atomic<Int>) -> Bool {
+        let r = command.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing)
+        return r.exchanged || r.original == 1
+    }
+}
+
 /// Which output channels B writes the stereo pair to.
 enum OutputChannels {
     /// `current` kept when it lies inside the stream `[streamStart, streamStart + chCount)`, else the stream's first two channels.
