@@ -3164,9 +3164,12 @@ final class VirtualDeviceEngine {
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
+            dacBusyAtSetUp = false
             if !setUp() {
-                log("setup failed; retrying in 5 s")
-                missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+                // another client plays to the DAC: each try moves the default output, so retry rarely
+                let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
+                log("setup failed; retrying in \(Int(retryDelay)) s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(retryDelay)
             }
             return
         }
@@ -3179,9 +3182,11 @@ final class VirtualDeviceEngine {
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("engine not running; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
+            dacBusyAtSetUp = false
             if !setUp() {
-                log("setup failed; retrying in 5 s")
-                missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+                let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
+                log("setup failed; retrying in \(Int(retryDelay)) s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(retryDelay)
             }
             return
         }
