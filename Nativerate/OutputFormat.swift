@@ -729,6 +729,17 @@ final class GapHistory: @unchecked Sendable {
 /// No real audio crystal runs that far off nominal (even worst-case USB oscillators like DragonFly
 /// Black are ~400 ppm). Applying an unsettled transient directly to `'LSrs'` shocks Music's IO
 /// pacing and pollutes the 4 s steady-state window.
+/// What the engine does when the DAC's nominal rate is not the rate it last applied (Audio MIDI Setup,
+/// a hardware clock change, a wake): the virtual device and the DAC must run at one rate.
+enum DACRateSync {
+    enum Action: Equatable { case none, syncVirtualDevice, adoptOnly, unsupported }
+    static func action(dacNominal: Double, curRate: Double, lsNominal: Double, lsRates: [Double]) -> Action {
+        guard dacNominal > 0 else { return .none }
+        if lsNominal == dacNominal { return dacNominal == curRate ? .none : .adoptOnly }
+        return lsRates.contains(dacNominal) ? .syncVirtualDevice : .unsupported
+    }
+}
+
 enum ClockScalarPolicy {
     /// `mRateScalar` stand-in for a DAC that reports none: host ticks per frame over the nominal
     /// ticks per frame (the definition LSOutput.c and the PLL phase extrapolation use). A clock

@@ -1276,6 +1276,12 @@ final class VirtualDeviceEngine {
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
         mutedRetryAt = .distantPast
+        adoptRate(effectiveRate)
+    }
+
+    /// The state that follows the rate the DAC and the virtual device now share: shared by `applyRate`
+    /// and by `checkFormat` when the DAC's rate changed outside the engine.
+    private func adoptRate(_ effectiveRate: Float64) {
         curRate = effectiveRate
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
         targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
@@ -1442,7 +1448,23 @@ final class VirtualDeviceEngine {
         }
         muteOutFormat()
         let nom = CA.nominal(dac)
-        if nom > 0 { curRate = nom }
+        switch DACRateSync.action(dacNominal: nom, curRate: curRate, lsNominal: CA.nominal(ls), lsRates: CA.nominalRates(ls)) {
+        case .none:
+            break
+        case .syncVirtualDevice:
+            let st = CA.setNominal(ls, nom)
+            let ok = waitPlain(2) { CA.nominal(self.ls) == nom }
+            log("DAC rate is now \(Int(nom)) Hz; virtual device -> \(Int(nom)): \(st)\(ok ? "" : " (NOT confirmed)")")
+            adoptRate(nom)
+            resetLock()
+        case .adoptOnly:
+            log("DAC rate is now \(Int(nom)) Hz")
+            adoptRate(nom)
+            resetLock()
+        case .unsupported:
+            // B stays muted: updateOutFormat() cannot confirm a DAC rate that differs from curRate
+            log("DAC rate is now \(Int(nom)) Hz, which the virtual device does not offer; B stays muted")
+        }
         updateOutFormat()
         if OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
             mutedRetryAt = MonotonicInstant.now.addingTimeInterval(2)
@@ -3027,7 +3049,7 @@ final class VirtualDeviceEngine {
             pausedBySwitchAtStop = !watch.listenerPaused
             return
         }
-        let change = r != curRate || CA.nominal(dac) != r || formatDiffers(r, want: wantBits)
+        let change = r != curRate || CA.nominal(dac) != r || CA.nominal(ls) != r || formatDiffers(r, want: wantBits)
         log("switch \(switches): \(name) \(change ? "needs \(Int(r)) Hz (DAC \(Int(curRate)))" : "restarts at \(Int(r)) Hz (no rate change)"); \(how); paused; boundary \(reached ? "reached" : "NOT reached") \(ms(t))")
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
         if change { muteOutFormat(); applyRate(r) }
