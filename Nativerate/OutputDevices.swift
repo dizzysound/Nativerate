@@ -280,7 +280,8 @@ class OutputDevices: ObservableObject {
                                                         set: { device.setNominalSampleRate($0) })
         }
         guard applied else { return }
-        self.updateSampleRate(suitableFormat.mSampleRate, bitDepth: Int(suitableFormat.mBitsPerChannel))
+        self.updateSampleRate(suitableFormat.mSampleRate,
+                              bitDepth: DACFormatPolicy.confirmedDepth(physicalFormatSet: bitDepthEnabled, target: suitableFormat))
     }
     
     private func preferredOutputStream(for device: HALAudioDevice) -> AudioStreamID? {

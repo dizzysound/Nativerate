@@ -67,6 +67,12 @@ enum DACFormatPolicy {
         return set(target) && waitUntil(sleep: sleep) { current() == target }
     }
 
+    /// The bit depth to publish after a switch. Only a physical-format switch reads the depth back; a nominal-rate-only
+    /// switch confirms the rate alone, so its target depth was never adopted by the DAC and is not published.
+    static func confirmedDepth(physicalFormatSet: Bool, target: AudioStreamBasicDescription) -> Int? {
+        physicalFormatSet ? Int(target.mBitsPerChannel) : nil
+    }
+
     /// A physical format change has landed: the rate and the bit depth match. `current` nil (unreadable) falls
     /// back to the nominal rate. Rate alone returned at once for a same-rate bit-depth change (44.1/16 to 44.1/24).
     static func settled(current: AudioStreamBasicDescription?, fallbackRate: Float64, target: AudioStreamBasicDescription) -> Bool {

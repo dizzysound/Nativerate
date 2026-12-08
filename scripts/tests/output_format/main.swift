@@ -728,6 +728,9 @@ do {
     checkTrue("format: other rate is not settled", !DACFormatPolicy.settled(current: f24, fallbackRate: 44100, target: f24x96))
     checkTrue("format: unreadable format falls back to the nominal rate", DACFormatPolicy.settled(current: nil, fallbackRate: 44100, target: f24))
     checkTrue("format: unreadable format and other rate is not settled", !DACFormatPolicy.settled(current: nil, fallbackRate: 96000, target: f24))
+    // A nominal-rate-only switch reads back the rate alone: it must not publish a depth the DAC never adopted.
+    check("depth: physical format switch publishes the format's depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: true, target: f24), 24)
+    check("depth: nominal-only switch publishes no depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: false, target: f24), nil)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }
