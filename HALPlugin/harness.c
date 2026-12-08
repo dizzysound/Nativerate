@@ -661,12 +661,12 @@ int main(int argc, char** argv)
         CHECK(factory(NULL, badUUID) == NULL, "#104 LSOutput_Create rejects unknown type UUID");
         CFRelease(badUUID);
 
-        // 2. Firmware version matches Info.plist ("1.4.0")
+        // 2. Firmware version matches Info.plist ("1.4.1")
         AudioObjectPropertyAddress fwa = { kAudioObjectPropertyFirmwareVersion, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
         CFStringRef fw = NULL; UInt32 fwsz = sizeof fw; char fwb[64] = "";
         OSStatus fwst = I->GetPropertyData(drv, 2 /* kObjectID_Box */, 0, &fwa, 0, NULL, fwsz, &fwsz, &fw);
         if(fw) { CFStringGetCString(fw, fwb, sizeof fwb, kCFStringEncodingUTF8); CFRelease(fw); }
-        CHECK(fwst == 0 && strcmp(fwb, "1.4.0") == 0, "#104 firmware version matches Info.plist 1.4.0 (got %s)", fwb);
+        CHECK(fwst == 0 && strcmp(fwb, "1.4.1") == 0, "#104 firmware version matches Info.plist 1.4.1 (got %s)", fwb);
 
         // 3. NaN / Inf volume values are rejected and do not poison gVolume_*_Master_Value
         AudioObjectPropertyAddress va = { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
