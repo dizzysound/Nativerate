@@ -38,6 +38,7 @@ final class MusicLogObserver: @unchecked Sendable {
     private var quickDeaths = 0
     private var active = false
     private var retryPending = false // a backoff respawn is scheduled
+    private var launching = 0 // starts that reserved a slot and have not finished run()
     private var stoppedForTermination = false
     private var subscribers: [Subscriber] = []
     private var recentEntries: [RecentEntry] = []
@@ -48,11 +49,12 @@ final class MusicLogObserver: @unchecked Sendable {
     func ensureStarted() {
         lock.lock()
         guard !stoppedForTermination else { lock.unlock(); return }
-        let needsSpawn = Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths)
+        let needsSpawn = Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths, launching: launching > 0)
         active = true
+        if needsSpawn { launching += 1 }
         lock.unlock()
         if needsSpawn {
-            spawnStream()
+            spawnStream(reserved: true)
         }
     }
 
@@ -65,11 +67,12 @@ final class MusicLogObserver: @unchecked Sendable {
         let id = UUID()
         lock.lock()
         subscribers.append(Subscriber(id: id, onLines: onLines, onNote: onNote))
-        let shouldStart = !stoppedForTermination && Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths)
+        let shouldStart = !stoppedForTermination && Self.shouldSpawn(active: active, processRunning: process?.isRunning == true, retryPending: retryPending, quickDeaths: quickDeaths, launching: launching > 0)
         active = true
+        if shouldStart { launching += 1 }
         lock.unlock()
         if shouldStart {
-            spawnStream()
+            spawnStream(reserved: true)
         }
         return id
     }
@@ -88,9 +91,10 @@ final class MusicLogObserver: @unchecked Sendable {
         retryPending = false
         active = true
         let subs = subscribers
+        launching += 1
         lock.unlock()
         for s in subs { s.onNote("decoder log stream restarted: \(reason)") }
-        spawnStream()
+        spawnStream(reserved: true)
     }
 
     /// Stops and reaps the stream cleanly (called on app termination).
@@ -127,8 +131,8 @@ final class MusicLogObserver: @unchecked Sendable {
 
     /// Whether `ensureStarted()`/`subscribe()` may spawn now. A scheduled backoff respawn and the
     /// `maxQuickDeaths` circuit breaker both hold it off; only `restart(reason:)` clears them.
-    static func shouldSpawn(active: Bool, processRunning: Bool, retryPending: Bool, quickDeaths: Int) -> Bool {
-        if retryPending || quickDeaths > maxQuickDeaths { return false }
+    static func shouldSpawn(active: Bool, processRunning: Bool, retryPending: Bool, quickDeaths: Int, launching: Bool = false) -> Bool {
+        if retryPending || launching || quickDeaths > maxQuickDeaths { return false }
         return !active || !processRunning
     }
 
@@ -152,9 +156,13 @@ final class MusicLogObserver: @unchecked Sendable {
 
     // MARK: - Process lifecycle
 
-    private func spawnStream() {
+    /// `reserved`: the caller already counted this start in `launching` under the same lock as its
+    /// gate check, so no second start can pass the gate while this one is being published.
+    private func spawnStream(reserved: Bool = false) {
         lock.lock()
+        if !reserved { launching += 1 }
         let canRun = active && !stoppedForTermination
+        if !canRun { launching -= 1 }
         lock.unlock()
         guard canRun else { return }
 
@@ -226,33 +234,43 @@ final class MusicLogObserver: @unchecked Sendable {
             }
         }
 
-        do {
-            try p.run()
-        } catch {
-            out.fileHandleForReading.readabilityHandler = nil
-            try? out.fileHandleForWriting.close()
-            lock.lock()
-            let subs = subscribers
-            lock.unlock()
-            for s in subs { s.onNote("could not start the decoder log stream: \(error)") }
-            return
-        }
-        try? out.fileHandleForWriting.close()
-
+        // Publish before run(): a child that exits at once is then current in its termination
+        // handler, and the publish clears any retry left by the previous process.
         lock.lock()
-        if !active || stoppedForTermination {
-            lock.unlock()
-            terminateProcess(p, pipe: out)
-            return
-        }
         let old = process
         let oldPipe = pipe
         process = p
         pipe = out
         startedAt = .now
+        retryPending = false
+        lock.unlock()
+        terminateProcess(old, pipe: oldPipe)
+
+        var runError: Error?
+        do {
+            try p.run()
+        } catch {
+            runError = error
+        }
+        try? out.fileHandleForWriting.close()
+
+        lock.lock()
+        launching -= 1
+        let stillCurrent = process === p
+        let subs = subscribers
+        if runError != nil, stillCurrent {
+            process = nil
+            pipe = nil
+        }
+        let stale = !stillCurrent || !active || stoppedForTermination
         lock.unlock()
 
-        terminateProcess(old, pipe: oldPipe)
+        if let runError {
+            out.fileHandleForReading.readabilityHandler = nil
+            for s in subs { s.onNote("could not start the decoder log stream: \(runError)") }
+            return
+        }
+        if stale { terminateProcess(p, pipe: out) }
     }
 
     private func deliver(lines: [String]) {
