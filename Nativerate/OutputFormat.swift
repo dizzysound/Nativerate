@@ -57,6 +57,23 @@ enum DACFormatPolicy {
         return reached()
     }
 
+    /// Brings the device's nominal rate to `target`. The device's own rate decides: a rate already there is reached
+    /// without a set (the caller still syncs its state), and one changed from outside is set again even when the
+    /// app's last stored rate equals `target`. `force` sets even at the target.
+    static func ensureNominalRate(_ target: Float64, force: Bool,
+                                  current: () -> Float64?, set: (Float64) -> Bool,
+                                  sleep: (Double) -> Void = { Thread.sleep(forTimeInterval: $0) }) -> Bool {
+        if !force, current() == target { return true }
+        return set(target) && waitUntil(sleep: sleep) { current() == target }
+    }
+
+    /// A physical format change has landed: the rate and the bit depth match. `current` nil (unreadable) falls
+    /// back to the nominal rate. Rate alone returned at once for a same-rate bit-depth change (44.1/16 to 44.1/24).
+    static func settled(current: AudioStreamBasicDescription?, fallbackRate: Float64, target: AudioStreamBasicDescription) -> Bool {
+        guard let current else { return fallbackRate == target.mSampleRate }
+        return current.mSampleRate == target.mSampleRate && current.mBitsPerChannel == target.mBitsPerChannel
+    }
+
     /// Full structural comparison of two linear-PCM format descriptions (replaces the broken
     /// retroactive `AudioStreamBasicDescription: Equatable` that compared only rate and bit depth).
     static func same(_ a: AudioStreamBasicDescription, _ b: AudioStreamBasicDescription) -> Bool {
