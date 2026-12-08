@@ -1046,6 +1046,9 @@ final class VirtualDeviceEngine {
             tearDown(restoreDefault: true, resumeMusic: wasPlaying)
             return false
         }
+        // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
+        dropInput.store(0, ordering: .releasing)
+        steppedAside = false; steppedAsideForSleep = false
         if wasPlaying { playChecked() }
         return true
     }
