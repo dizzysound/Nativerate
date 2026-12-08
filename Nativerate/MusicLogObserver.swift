@@ -294,14 +294,17 @@ final class MusicLogObserver: @unchecked Sendable {
         let stale = !stillCurrent || !active || stoppedForTermination
         lock.unlock()
 
-        if kept == nil { terminateProcess(old, pipe: oldPipe) }
+        // stop() that took the outgoing stream owns its teardown; do not tear it down twice.
+        if kept == nil, !outgoingTaken { terminateProcess(old, pipe: oldPipe) }
         if let runError {
             out.fileHandleForReading.readabilityHandler = nil
             for s in subs { s.onNote("could not start the decoder log stream: \(runError)") }
             if let retryDelay { scheduleRetry(after: retryDelay, owner: nil, token: retryTok) }
             return
         }
-        if stale { terminateProcess(p, pipe: out) }
+        // If stop() took the new stream (stillCurrent is false) it ends it; only a stream still
+        // published here is ours to end.
+        if stale, stillCurrent { terminateProcess(p, pipe: out) }
     }
 
     /// Starts the stream again after `delay` if `owner` is still the current process (nil: none)
