@@ -555,6 +555,10 @@ do {
     check("#143 cross-rate lossy line in the last 13 s: the next track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 11), false)
     check("#143 cross-rate lossless line past the window: not counted", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: 200), false)
     check("#143 a pre-roll line is never the playing track's", SourceInference.isPlayingTracksLine(preRoll: true, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    var asked = false
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: { asked = true; return 0 }())
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: true, inOwnWindow: false, left: { asked = true; return 0 }())
+    check("#143 Music is not asked for the position unless a cross-rate lossy line needs it", asked, false)
     check("#143 a line at the track's rate counts", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: true, inOwnWindow: false, left: 5), true)
 }
 

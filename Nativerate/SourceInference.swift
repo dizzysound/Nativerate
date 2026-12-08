@@ -182,8 +182,9 @@ enum SourceInference {
     /// window or at its rate (a seek, a handover). A lossy line past the window at another rate also counts when more
     /// than 13 s of the track are left (so it is not the next track's pre-roll): a stream that drops to its 48k AAC
     /// rendition on a seek or a slow network logs it at the AAC rate, not the track's.
-    static func isPlayingTracksLine(preRoll: Bool, lossless: Bool, atTrackRate: Bool, inOwnWindow: Bool, left: TimeInterval) -> Bool {
-        !preRoll && (atTrackRate || inOwnWindow || (!lossless && left > 13))
+    static func isPlayingTracksLine(preRoll: Bool, lossless: Bool, atTrackRate: Bool, inOwnWindow: Bool, left: @autoclosure () -> TimeInterval) -> Bool {
+        // `left` asks Music for the position (a blocking AppleEvent): only a cross-rate lossy line needs it
+        !preRoll && (atTrackRate || inOwnWindow || (!lossless && left() > 13))
     }
 
     /// A lossless line for a track labeled lossy, too late to be an upgrade that switches: the label alone follows it,
