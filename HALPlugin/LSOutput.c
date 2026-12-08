@@ -157,6 +157,12 @@ static Boolean								gBox_Acquired					= true;
 static pthread_mutex_t						gDevice_IOMutex					= PTHREAD_MUTEX_INITIALIZER;
 static Float64								gDevice_SampleRate				= 44100.0;
 static Float64								gDevice_PendingSampleRate		= 0.0;
+//	Each rate request carries a sequence number in the high 32 bits of its change action (rate in the low 32 bits),
+//	so an old request's abort or perform never clears a newer request for the same rate.
+static UInt64								gDevice_RateRequestSeq			= 0;
+static UInt64								gDevice_PendingRateSeq			= 0;
+#define										LS_ActionRate(a)				((UInt64)(a) & 0xFFFFFFFFULL)
+#define										LS_ActionSeq(a)					((UInt64)(a) >> 32)
 static UInt64								gDevice_IOIsRunning				= 0;
 static _Atomic bool							gDevice_IORunningFlag			= false;
 static const UInt32							kDevice_RingBufferSize			= 16384;
@@ -265,6 +271,7 @@ typedef struct
 	_Atomic uint64_t						nts;
 	_Atomic uint64_t						hostTime;
 	_Atomic uint64_t						seed;
+	_Atomic uint64_t						seq;	//	odd while a writer fills the slot; a reader accepts a copy only if seq was even and unchanged
 } LSZTSCacheSlot;
 static LSZTSCacheSlot						gRT_ZTSRing[kClock_SnapSlots];
 static _Atomic uint64_t						gRT_ZTSWriteCursor				= 1;
@@ -435,13 +442,15 @@ static LSZTSCache LS_ReadZTSCache(uint64_t* outPub)
 	{
 		uint64_t thePub1 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
 		const LSZTSCacheSlot* theSlot = &gRT_ZTSRing[thePub1 & kClock_SnapMask];
+		uint64_t theSeq1 = atomic_load_explicit(&theSlot->seq, memory_order_acquire);
 		theCache.epoch = atomic_load_explicit(&theSlot->epoch, memory_order_relaxed);
 		theCache.nts = atomic_load_explicit(&theSlot->nts, memory_order_relaxed);
 		theCache.hostTime = atomic_load_explicit(&theSlot->hostTime, memory_order_relaxed);
 		theCache.seed = atomic_load_explicit(&theSlot->seed, memory_order_relaxed);
 		atomic_thread_fence(memory_order_acquire);
+		uint64_t theSeq2 = atomic_load_explicit(&theSlot->seq, memory_order_relaxed);
 		uint64_t thePub2 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
-		if(((thePub2 >> 4) - (thePub1 >> 4)) < (kClock_SnapSlots / 2))
+		if((theSeq1 & 1) == 0 && theSeq1 == theSeq2 && ((thePub2 >> 4) - (thePub1 >> 4)) < (kClock_SnapSlots / 2))
 		{
 			if(outPub != NULL) *outPub = thePub1;
 			return theCache;
@@ -1162,16 +1171,19 @@ static OSStatus	NullAudio_PerformDeviceConfigurationChange(AudioServerPlugInDriv
 		pthread_mutex_unlock(&gHold_Mutex);
 		goto Done;
 	}
-	FailWithAction(!LS_IsSupportedRate((Float64)inChangeAction), theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_PerformDeviceConfigurationChange: bad sample rate");
+	UInt64 theActionRate = LS_ActionRate(inChangeAction);
+	UInt64 theActionSeq = LS_ActionSeq(inChangeAction);
+	FailWithAction(!LS_IsSupportedRate((Float64)theActionRate), theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_PerformDeviceConfigurationChange: bad sample rate");
 	
 	//	lock the state mutex
 	pthread_mutex_lock(&gPlugIn_StateMutex);
 	
 	//	change the sample rate
-	gDevice_SampleRate = inChangeAction;
-	if(gDevice_PendingSampleRate == gDevice_SampleRate)
+	gDevice_SampleRate = (Float64)theActionRate;
+	if((theActionSeq != 0) ? (theActionSeq == gDevice_PendingRateSeq) : (gDevice_PendingSampleRate == gDevice_SampleRate))
 	{
 		gDevice_PendingSampleRate = 0.0;
+		gDevice_PendingRateSeq = 0;
 	}
 	
 	//	recalculate the state that depends on the sample rate
@@ -1248,10 +1260,14 @@ static OSStatus	NullAudio_AbortDeviceConfigurationChange(AudioServerPlugInDriver
 	FailWithAction(inDeviceObjectID != kObjectID_Device, theAnswer = kAudioHardwareBadObjectError, Done, "NullAudio_AbortDeviceConfigurationChange: bad device ID");
 
 	//	An aborted rate change must not leave its target rate pending, or the same rate can never be requested again.
-	if(LS_IsSupportedRate((Float64)inChangeAction))
+	if(LS_IsSupportedRate((Float64)LS_ActionRate(inChangeAction)))
 	{
 		pthread_mutex_lock(&gPlugIn_StateMutex);
-		if(gDevice_PendingSampleRate == (Float64)inChangeAction) { gDevice_PendingSampleRate = 0.0; }
+		if((LS_ActionSeq(inChangeAction) != 0) ? (LS_ActionSeq(inChangeAction) == gDevice_PendingRateSeq) : (gDevice_PendingSampleRate == (Float64)inChangeAction))
+		{
+			gDevice_PendingSampleRate = 0.0;
+			gDevice_PendingRateSeq = 0;
+		}
 		pthread_mutex_unlock(&gPlugIn_StateMutex);
 	}
 
@@ -3406,12 +3422,13 @@ static OSStatus	NullAudio_SetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				if(theRequestedRate != theOldSampleRate)
 				{
 					gDevice_PendingSampleRate = theRequestedRate;
+					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
+					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
 					theNeedChange = true;
 				}
 				pthread_mutex_unlock(&gPlugIn_StateMutex);
 				if(theNeedChange)
 				{
-					theNewSampleRate = (UInt64)theRequestedRate;
 					LS_RequestRateChange(theNewSampleRate);
 				}
 			}
@@ -4044,12 +4061,13 @@ static OSStatus	NullAudio_SetStreamPropertyData(AudioServerPlugInDriverRef inDri
 				if(theRequestedRate != theOldSampleRate)
 				{
 					gDevice_PendingSampleRate = theRequestedRate;
+					gDevice_PendingRateSeq = ++gDevice_RateRequestSeq;
+					theNewSampleRate = (gDevice_PendingRateSeq << 32) | (UInt64)theRequestedRate;
 					theNeedChange = true;
 				}
 				pthread_mutex_unlock(&gPlugIn_StateMutex);
 				if(theNeedChange)
 				{
-					theNewSampleRate = (UInt64)theRequestedRate;
 					LS_RequestRateChange(theNewSampleRate);
 				}
 			}
@@ -5215,20 +5233,30 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 			theNext.hostTime = LS_HostForSample(theSnap.anchorHost, theSnap.anchorSample, theSnap.ticksPerFrame, (Float64)(theNext.nts * kDevice_RingBufferSize));
 		}
 
-		//	Claim a slot no other writer owns and that is not the live published slot, so a writer never overwrites data a reader is using.
+		//	Claim a slot first, then check the live slot and the expected publication while holding the claim,
+		//	so no other writer can publish this slot between the check and the write.
 		uint64_t theSlot;
+		bool theStale = false;
 		for(;;)
 		{
 			theSlot = atomic_fetch_add_explicit(&gRT_ZTSWriteCursor, 1, memory_order_relaxed) & kClock_SnapMask;
-			if(theSlot == (atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire) & kClock_SnapMask)) continue;
 			uint8_t theFree = 0;
-			if(atomic_compare_exchange_strong_explicit(&gRT_ZTSClaim[theSlot], &theFree, 1, memory_order_acquire, memory_order_relaxed)) break;
+			if(!atomic_compare_exchange_strong_explicit(&gRT_ZTSClaim[theSlot], &theFree, 1, memory_order_acquire, memory_order_relaxed)) continue;
+			uint64_t theNowPub = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
+			if(theNowPub != thePub) { atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release); theStale = true; break; }
+			if(theSlot == (theNowPub & kClock_SnapMask)) { atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release); continue; }
+			break;
 		}
+		if(theStale) continue;	//	another caller published first: read its timestamp
 		LSZTSCacheSlot* theDest = &gRT_ZTSRing[theSlot];
+		uint64_t theSeq = atomic_load_explicit(&theDest->seq, memory_order_relaxed);
+		atomic_store_explicit(&theDest->seq, theSeq + 1, memory_order_relaxed);
+		atomic_thread_fence(memory_order_release);
 		atomic_store_explicit(&theDest->epoch, theNext.epoch, memory_order_relaxed);
 		atomic_store_explicit(&theDest->nts, theNext.nts, memory_order_relaxed);
 		atomic_store_explicit(&theDest->hostTime, theNext.hostTime, memory_order_relaxed);
 		atomic_store_explicit(&theDest->seed, theNext.seed, memory_order_relaxed);
+		atomic_store_explicit(&theDest->seq, theSeq + 2, memory_order_release);
 		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
 		bool thePublished = atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire);
 		atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release);

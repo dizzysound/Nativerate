@@ -173,7 +173,7 @@ int main(int argc, char** argv)
     Float64 r = 96000; UInt32 nChanged = 0; AudioObjectPropertyAddress changed[2];
     CHECK(I->SetPropertyData(drv, kDev, 0, &a, 0, NULL, sizeof r, &r) == 0, "set 96k accepted");
     usleep(100000);
-    CHECK(atomic_load(&gRequestedChange) == 96000, "config change requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
+    CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == 96000, "config change requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
     CHECK(I->PerformDeviceConfigurationChange(drv, kDev, 96000, NULL) == 0, "perform 96k");
     sz = sizeof r; I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, &r);
     CHECK(r == 96000, "nominal rate now %.0f", r);
@@ -691,24 +691,24 @@ int main(int argc, char** argv)
         atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
         usleep(50000);
-        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#103 rate change A->B requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
+        CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)rateB, "#103 rate change A->B requested (%llu)", (unsigned long long)atomic_load(&gRequestedChange));
         atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof curR, &curR);
         usleep(50000);
-        CHECK(atomic_load(&gRequestedChange) == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), curR);
+        CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)curR, "#103 rapid rate return B->A not dropped (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), curR);
         // Settle config change back to curR
-        I->PerformDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
+        I->PerformDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL);
 
         // 4b. An aborted rate change must not wedge its target rate: the same rate can be requested again
         atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
         usleep(50000);
-        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#144 rate change to %.0f requested", rateB);
-        CHECK(I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL) == 0, "#144 abort of the rate change succeeds");
+        CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)rateB, "#144 rate change to %.0f requested", rateB);
+        CHECK(I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL) == 0, "#144 abort of the rate change succeeds");
         atomic_store(&gRequestedChange, 0);
         I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
         usleep(50000);
-        CHECK(atomic_load(&gRequestedChange) == (UInt64)rateB, "#144 same rate requested again after abort (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), rateB);
+        CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)rateB, "#144 same rate requested again after abort (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), rateB);
         I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
 
         // 4c. Rapid A -> B -> A -> B ... requests reach the host in the order they were made
@@ -723,11 +723,31 @@ int main(int argc, char** argv)
             int n = atomic_load(&gReqLogN); int bad = 0;
             for(int i = 0; i < n && i < 4096; i++) {
                 UInt64 want = (i % 2 == 0) ? (UInt64)rateB : (UInt64)curR;
-                if(atomic_load(&gReqLog[i]) != want) bad++;
+                if((atomic_load(&gReqLog[i]) & 0xFFFFFFFFULL) != want) bad++;
             }
             CHECK(n == kToggles && bad == 0, "#144 %d rapid rate requests arrive in order (%d logged, %d out of order)", (int)kToggles, n, bad);
             I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)curR, NULL);
             I->AbortDeviceConfigurationChange(drv, kDev, (UInt64)rateB, NULL);
+        }
+
+        // 4d. An older request's abort must not clear a newer request for the same rate (B, C, B, abort first B, then ask for A)
+        {
+            Float64 rateC = (curR != 48000.0 && rateB != 48000.0) ? 48000.0 : 88200.0;
+            I->PerformDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL);
+            atomic_store(&gReqLogN, 0);
+            I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
+            I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateC, &rateC);
+            I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof rateB, &rateB);
+            usleep(100000);
+            CHECK(atomic_load(&gReqLogN) == 3, "#144 three requests logged (%d)", (int)atomic_load(&gReqLogN));
+            UInt64 firstAction = atomic_load(&gReqLog[0]);
+            I->AbortDeviceConfigurationChange(drv, kDev, firstAction, NULL);
+            atomic_store(&gRequestedChange, 0);
+            I->SetPropertyData(drv, kDev, 0, &nra, 0, NULL, sizeof curR, &curR);
+            usleep(50000);
+            CHECK((atomic_load(&gRequestedChange) & 0xFFFFFFFFULL) == (UInt64)curR, "#144 old abort did not clear the newer pending request (%llu, expected %.0f)", (unsigned long long)atomic_load(&gRequestedChange), curR);
+            for(int i = 0; i < 3 && i < atomic_load(&gReqLogN); i++) I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gReqLog[i]), NULL);
+            I->AbortDeviceConfigurationChange(drv, kDev, atomic_load(&gRequestedChange), NULL);
         }
 
         // 5. Right-channel-only audio updates othersPeakRead
