@@ -1460,6 +1460,10 @@ final class VirtualDeviceEngine {
         }
         tearDownDAC()
         clearMusicOnly()
+        // the readings belong to the stopped engine; the Bit-perfect check must not show them in Standard Mode
+        RendererOutput.shared.set(offGrid: false)
+        RendererOutput.shared.set(nearGrid: 0)
+        RendererOutput.shared.set(soundCheck: nil)
         setReportedLatency(0)
         if ls != 0 { log("virtual device scalar reset: \(CA.setScalar(ls, 1.0, Self.kRateScalar))") }
         // the default the user had (with a Selected Device the DAC can be another device)
