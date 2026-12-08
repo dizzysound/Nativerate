@@ -140,12 +140,8 @@ Engine log: ~/Library/Logs/Nativerate-ExclusiveMode.log
 Remove: menu Settings > Advanced > Exclusive Mode driver > Remove..., then delete the app.
 If something goes wrong: menu About Nativerate > Export logs..., and send the zip with what you did.
 TXT
-# the tester's brief lives in the private research repo, if it is checked out beside this one
-BRIEF="${BENCH_BRIEF:-../Nativerate-research/renderer-engine/BENCH-BRIEF.md}"
-if [ -f "$BRIEF" ]; then
-  cp "$BRIEF" "$OUT/BENCH-BRIEF.md"
-  echo "What to test, the rules and what's already known: BENCH-BRIEF.md." >> "$OUT/README.txt"
-fi
+# bench builds only: the tester brief from the private research repo (never in a RELEASE zip)
+./scripts/typecheck/add_bench_brief.sh "$OUT"
 TMPZIP="$DD/archive.zip"
 (cd "$OUT" && ditto -c -k --sequesterRsrc . "$TMPZIP")
 mv -f "$TMPZIP" "$DEST"
