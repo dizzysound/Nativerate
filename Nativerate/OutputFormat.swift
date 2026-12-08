@@ -744,14 +744,23 @@ enum MarkerRelease {
         return marker.compareExchange(expected: releasing, desired: -1, ordering: .acquiringAndReleasing).exchanged
     }
 
-    /// As the plain apply, for a release issued at cut generation issuedGen. A switch bumps cutGen BEFORE it reads the
-    /// marker, so B checks the generation again after it cleared the marker: a switch that took the cut over in
-    /// between (and may have claimed this very marker) gets it back, and B keeps the boundary.
-    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int, cutGen: borrowing Atomic<Int>, issuedGen: Int) -> Bool {
-        guard cutGen.load(ordering: .acquiring) == issuedGen, apply(marker, releasing: releasing) else { return false }
-        if cutGen.load(ordering: .acquiring) == issuedGen { return true }
-        _ = marker.compareExchange(expected: -1, desired: releasing, ordering: .acquiringAndReleasing)
-        return false
+    /// As the plain apply, for a release issued at cut generation issuedGen. B announces the release in inFlight
+    /// BEFORE it reads the generation; a switch bumps the generation BEFORE it looks at inFlight (both sequentially
+    /// consistent). So either B sees the bump and leaves the cut alone, or the switch sees inFlight and waits (see
+    /// awaitSettled) until the marker is final: the switch never reads the marker while B holds it cleared.
+    static func apply(_ marker: borrowing Atomic<Int>, releasing: Int, cutGen: borrowing Atomic<Int>, issuedGen: Int, inFlight: borrowing Atomic<Int>) -> Bool {
+        guard releasing >= 0 else { return false }
+        inFlight.store(releasing, ordering: .sequentiallyConsistent)
+        defer { inFlight.store(-1, ordering: .sequentiallyConsistent) }
+        guard cutGen.load(ordering: .sequentiallyConsistent) == issuedGen else { return false }
+        return apply(marker, releasing: releasing)
+    }
+
+    /// For the switch, after it bumped the cut generation: waits until no release is between its announce and its
+    /// end (a few instructions on B). Bounded so a stopped B can never hold the engine.
+    static func awaitSettled(_ inFlight: borrowing Atomic<Int>) {
+        var n = 0
+        while inFlight.load(ordering: .sequentiallyConsistent) >= 0, n < 200_000 { sched_yield(); n += 1 }
     }
 
     /// Queues a release (command 1) unless a flush (command 2) is still pending: the flush clears the marker
