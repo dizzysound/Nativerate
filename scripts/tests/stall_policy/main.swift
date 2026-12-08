@@ -414,5 +414,45 @@ do {
     check("not hex: nil", StallPolicy.persistentID(fromHex: "missing value"), nil)
 }
 
+do {
+    // Pause While Switching: a direct pause sent right after Playing can be ignored with noErr (#123, 8 of 12).
+    // `confirm` drives the same poll/resend schedule with fakes for Music and the clock.
+    func run(_ states: [String?], cancelAfter: Int? = nil) -> StallPolicy.PauseConfirmation.Outcome {
+        var t = MonotonicInstant(seconds: 100)
+        var polls = 0
+        var resendCount = 0
+        return StallPolicy.PauseConfirmation.confirm(
+            firstStatus: 0, sentAt: t,
+            now: { t },
+            sleep: { t = t.addingTimeInterval($0) },
+            state: { defer { polls += 1 }; return polls < states.count ? states[polls] : "playing" },
+            resend: { resendCount += 1; return Int32(-1700 - resendCount) },
+            cancelled: { if let c = cancelAfter { return polls >= c } else { return false } })
+    }
+    var o = run(["paused"])
+    check("confirm: paused at once", o, .init(paused: true, sends: 1, statuses: [0], cancelled: false))
+    o = run(["playing", "playing", "playing", "playing", "paused"])
+    check("confirm: ignored first pause is sent again", o, .init(paused: true, sends: 2, statuses: [0, -1701], cancelled: false))
+    o = run([])
+    check("confirm: never pauses gives up after three sends", o, .init(paused: false, sends: 3, statuses: [0, -1701, -1702], cancelled: false))
+    o = run(["playing", "playing"], cancelAfter: 1)
+    check("confirm: cancel ends the wait", o.cancelled, true); check("confirm: cancel is not paused", o.paused, false)
+    // A stop that arrives while the state query is in flight must not be followed by a resend.
+    do {
+        let start = MonotonicInstant(seconds: 100)
+        var stopped = false
+        var resends = 0
+        let r = StallPolicy.PauseConfirmation.confirm(
+            firstStatus: 0, sentAt: start,
+            now: { start.addingTimeInterval(60) },
+            sleep: { _ in },
+            state: { stopped = true; return "playing" },
+            resend: { resends += 1; return 0 },
+            cancelled: { stopped })
+        check("confirm: stop during the state query sends no pause", resends, 0)
+        check("confirm: stop during the state query is cancelled", r.cancelled, true)
+    }
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
