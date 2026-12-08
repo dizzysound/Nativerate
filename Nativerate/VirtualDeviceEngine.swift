@@ -1015,7 +1015,7 @@ final class VirtualDeviceEngine {
 
     // MARK: - Setup and teardown
 
-    private func setUp(keepInputClosed: Bool = false) -> Bool {
+    private func setUp(keepInputClosed: Bool = false, skipIfDACBusy: Bool = false) -> Bool {
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
@@ -1037,6 +1037,13 @@ final class VirtualDeviceEngine {
         guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
         ls = l
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
+        // periodic retry: the DAC may have become busy while we waited for the virtual device; check again
+        // before the default output moves, so system audio keeps its working route
+        if skipIfDACBusy, CA.runningSomewhere(d) {
+            log("DAC in use by another client; not moving the default output")
+            dacBusyAtSetUp = true
+            return false
+        }
         let wasPlaying = musicPlaying()
         if wasPlaying {
             _ = scripts.pause()
@@ -1080,6 +1087,13 @@ final class VirtualDeviceEngine {
         if let uid = UserDefaults.standard.string(forKey: Self.dacUIDKey),
            let saved = CA.devices().first(where: { CA.string($0, kAudioDevicePropertyDeviceUID) == uid }) { return saved }
         return Self.fallbackOutput(excluding: ls)
+    }
+
+    /// True when the DAC setUp would use is playing for another client. The periodic retry checks this
+    /// before setUp(), which moves the default output to the virtual device before it sees the busy DAC.
+    private func dacBusyForOthers() -> Bool {
+        guard procB == nil, let d = chooseDAC() else { return false }
+        return CA.runningSomewhere(d)
     }
 
     /// IOProc A: the virtual device's loopback input -> ring.
@@ -3164,15 +3178,42 @@ final class VirtualDeviceEngine {
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
-            if !setUp() {
-                log("setup failed; retrying in 5 s")
-                missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
+            dacBusyAtSetUp = false
+            if dacBusyForOthers() {
+                log("DAC in use by another client; retrying in 60 s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
+                return
+            }
+            if !setUp(skipIfDACBusy: true) {
+                // another client plays to the DAC: each try moves the default output, so retry rarely
+                let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
+                log("setup failed; retrying in \(Int(retryDelay)) s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(retryDelay)
             }
             return
         }
         // The plug-in drops the attachment if it thinks we went away (it can misjudge a
         // reconfiguration); coreaudiod then moves the default off the virtual device. That move is
         // ours, not the user's: re-attach and take the default back instead of following it.
+        if procA == nil {
+            // A failed set-up left no callback: reclaiming the default now would route all system audio
+            // to a virtual device nobody plays out. Set up again, with the same backoff.
+            guard MonotonicInstant.now >= missingLSUntil else { return }
+            log("engine not running; setting up again")
+            tearDown(restoreDefault: false, resumeMusic: false)
+            dacBusyAtSetUp = false
+            if dacBusyForOthers() {
+                log("DAC in use by another client; retrying in 60 s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
+                return
+            }
+            if !setUp(skipIfDACBusy: true) {
+                let retryDelay: TimeInterval = dacBusyAtSetUp ? 60 : 5
+                log("setup failed; retrying in \(Int(retryDelay)) s")
+                missingLSUntil = MonotonicInstant.now.addingTimeInterval(retryDelay)
+            }
+            return
+        }
         if !isAttached() {
             log("attachment lost; re-attaching")
             reclaimDefault()
@@ -3207,11 +3248,11 @@ final class VirtualDeviceEngine {
             if s != dac {
                 log("Selected Device changed to \(CA.string(s, kAudioObjectPropertyName)); following it")
                 follow(s)
-            } else if d != ls, d != 0 {
+            } else if d != ls, d != 0, procB != nil {
                 defaultBefore = d
                 log("default output changed to \(CA.string(d, kAudioObjectPropertyName)); Selected Device \(CA.string(dac, kAudioObjectPropertyName)) stays the DAC; default -> virtual device: \(CA.setDefaultOutput(ls))")
             }
-        } else if d != ls, d != 0 {
+        } else if d != ls, d != 0, procB != nil || d != dac {
             defaultBefore = d
             if d == dac {
                 // the DAC itself was picked (it stays listed in the Sound menu while hogged): it's
