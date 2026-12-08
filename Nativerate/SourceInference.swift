@@ -135,7 +135,10 @@ enum SourceInference {
     /// as its own (it was the newest at Music's catalog rate of 44100), skipped the library lookup, and its own 96k
     /// line 0.4 s later changed nothing. Such a line can also be a real pre-roll; it still decides the rate and the
     /// depth, only the upgrade stays open.
-    static func musicRateUnverified(streamed: Bool, ownLineAge: TimeInterval?, verifiedFile: Bool, libraryLossy: Bool) -> Bool {
+    /// `lineOverMusic` (#135): the rate came from the stream's own fresh lossless line, which replaced Music's: it is
+    /// verified, and no next-track pre-roll may take it over (#142).
+    static func musicRateUnverified(streamed: Bool, ownLineAge: TimeInterval?, verifiedFile: Bool, libraryLossy: Bool, lineOverMusic: Bool = false) -> Bool {
+        if lineOverMusic { return false }
         guard let age = ownLineAge else { return streamed || (!verifiedFile && !libraryLossy) }
         return streamed || age > ownLineGrace
     }

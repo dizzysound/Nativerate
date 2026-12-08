@@ -1957,7 +1957,7 @@ final class VirtualDeviceEngine {
             // A line taken as its own but older than its Playing by more than a short grace (a seek's in the
             // previous track, or a pre-roll) verifies nothing: its own line can still change the rate.
             let ownLineAge = own.map { at.timeIntervalSince($0.date) }
-            musicRateUnverified = SourceInference.musicRateUnverified(streamed: lib.streamed, ownLineAge: ownLineAge, verifiedFile: fileStats != nil, libraryLossy: libLossy)
+            musicRateUnverified = SourceInference.musicRateUnverified(streamed: lib.streamed, ownLineAge: ownLineAge, verifiedFile: fileStats != nil, libraryLossy: libLossy, lineOverMusic: lineOverMusic)
             if let age = ownLineAge, age > SourceInference.ownLineGrace {
                 log("new track \(name): its newest line at \(Int(r)) Hz is \(String(format: "%.3f", age)) s older than its Playing; Music's rate stays unverified until its own line comes")
             }

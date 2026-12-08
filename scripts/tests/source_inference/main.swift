@@ -310,6 +310,9 @@ do {
     check("#121 no own line and no file: unverified", unverified(ownLineAge: nil), true)
     check("#121 a stream is unverified", unverified(streamed: true, ownLineAge: nil), true)
     check("a local file's header verifies it", unverified(ownLineAge: nil, file: true), false)
+    // #142: a stream line that replaced Music's catalog rate (#135) verifies it; the next track's pre-roll must not upgrade it
+    check("#142 the stream's own line over Music's rate leaves nothing unverified", SourceInference.musicRateUnverified(streamed: true, ownLineAge: 0.2, verifiedFile: false, libraryLossy: false, lineOverMusic: true), false)
+    check("#142 without the override a stream stays unverified", SourceInference.musicRateUnverified(streamed: true, ownLineAge: 0.2, verifiedFile: false, libraryLossy: false), true)
     check("a lossy library file is not unverified", unverified(ownLineAge: nil, libLossy: true), false)
 }
 
