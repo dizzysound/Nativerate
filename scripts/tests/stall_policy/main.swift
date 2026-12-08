@@ -391,5 +391,11 @@ do {
     check("late line: a Playing seconds later is not", StallPolicy.playingConfirmsSkip(lineAt: t0, playingAt: t0.addingTimeInterval(4.7)), false)
 }
 
+// #142: the same track's Playing during the wait for its decoder line must not release the gate
+do {
+    check("same track Playing while it waits for its line: the gate stays", StallPolicy.sameTrackPlayingReleasesGate(waitingForLine: true), false)
+    check("same track Playing, no wait: resume or seek releases the gate", StallPolicy.sameTrackPlayingReleasesGate(waitingForLine: false), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
