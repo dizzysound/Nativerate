@@ -514,5 +514,13 @@ do {
     check("#135 no lines: Music's rate", pick([], prev: 9, announced: 10, playing: 10.5) == nil, true)
 }
 
+do {
+    // #143: a track relabeled lossless late is lossless: off the grids under Sound Check or volume is not lossy
+    check("#143 late relabel without the upgraded flag reads off-grid as lossy (the defect)",
+          SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: false, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), true)
+    check("#143 late relabel with the upgraded flag defers to Music's samples-alone check",
+          SourceInference.offGridIsLossy(trackStartedLossy: true, upgradedToLossless: true, sourceKnown: true, newestDecoderLossy: false, musicLeavesSamplesAlone: { false }), false)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
