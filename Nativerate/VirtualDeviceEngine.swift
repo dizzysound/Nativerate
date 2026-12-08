@@ -814,8 +814,12 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
+                        // keep the old handle running until setUp succeeds; destroy it only then, so a failed rebuild keeps the old callback and retry path
+                        let oldProcA = procA
                         procA = nil
-                        if !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                        if setUp() {
+                            if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
+                        } else { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                     }
                 } else if procB != nil {
                     checkFormat()
@@ -1042,6 +1046,9 @@ final class VirtualDeviceEngine {
             tearDown(restoreDefault: true, resumeMusic: wasPlaying)
             return false
         }
+        // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
+        dropInput.store(0, ordering: .releasing)
+        steppedAside = false; steppedAsideForSleep = false
         if wasPlaying { playChecked() }
         return true
     }
@@ -3145,7 +3152,6 @@ final class VirtualDeviceEngine {
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("virtual device gone; setting up again")
-            procA = nil
             tearDown(restoreDefault: false, resumeMusic: false)
             if !setUp() {
                 log("setup failed; retrying in 5 s")
@@ -3166,7 +3172,6 @@ final class VirtualDeviceEngine {
         if !dacPresent {
             if procB != nil || formatListener != nil || othersDevice != 0 {
                 // Clean up listeners, volume forwarder, others player, and published state for the gone DAC.
-                procB = nil; hogged = false; nonMixable = false
                 tearDownDAC()
             }
             if let f = Self.fallbackOutput(excluding: ls) {
