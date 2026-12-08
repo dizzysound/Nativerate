@@ -21,6 +21,8 @@ final class MusicLogObserver: @unchecked Sendable {
     struct RecentEntry: Sendable {
         let monotonic: MonotonicInstant
         let wallClock: Date
+        /// Arrival number: grows with every entry, unlike the wall clock, which can be set back.
+        let sequence: UInt64
         let message: String
     }
 
@@ -40,6 +42,7 @@ final class MusicLogObserver: @unchecked Sendable {
     private var stoppedForTermination = false
     private var subscribers: [Subscriber] = []
     private var recentEntries: [RecentEntry] = []
+    private var nextSequence: UInt64 = 0
 
     private init() {}
 
@@ -236,7 +239,8 @@ final class MusicLogObserver: @unchecked Sendable {
         lock.lock()
         lastLineAt = now
         for line in lines where line.contains("Input format:") {
-            recentEntries.append(RecentEntry(monotonic: now, wallClock: wall, message: line))
+            nextSequence += 1
+            recentEntries.append(RecentEntry(monotonic: now, wallClock: wall, sequence: nextSequence, message: line))
         }
         if recentEntries.count > Self.maxRecentEntries {
             recentEntries.removeFirst(recentEntries.count - Self.maxRecentEntries)

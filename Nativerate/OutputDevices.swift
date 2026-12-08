@@ -37,6 +37,7 @@ class OutputDevices: ObservableObject {
     private var previousTrack: MediaTrack?
     private var currentTrack: MediaTrack?
     private var switchedCurrentTrack = false
+    private var statFreshness = StatFreshness()
     private var cachedSelectedDevice: HALAudioDevice?
     private var cachedDefaultDevice: HALAudioDevice?
 
@@ -189,7 +190,14 @@ class OutputDevices: ObservableObject {
     }
     
     func switchLatestSampleRate(recursion: Bool = false) {
-        let allStats = self.getAllStats()
+        stateLock.lock()
+        let freshness = statFreshness
+        let switchedBefore = switchedCurrentTrack
+        stateLock.unlock()
+        // The log keeps 10 s of lines: right after a track change the newest may still be the previous track's.
+        let allStats = self.getAllStats().filter {
+            $0.priority >= 100 || freshness.isFresh(lineOrder: $0.lineOrder, alreadySwitched: switchedBefore)
+        }
         guard let defaultDevice = self.activeOutputDevice else { return }
 
         if let first = allStats.first, !defaultDevice.nominalSampleRates.isEmpty {
@@ -222,7 +230,10 @@ class OutputDevices: ObservableObject {
                     return
                 }
                 self.apply(suitableFormat, device: defaultDevice)
-                stateLock.lock(); switchedCurrentTrack = true; stateLock.unlock()
+                stateLock.lock()
+                switchedCurrentTrack = true
+                if first.priority < 100 { statFreshness.noteApplied(lineOrder: first.lineOrder) }
+                stateLock.unlock()
             }
         }
         else if !recursion {
