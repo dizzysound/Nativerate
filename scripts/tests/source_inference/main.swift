@@ -555,7 +555,20 @@ do {
     check("#143 cross-rate lossy line in the last 13 s: the next track's", SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: false, inOwnWindow: false, left: 11), false)
     check("#143 cross-rate lossless line past the window: not counted", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: 200), false)
     check("#143 a pre-roll line is never the playing track's", SourceInference.isPlayingTracksLine(preRoll: true, lossless: false, atTrackRate: false, inOwnWindow: false, left: 200), false)
+    var asked = false
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: false, inOwnWindow: false, left: { asked = true; return 0 }())
+    _ = SourceInference.isPlayingTracksLine(preRoll: false, lossless: false, atTrackRate: true, inOwnWindow: false, left: { asked = true; return 0 }())
+    check("#143 Music is not asked for the position unless a cross-rate lossy line needs it", asked, false)
     check("#143 a line at the track's rate counts", SourceInference.isPlayingTracksLine(preRoll: false, lossless: true, atTrackRate: true, inOwnWindow: false, left: 5), true)
+}
+
+do {
+    func at(_ s: TimeInterval) -> MonotonicInstant { MonotonicInstant.now.addingTimeInterval(s - 1000) }
+    func clean(holding: Bool) -> Bool {
+        SourceInference.gridWindowIsClean(playing: true, inRoutine: false, start: at(10), end: at(10.5), measuringSince: at(0), lastNoticeAt: .distantPast, lastDecoderLineAt: .distantPast, holdingForLine: holding)
+    }
+    check("#143 a window while the track is held for its decoder line is not clean", clean(holding: true), false)
+    check("#143 the same window with no hold is clean", clean(holding: false), true)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }

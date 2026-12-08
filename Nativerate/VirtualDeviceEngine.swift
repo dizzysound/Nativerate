@@ -2218,7 +2218,7 @@ final class VirtualDeviceEngine {
         // #124: a window that starts within 1 s of a notice or a decoder line of the track (a seek, a rewind,
         // a decoder handover) is dropped too: those windows were 74-90% on the grid.
         let clean = SourceInference.gridWindowIsClean(playing: playing, inRoutine: inRoutine, start: start, end: now, measuringSince: since,
-                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt)
+                                                      lastNoticeAt: lastInfoAt, lastDecoderLineAt: lastDecoderLineAt, holdingForLine: awaiting != nil)
         let step = gridMeter.add(win, clean: clean, at: now, minNonzero: Int(curRate))
         switch step.await {
         case .onGrid(let after)?: log("source depth: on the 24-bit grid \(String(format: "%.1f", after)) s after the lossless decoder; measuring")
@@ -2341,7 +2341,7 @@ final class VirtualDeviceEngine {
         if decoderRates.count > 200 { decoderRates.removeFirst(100) }
         // #124: a line of the playing track (in its own window, or at its rate: a seek or a decoder handover; not
         // the next track's pre-roll) starts a handover the next measuring windows must not see
-        let playingTracksLine = SourceInference.isPlayingTracksLine(preRoll: preRoll, lossless: lossless, atTrackRate: rate == trackRate, inOwnWindow: at <= (ownLinesUntil ?? .distantPast), left: scripts.remaining() ?? 0)
+        let playingTracksLine = SourceInference.isPlayingTracksLine(preRoll: preRoll, lossless: lossless, atTrackRate: rate == trackRate, inOwnWindow: at <= (ownLinesUntil ?? .distantPast), left: awaiting == nil ? (scripts.remaining() ?? 0) : 0) // asked only for a cross-rate lossy line, never while a hold owns the line (the hold branch below records it; Music may answer slowly)
         if playingTracksLine { lastDecoderLineAt = at }
         // ALAC logs a 'qlac' line without the depth, then 'alac ... from N-bit source': a line in the
         // track's own window at its rate fills in the depth the menu shows
@@ -2474,6 +2474,7 @@ final class VirtualDeviceEngine {
                 decide(f.rate, bits: nil, lossless: f.lossless, seenAgo: aw.tPlay.timeIntervalSince(f.date), name: aw.name, tPlay: aw.tPlay, lossyReason: f.lossless ? nil : "fallback earlier lossy decoder \(Int(f.rate)) Hz")
             } else {
                 log("no decoder line for \(aw.name) within 3 s; playing at \(Int(curRate)) Hz")
+                resetGrid() // measure the new track afresh, and publish no old grid flags with the fallback (#143)
                 let ll = libraryLossy(name: aw.name)
                 setSource(nil, lossy: ll, known: ll, reason: ll ? "library metadata marked lossy after 3 s without decoder line" : nil)
                 newestDecoderLossy = decoderRates.last.map { !$0.lossless } ?? false
