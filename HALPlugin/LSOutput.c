@@ -271,6 +271,7 @@ typedef struct
 	_Atomic uint64_t						nts;
 	_Atomic uint64_t						hostTime;
 	_Atomic uint64_t						seed;
+	_Atomic uint64_t						tag;	//	the publication token this slot was written for; a reader accepts the copy only if it equals the token it loaded
 	_Atomic uint64_t						seq;	//	odd while a writer fills the slot; a reader accepts a copy only if seq was even and unchanged
 } LSZTSCacheSlot;
 static LSZTSCacheSlot						gRT_ZTSRing[kClock_SnapSlots];
@@ -448,9 +449,10 @@ static LSZTSCache LS_ReadZTSCache(uint64_t* outPub)
 		theCache.hostTime = atomic_load_explicit(&theSlot->hostTime, memory_order_relaxed);
 		theCache.seed = atomic_load_explicit(&theSlot->seed, memory_order_relaxed);
 		atomic_thread_fence(memory_order_acquire);
+		uint64_t theTag = atomic_load_explicit(&theSlot->tag, memory_order_relaxed);
+		atomic_thread_fence(memory_order_acquire);
 		uint64_t theSeq2 = atomic_load_explicit(&theSlot->seq, memory_order_relaxed);
-		uint64_t thePub2 = atomic_load_explicit(&gRT_ZTSPub, memory_order_acquire);
-		if((theSeq1 & 1) == 0 && theSeq1 == theSeq2 && ((thePub2 >> 4) - (thePub1 >> 4)) < (kClock_SnapSlots / 2))
+		if((theSeq1 & 1) == 0 && theSeq1 == theSeq2 && theTag == thePub1)
 		{
 			if(outPub != NULL) *outPub = thePub1;
 			return theCache;
@@ -5252,12 +5254,13 @@ static OSStatus	NullAudio_GetZeroTimeStamp(AudioServerPlugInDriverRef inDriver, 
 		uint64_t theSeq = atomic_load_explicit(&theDest->seq, memory_order_relaxed);
 		atomic_store_explicit(&theDest->seq, theSeq + 1, memory_order_relaxed);
 		atomic_thread_fence(memory_order_release);
+		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
+		atomic_store_explicit(&theDest->tag, theNewPub, memory_order_relaxed);
 		atomic_store_explicit(&theDest->epoch, theNext.epoch, memory_order_relaxed);
 		atomic_store_explicit(&theDest->nts, theNext.nts, memory_order_relaxed);
 		atomic_store_explicit(&theDest->hostTime, theNext.hostTime, memory_order_relaxed);
 		atomic_store_explicit(&theDest->seed, theNext.seed, memory_order_relaxed);
 		atomic_store_explicit(&theDest->seq, theSeq + 2, memory_order_release);
-		uint64_t theNewPub = (((thePub >> 4) + 1) << 4) | theSlot;
 		bool thePublished = atomic_compare_exchange_strong_explicit(&gRT_ZTSPub, &thePub, theNewPub, memory_order_acq_rel, memory_order_acquire);
 		atomic_store_explicit(&gRT_ZTSClaim[theSlot], 0, memory_order_release);
 		if(thePublished)
