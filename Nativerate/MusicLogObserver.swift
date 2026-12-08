@@ -40,6 +40,7 @@ final class MusicLogObserver: @unchecked Sendable {
     private var active = false
     private var retryPending = false // a backoff respawn is scheduled
     private var retryToken = 0 // identifies the scheduled retry; a timer from an older one does nothing
+    private var outgoing: (process: Process, pipe: Pipe?)? // the stream being replaced while its replacement launches; stop() must reach it
     private var launching = 0 // starts that reserved a slot and have not finished run()
     private var stoppedForTermination = false
     private var subscribers: [Subscriber] = []
@@ -107,8 +108,10 @@ final class MusicLogObserver: @unchecked Sendable {
         if forTermination { stoppedForTermination = true }
         let old = process; process = nil
         let oldPipe = pipe; pipe = nil
+        let replaced = outgoing; outgoing = nil
         lock.unlock()
         terminateProcess(old, pipe: oldPipe)
+        terminateProcess(replaced?.process, pipe: replaced?.pipe)
     }
 
     /// Returns recent entries captured within `maxAge` seconds (most recent first) for standard-mode detection.
@@ -241,6 +244,7 @@ final class MusicLogObserver: @unchecked Sendable {
         process = p
         pipe = out
         let oldStartedAt = startedAt
+        if let old { outgoing = (old, oldPipe) }
         startedAt = .now
         retryPending = false
         lock.unlock()
@@ -258,13 +262,16 @@ final class MusicLogObserver: @unchecked Sendable {
 
         lock.lock()
         launching -= 1
+        // A stop() during the launch already took and ended the outgoing stream.
+        let outgoingTaken = old != nil && outgoing == nil
+        outgoing = nil
         let stillCurrent = process === p
         let subs = subscribers
         var kept: Process?
         var retryDelay: TimeInterval?
         var retryTok = 0
         if runError != nil, stillCurrent {
-            if let old, old.isRunning {
+            if let old, !outgoingTaken, old.isRunning {
                 // Launch failed: put the working stream back.
                 process = old
                 pipe = oldPipe
