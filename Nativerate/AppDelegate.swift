@@ -49,6 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
+        Migrations.run(currentBuild: currentBuild)
         UpdateNotice.shared.checkIfDue()
         // Opt out of App Nap: this menu-bar app has no main window, so macOS otherwise coalesces
         // audio monitoring, track-switch, and watchdog timers.

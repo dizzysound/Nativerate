@@ -23,6 +23,8 @@ xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move
 "$out/alerts_move"
 xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
 "$out/exclusive_readings"
+xcrun swiftc -o "$out/migrations" ../../Nativerate/Migrations.swift migrations/main.swift
+"$out/migrations"
 bash bench_brief/test.sh
 bash driver_pkg/test.sh
 xcrun swiftc -o "$out/update_check" ../../Nativerate/AppVersion.swift ../../Nativerate/UpdateCheck.swift update_check/main.swift
