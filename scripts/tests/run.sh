@@ -25,3 +25,5 @@ xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swi
 "$out/exclusive_readings"
 bash bench_brief/test.sh
 bash driver_pkg/test.sh
+xcrun swiftc -o "$out/update_check" ../../Nativerate/AppVersion.swift ../../Nativerate/UpdateCheck.swift update_check/main.swift
+"$out/update_check"

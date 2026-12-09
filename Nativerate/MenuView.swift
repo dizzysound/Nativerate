@@ -27,6 +27,7 @@ struct MenuView: View {
     @ObservedObject private var renderer = RendererOutput.shared
     @ObservedObject private var dacInfo = DACInfoCache.shared
     @ObservedObject private var launchAtLogin = LaunchAtLogin.shared
+    @ObservedObject private var updateNotice = UpdateNotice.shared
     
     /// Hover text for TPDF dither: what it does and what it means for the DAC in use (the title
     /// used to carry the DAC's depth, which read as the track's).
@@ -54,6 +55,13 @@ struct MenuView: View {
                     Label("Music settings: " + musicSettings.problems.map(\.what).joined(separator: "; "), systemImage: "exclamationmark.triangle")
                 }
                 ContentView()
+                if let release = updateNotice.available {
+                    Button {
+                        NSWorkspace.shared.open(release.url)
+                    } label: {
+                        Label("Update available: Nativerate \(release.version)", systemImage: "arrow.down.circle")
+                    }
+                }
             }
 
             Section("Output") {
@@ -148,6 +156,7 @@ struct MenuView: View {
                         launchAtLogin.openLoginItemsSettings()
                     }
                 }
+                Toggle("Check for updates", isOn: $updateNotice.enabled)
                 Toggle("Show sample rate in menu bar", isOn: Binding(get: { !defaults.userPreferIconStatusBarItem }, set: { defaults.userPreferIconStatusBarItem = !$0 }))
             }
 
