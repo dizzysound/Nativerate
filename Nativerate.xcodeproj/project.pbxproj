@@ -39,6 +39,7 @@
 		A2914B02A2914B02A2914B02 /* StallPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2914B01A2914B01A2914B01 /* StallPolicy.swift */; };
 		A9474000000000000000B001 /* StatFreshness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9474000000000000000F001 /* StatFreshness.swift */; };
 		A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B01A3044B01A3044B01 /* EngineSlot.swift */; };
+		A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B31A3044B31A3044B31 /* Migrations.swift */; };
 		A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B11A3044B11A3044B11 /* AlertsMove.swift */; };
 		A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */; };
 		A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B41A3044B41A3044B41 /* UpdateCheck.swift */; };
@@ -103,6 +104,7 @@
 		A2914B01A2914B01A2914B01 /* StallPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StallPolicy.swift; sourceTree = "<group>"; };
 		A9474000000000000000F001 /* StatFreshness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatFreshness.swift; sourceTree = "<group>"; };
 		A3044B01A3044B01A3044B01 /* EngineSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSlot.swift; sourceTree = "<group>"; };
+		A3044B31A3044B31A3044B31 /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
 		A3044B11A3044B11A3044B11 /* AlertsMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsMove.swift; sourceTree = "<group>"; };
 		A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExclusiveReadings.swift; sourceTree = "<group>"; };
 		A3044B41A3044B41A3044B41 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheck.swift; sourceTree = "<group>"; };
@@ -185,6 +187,7 @@
 				A9474000000000000000F001 /* StatFreshness.swift */,
 				A3044B01A3044B01A3044B01 /* EngineSlot.swift */,
 				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
+				A3044B31A3044B31A3044B31 /* Migrations.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
@@ -318,6 +321,7 @@
 				A9474000000000000000B001 /* StatFreshness.swift in Sources */,
 				A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */,
 				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
+				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,
