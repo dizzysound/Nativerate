@@ -16,6 +16,7 @@ struct ReleaseInfo: Equatable {
 enum UpdateCheck {
     static let kEnabled = "CheckForUpdates"
     static let kLastCheck = "LastUpdateCheck"
+    static let kLastRelease = "LastUpdateRelease"
     static let interval: TimeInterval = 24 * 60 * 60
     static let latestURL = URL(string: "https://api.github.com/repos/dizzysound/Nativerate/releases/latest")!
 
@@ -47,6 +48,19 @@ enum UpdateCheck {
         return ReleaseInfo(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, url: url)
     }
 
+    /// Saves the release found by the last good check, so a relaunch within the day still shows the notice.
+    static func saveRelease(_ r: ReleaseInfo, defaults: UserDefaults) {
+        defaults.set(["version": r.version, "url": r.url.absoluteString], forKey: kLastRelease)
+    }
+
+    /// The saved release, or nil when none is saved, it is not a github.com https link, or it is not newer than `version`.
+    static func savedRelease(defaults: UserDefaults, newerThan version: String) -> ReleaseInfo? {
+        guard let d = defaults.dictionary(forKey: kLastRelease) as? [String: String],
+              let v = d["version"], let link = d["url"], let url = URL(string: link),
+              url.scheme == "https", url.host == "github.com", isNewer(v, than: version) else { return nil }
+        return ReleaseInfo(version: v, url: url)
+    }
+
     /// At most one check per `interval`. A saved time in the future (clock moved back) allows a check.
     static func isDue(now: Date, lastCheck: Date?) -> Bool {
         guard let last = lastCheck else { return true }
@@ -70,15 +84,23 @@ final class UpdateNotice: ObservableObject {
     func checkIfDue(defaults: UserDefaults = .standard, version: String = currentVersion) {
         guard enabled else { return }
         let last = defaults.object(forKey: UpdateCheck.kLastCheck) as? Date
-        guard UpdateCheck.isDue(now: Date(), lastCheck: last) else { return }
+        guard UpdateCheck.isDue(now: Date(), lastCheck: last) else {
+            available = UpdateCheck.savedRelease(defaults: defaults, newerThan: version)
+            return
+        }
         var request = URLRequest(url: UpdateCheck.latestURL, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: request) { data, response, error in
             // Offline, a bad status or bad data: stay quiet and try again at the next launch.
             guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data else { return }
             defaults.set(Date(), forKey: UpdateCheck.kLastCheck)
-            guard let release = UpdateCheck.parseRelease(data), UpdateCheck.isNewer(release.version, than: version) else { return }
-            DispatchQueue.main.async { self.available = release }
+            let release = UpdateCheck.parseRelease(data)
+            if let release { UpdateCheck.saveRelease(release, defaults: defaults) } else { defaults.removeObject(forKey: UpdateCheck.kLastRelease) }
+            DispatchQueue.main.async {
+                // The user may have turned the setting off while the request was pending.
+                guard self.enabled, let release, UpdateCheck.isNewer(release.version, than: version) else { return }
+                self.available = release
+            }
         }.resume()
     }
 }

@@ -29,4 +29,16 @@ check(!UpdateCheck.isDue(now: now, lastCheck: now.addingTimeInterval(-86399)), "
 check(UpdateCheck.isDue(now: now, lastCheck: now.addingTimeInterval(-86400)), "a day ago")
 check(UpdateCheck.isDue(now: now, lastCheck: now.addingTimeInterval(3600)), "clock moved back")
 
+let suite = "update_check_test"
+let d = UserDefaults(suiteName: suite)!
+d.removePersistentDomain(forName: suite)
+check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.22") == nil, "nothing saved")
+let rel = ReleaseInfo(version: "0.23", url: URL(string: "https://github.com/dizzysound/Nativerate/releases/tag/v0.23")!)
+UpdateCheck.saveRelease(rel, defaults: d)
+check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.22") == rel, "saved release restored")
+check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.23") == nil, "saved release already installed")
+d.set(["version": "0.23", "url": "https://evil.example/x"], forKey: UpdateCheck.kLastRelease)
+check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.22") == nil, "saved foreign host")
+d.removePersistentDomain(forName: suite)
+
 if failures == 0 { print("update_check: all passed") } else { exit(1) }
