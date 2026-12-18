@@ -84,7 +84,8 @@ final class SetupChecklist: ObservableObject {
         CFPreferencesAppSynchronize(domain)
         let lossless = (CFPreferencesCopyAppValue("losslessEnabled" as CFString, domain) as? NSNumber).map { $0.intValue != 0 }
         let sc = MusicSoundCheckPref.parse(CFPreferencesCopyAppValue("optimizeSongVolume" as CFString, domain))
-        let soundCheck: Bool? = sc == .absent ? nil : sc.isEnabled
+        // an absent key means Music's default, which is on (shared parser)
+        let soundCheck: Bool? = sc.isEnabled
         // the volume needs an Apple event; only send one when the permission is already granted (no prompt)
         let volume = (running && automation == .granted) ? MusicAppleEvents.soundVolume() : nil
         return SetupInputs(driver: driver, microphone: mic, musicRunning: running, automation: automation,

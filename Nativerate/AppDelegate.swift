@@ -49,8 +49,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
-        // no saved build yet: a fresh install
-        let freshInstall = UserDefaults.standard.object(forKey: Migrations.kLastRunBuild) == nil
+        // Fresh install: no saved build and no other saved Nativerate setting. Releases before
+        // LastRunBuild left other keys, so those users are upgraders and get Setup from the menu only.
+        let saved = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
+        let ownKeys = saved.keys.filter { !$0.hasPrefix("NS") && !$0.hasPrefix("Apple") && $0 != "SetupWindowShown" }
+        let freshInstall = UserDefaults.standard.object(forKey: Migrations.kLastRunBuild) == nil && ownKeys.isEmpty
         Migrations.run(currentBuild: currentBuild)
         UpdateNotice.shared.checkIfDue()
         // Opt out of App Nap: this menu-bar app has no main window, so macOS otherwise coalesces
