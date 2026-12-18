@@ -18,7 +18,6 @@ struct MenuView: View {
     
     @EnvironmentObject private var outputDevices: OutputDevices
     @EnvironmentObject private var defaults: Defaults
-    @EnvironmentObject private var bitPerfectCheck: BitPerfectCheck
     @ObservedObject private var virtualOutput = VirtualOutputPlugin.shared
     @ObservedObject private var musicSettings = MusicSettingsCheck.shared
     @ObservedObject private var dither = TPDFDither.shared
@@ -88,9 +87,9 @@ struct MenuView: View {
 
             Section {
                 Button {
-                    bitPerfectCheck.showWindow()
+                    SetupChecklist.shared.showWindow()
                 } label: {
-                    Label("Bit-perfect check…", systemImage: "checkmark.seal")
+                    Label("Setup & bit-perfect check…", systemImage: "checklist")
                 }
                 settingsMenu
                 aboutMenu
@@ -147,6 +146,10 @@ struct MenuView: View {
     // change, for local files and streams, reads local files itself and takes the DAC's deepest
     // format), so they're hidden; they stay for the regular path. Exclusive Mode's own options show
     // only while it's on.
+    static let maxRateChoices: [(title: String, hz: Double)] = [
+        ("Off", 0), ("48 kHz", 48000), ("96 kHz", 96000), ("192 kHz", 192000)
+    ]
+
     private var settingsMenu: some View {
         Menu {
             Section("General") {
@@ -162,6 +165,13 @@ struct MenuView: View {
 
             Section("Playback") {
                 Toggle("Prefer closest sample rate multiple", isOn: $defaults.userPreferSampleRateMultiples)
+                Menu {
+                    ForEach(Self.maxRateChoices, id: \.hz) { choice in
+                        Toggle(choice.title, isOn: Binding(get: { defaults.userMaxSampleRate == choice.hz }, set: { if $0 { defaults.userMaxSampleRate = choice.hz } }))
+                    }
+                } label: {
+                    Text("Highest rate")
+                }
                 if !defaults.userPreferRendererEngine {
                     Toggle("Bit depth switching", isOn: $defaults.userPreferBitDepthDetection)
                     Toggle("Detect local files", isOn: $defaults.userPreferLocalFileDetection)

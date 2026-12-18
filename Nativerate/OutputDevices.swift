@@ -17,6 +17,15 @@ class OutputDevices: ObservableObject {
     @Published var outputDevices = [HALAudioDevice]()
     @Published var currentSampleRate: Float64?
     @Published var currentBitDepth: Int?
+    /// The track's rate when the Highest rate setting lowered the device rate below it; nil otherwise.
+    @Published var resampledFromRate: Float64?
+    /// Sets the "resampled from" label from the track rate and the confirmed output rate; clears it when the cap did not lower the rate.
+    func publishResampled(source: Float64?, output: Float64) {
+        let lowered = Defaults.maxSampleRate != nil && source.map { output < $0 } == true
+        DispatchQueue.main.async { self.resampledFromRate = lowered ? source : nil }
+    }
+    /// The track rate `suitableFormat` last chose for; read by `apply` once the switch is confirmed.
+    private var pendingSourceRate: Float64?
     @Published var enableBitDepthDetection = Defaults.shared.userPreferBitDepthDetection
     
     private var enableBitDepthDetectionCancellable: AnyCancellable?
@@ -190,6 +199,7 @@ class OutputDevices: ObservableObject {
     }
     
     func switchLatestSampleRate(recursion: Bool = false) {
+        guard !SwitchGate.isBlocked else { return }
         stateLock.lock()
         let freshness = statFreshness
         let switchedBefore = switchedCurrentTrack
@@ -268,8 +278,10 @@ class OutputDevices: ObservableObject {
             available: available,
             nominalRates: nominal,
             allowNonMixable: false,
-            preferMultiples: Defaults.preferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples,
+            maxRate: Defaults.maxSampleRate
         )
+        pendingSourceRate = Float64(stat.sampleRate)
         print("NEAREST FORMAT \(chosen.map { [$0] } ?? [])")
         return chosen
     }
@@ -295,6 +307,8 @@ class OutputDevices: ObservableObject {
                                                         set: { device.setNominalSampleRate($0) })
         }
         guard applied else { return }
+        // Published only now that the output rate is confirmed, so a failed switch keeps the old label.
+        publishResampled(source: pendingSourceRate, output: suitableFormat.mSampleRate)
         self.updateSampleRate(suitableFormat.mSampleRate,
                               bitDepth: DACFormatPolicy.confirmedDepth(physicalFormatSet: bitDepthEnabled, target: suitableFormat))
     }

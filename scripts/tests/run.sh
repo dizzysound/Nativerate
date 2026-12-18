@@ -21,6 +21,8 @@ xcrun swiftc -o "$out/stat_freshness" ../../Nativerate/StatFreshness.swift stat_
 "$out/stat_freshness"
 xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move/main.swift
 "$out/alerts_move"
+xcrun swiftc -o "$out/format_guard" ../../Nativerate/OutputFormat.swift ../../Nativerate/FormatGuard.swift format_guard/main.swift
+"$out/format_guard"
 xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
 "$out/exclusive_readings"
 xcrun swiftc -o "$out/migrations" ../../Nativerate/Migrations.swift migrations/main.swift
@@ -29,3 +31,7 @@ bash bench_brief/test.sh
 bash driver_pkg/test.sh
 xcrun swiftc -o "$out/update_check" ../../Nativerate/AppVersion.swift ../../Nativerate/UpdateCheck.swift update_check/main.swift
 "$out/update_check"
+xcrun swiftc -o "$out/setup_rows" ../../Nativerate/SetupRows.swift setup_rows/main.swift
+"$out/setup_rows"
+xcrun swiftc -o "$out/os_self_test" ../../Nativerate/MonotonicClock.swift ../../Nativerate/SourceInference.swift ../../Nativerate/OSSelfTest.swift os_self_test/main.swift
+"$out/os_self_test"

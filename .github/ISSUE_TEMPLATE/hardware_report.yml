@@ -24,7 +24,7 @@ body:
     attributes:
       label: Result
       options:
-        - Works, Bit-perfect check passes
+        - Works, Bit-perfect now section passes
         - Works with problems (describe below)
         - Does not work
     validations:

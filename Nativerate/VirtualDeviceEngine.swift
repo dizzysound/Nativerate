@@ -1165,6 +1165,7 @@ final class VirtualDeviceEngine {
         log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        FormatGuardWatcher.shared.begin(dac: d, name: CA.string(d, kAudioObjectPropertyName), rate: CA.nominal(d))
         mutedRetryAt = .distantPast
         dacMissingLogged = false
         let dacNominal = CA.nominal(d)
@@ -1185,6 +1186,7 @@ final class VirtualDeviceEngine {
             rate = common
         } else {
             log("DAC has no supported sample rate in common with virtual device (DAC @ \(Int(dacNominal)) Hz, virtual rates \(lsRates.map { Int($0) }))")
+            FormatGuardWatcher.shared.end()
             return false
         }
         applyRate(rate)
@@ -1192,18 +1194,23 @@ final class VirtualDeviceEngine {
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
             self.renderB(outOutput, outTime)
         }
-        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); return false }
+        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); FormatGuardWatcher.shared.end(); return false }
         procB = proc
         log("B: DAC inputs off: \(CA.streamUsageOff(d, proc, kAudioObjectPropertyScopeInput))")
         bPlaying = false
         muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
+        var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
             let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
+            settled = ready
         }
+        // Rearm only from a verified settled rate. On a readiness timeout our own switch may still complete,
+        // so the watcher stays suspended until the next switch rearms it (or the DAC is released).
+        if bst != noErr { FormatGuardWatcher.shared.end() } else if settled { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
         listenForFormatChanges()
@@ -1218,6 +1225,7 @@ final class VirtualDeviceEngine {
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
     /// Never lets `ls` and `dac` diverge to mismatched sample rates.
     private func applyRate(_ requestedRate: Float64) {
+        FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
         if lsRates.contains(requestedRate) {
@@ -1285,8 +1293,14 @@ final class VirtualDeviceEngine {
 
     /// The state that follows the rate the DAC and the virtual device now share: shared by `applyRate`
     /// and by `checkFormat` when the DAC's rate changed outside the engine.
+    /// Sets the menu's "resampled from" label from the track rate and the DAC rate that is confirmed now.
+    private func publishResampled(_ effectiveRate: Float64) {
+        RendererOutput.shared.set(resampledFrom: Defaults.maxSampleRate != nil ? trackRate.flatMap { $0 > effectiveRate ? $0 : nil } : nil)
+    }
+
     private func adoptRate(_ effectiveRate: Float64) {
         curRate = effectiveRate
+        publishResampled(effectiveRate)
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
         targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
         gapLen.store(max(Int(0.01 * effectiveRate), 1), ordering: .releasing)
@@ -1496,6 +1510,7 @@ final class VirtualDeviceEngine {
         muteOutFormat() // B silent before the volume forwarder lets go
         volume.stop()
         removeFormatListener()
+        FormatGuardWatcher.shared.end()
         DispatchQueue.main.async { TPDFDither.shared.dacBits = nil }
         if let p = procB {
             AudioDeviceStop(dac, p)
@@ -1512,6 +1527,7 @@ final class VirtualDeviceEngine {
             hogged = false
         }
         RendererOutput.shared.set(dacName: nil, id: nil)
+        RendererOutput.shared.set(resampledFrom: nil)
         RendererOutput.shared.set(exclusive: nil, nonMixable: nil)
     }
 
@@ -2308,6 +2324,7 @@ final class VirtualDeviceEngine {
             switchRate(curRate, name: name, tPlay: tPlay, pausedAt: pAt, newTrack: true)
         } else {
             if !gatePending, latchedAt != nil || latchZeros.load(ordering: .acquiring) > 0 || armAt != nil || marker.load(ordering: .acquiring) >= 0 { disarm("same rate after all") }
+            publishResampled(curRate)
             releaseGate("same rate", name: name, tPlay: tPlay)
         }
     }
@@ -2954,7 +2971,8 @@ final class VirtualDeviceEngine {
             allowedRates: Set(lsRates),
             allowNonMixable: hogged,
             requireSupportedOutput: true,
-            preferMultiples: Defaults.preferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples,
+            maxRate: Defaults.maxSampleRate
         ) else { return nil }
         guard chosen != curRate || formatDiffers(curRate, want: wantBits) else { return nil }
         return chosen
@@ -3126,6 +3144,7 @@ final class VirtualDeviceEngine {
             }
             log("  DAC \(ready ? "ready" : "NOT ready") after \(ms(td)): \(CA.formats(dacOut))")
             updateOutFormat()
+            FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : r)
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
@@ -4546,6 +4565,7 @@ final class RendererOutput: ObservableObject {
     /// whether it's lossy (AAC has no bit depth). The menu shows it while the engine holds a DAC.
     @Published private(set) var sourceBits: Int?
     @Published private(set) var sourceLossy = false
+    @Published private(set) var resampledFromRate: Float64?
     /// Music's samples fit neither the 16- nor the 24-bit grid on a lossless track: Music changes them.
     @Published private(set) var offGrid = false
     /// Music's newest Sound Check line (its scalar scales the samples); nil until one is seen. The preference
@@ -4612,6 +4632,11 @@ final class RendererOutput: ObservableObject {
             if self.dacName != name { self.dacName = name }
             if self.dacID != id { self.dacID = id }
         }
+    }
+
+    /// Any thread. The track rate the cap lowered, once the DAC runs at the lower rate; nil otherwise.
+    func set(resampledFrom rate: Float64?) {
+        DispatchQueue.main.async { if self.resampledFromRate != rate { self.resampledFromRate = rate } }
     }
 
     /// Any thread.
