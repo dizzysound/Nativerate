@@ -13,7 +13,8 @@ struct SampleRateLabel: View {
 
     private var text: String {
         let base = baseText
-        guard let from = outputDevices.resampledFromRate, outputDevices.currentSampleRate != nil else { return base }
+        let fromRate = renderer.dacName != nil ? renderer.resampledFromRate : outputDevices.resampledFromRate
+        guard let from = fromRate, outputDevices.currentSampleRate != nil else { return base }
         return base + String(format: " (resampled from %g kHz)", from / 1000)
     }
 

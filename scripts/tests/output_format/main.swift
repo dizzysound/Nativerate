@@ -466,6 +466,10 @@ do {
           capped(384000, 192000, avail: ratesAvail([44100, 192000, 384000]), nom: [44100, 192000, 384000]), 192000)
     check("cap applies with preferMultiples",
           DACFormatPolicy.selectRate(target: 192000, available: capAll, nominalRates: capNom, allowNonMixable: false, preferMultiples: true, maxRate: 96000), 96000)
+    check("cap 96k + multiples: 96k track on [48k, 192k] stays at or below the cap (48k, not 192k)",
+          DACFormatPolicy.selectRate(target: 96000, available: ratesAvail([48000, 192000]), nominalRates: [48000, 192000], allowNonMixable: false, preferMultiples: true, maxRate: 96000), 48000)
+    check("cap 96k + multiples: 44.1k track on [44.1k, 48k, 192k] stays 44.1k",
+          DACFormatPolicy.selectRate(target: 44100, available: ratesAvail([44100, 48000, 192000]), nominalRates: [44100, 48000, 192000], allowNonMixable: false, preferMultiples: true, maxRate: 96000), 44100)
     check("cap flows through suitableFormat",
           DACFormatPolicy.suitableFormat(targetRate: 192000, sourceBitDepth: 24, available: capAll, nominalRates: capNom, allowNonMixable: false, preferMultiples: false, maxRate: 96000)?.mSampleRate, 96000)
 

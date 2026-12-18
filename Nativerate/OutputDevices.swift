@@ -19,6 +19,8 @@ class OutputDevices: ObservableObject {
     @Published var currentBitDepth: Int?
     /// The track's rate when the Highest rate setting lowered the device rate below it; nil otherwise.
     @Published var resampledFromRate: Float64?
+    /// The track rate `suitableFormat` last chose for; read by `apply` once the switch is confirmed.
+    private var pendingSourceRate: Float64?
     @Published var enableBitDepthDetection = Defaults.shared.userPreferBitDepthDetection
     
     private var enableBitDepthDetectionCancellable: AnyCancellable?
@@ -273,8 +275,7 @@ class OutputDevices: ObservableObject {
             preferMultiples: Defaults.preferSampleRateMultiples,
             maxRate: Defaults.maxSampleRate
         )
-        let lowered = (chosen?.mSampleRate).map { $0 < Float64(stat.sampleRate) && Defaults.maxSampleRate != nil } ?? false
-        DispatchQueue.main.async { self.resampledFromRate = lowered ? Float64(stat.sampleRate) : nil }
+        pendingSourceRate = Float64(stat.sampleRate)
         print("NEAREST FORMAT \(chosen.map { [$0] } ?? [])")
         return chosen
     }
@@ -300,6 +301,10 @@ class OutputDevices: ObservableObject {
                                                         set: { device.setNominalSampleRate($0) })
         }
         guard applied else { return }
+        // Published only now that the output rate is confirmed, so a failed switch keeps the old label.
+        let source = pendingSourceRate
+        let lowered = Defaults.maxSampleRate != nil && source.map { suitableFormat.mSampleRate < $0 } == true
+        DispatchQueue.main.async { self.resampledFromRate = lowered ? source : nil }
         self.updateSampleRate(suitableFormat.mSampleRate,
                               bitDepth: DACFormatPolicy.confirmedDepth(physicalFormatSet: bitDepthEnabled, target: suitableFormat))
     }

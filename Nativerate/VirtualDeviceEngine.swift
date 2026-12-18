@@ -1287,6 +1287,7 @@ final class VirtualDeviceEngine {
     /// and by `checkFormat` when the DAC's rate changed outside the engine.
     private func adoptRate(_ effectiveRate: Float64) {
         curRate = effectiveRate
+        RendererOutput.shared.set(resampledFrom: Defaults.maxSampleRate != nil ? trackRate.flatMap { $0 > effectiveRate ? $0 : nil } : nil)
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
         targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
         gapLen.store(max(Int(0.01 * effectiveRate), 1), ordering: .releasing)
@@ -1512,6 +1513,7 @@ final class VirtualDeviceEngine {
             hogged = false
         }
         RendererOutput.shared.set(dacName: nil, id: nil)
+        RendererOutput.shared.set(resampledFrom: nil)
         RendererOutput.shared.set(exclusive: nil, nonMixable: nil)
     }
 
@@ -4547,6 +4549,7 @@ final class RendererOutput: ObservableObject {
     /// whether it's lossy (AAC has no bit depth). The menu shows it while the engine holds a DAC.
     @Published private(set) var sourceBits: Int?
     @Published private(set) var sourceLossy = false
+    @Published private(set) var resampledFromRate: Float64?
     /// Music's samples fit neither the 16- nor the 24-bit grid on a lossless track: Music changes them.
     @Published private(set) var offGrid = false
     /// Music's newest Sound Check line (its scalar scales the samples); nil until one is seen. The preference
@@ -4613,6 +4616,11 @@ final class RendererOutput: ObservableObject {
             if self.dacName != name { self.dacName = name }
             if self.dacID != id { self.dacID = id }
         }
+    }
+
+    /// Any thread. The track rate the cap lowered, once the DAC runs at the lower rate; nil otherwise.
+    func set(resampledFrom rate: Float64?) {
+        DispatchQueue.main.async { if self.resampledFromRate != rate { self.resampledFromRate = rate } }
     }
 
     /// Any thread.

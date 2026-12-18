@@ -252,7 +252,7 @@ enum DACFormatPolicy {
         preferMultiples: Bool,
         maxRate: Float64? = nil
     ) -> Float64? {
-        let supported = candidateRates(
+        let allSupported = candidateRates(
             target: target,
             available: available,
             nominalRates: nominalRates,
@@ -260,7 +260,14 @@ enum DACFormatPolicy {
             allowNonMixable: allowNonMixable,
             requireSupportedOutput: requireSupportedOutput
         )
-        guard !supported.isEmpty else { return nil }
+        guard !allSupported.isEmpty else { return nil }
+        // With a cap, every later step (exact match, multiples, nearest) only sees rates at or below it;
+        // if the device has none, the cap is ignored.
+        var supported = allSupported
+        if let cap = maxRate, cap > 0 {
+            let capped = allSupported.filter { $0 <= cap }
+            if !capped.isEmpty { supported = capped }
+        }
         if let cap = maxRate, cap > 0, target > cap {
             let capped = supported.filter { $0 <= cap }
             if let sameFamily = capped.filter({ isSameRateFamily($0, target) }).max() { return sameFamily }
