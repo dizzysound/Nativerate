@@ -18,7 +18,6 @@ struct MenuView: View {
     
     @EnvironmentObject private var outputDevices: OutputDevices
     @EnvironmentObject private var defaults: Defaults
-    @EnvironmentObject private var bitPerfectCheck: BitPerfectCheck
     @ObservedObject private var virtualOutput = VirtualOutputPlugin.shared
     @ObservedObject private var musicSettings = MusicSettingsCheck.shared
     @ObservedObject private var dither = TPDFDither.shared
@@ -88,9 +87,9 @@ struct MenuView: View {
 
             Section {
                 Button {
-                    bitPerfectCheck.showWindow()
+                    SetupChecklist.shared.showWindow()
                 } label: {
-                    Label("Bit-perfect check…", systemImage: "checkmark.seal")
+                    Label("Setup & bit-perfect check…", systemImage: "checklist")
                 }
                 settingsMenu
                 aboutMenu
