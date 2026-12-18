@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B11548A3B11548A3B11548A3 /* OSSelfTestRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */; };
+		B11548A1B11548A1B11548A1 /* OSSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11548A2B11548A2B11548A2 /* OSSelfTest.swift */; };
 		1221F3FB280F1EEF003E8B77 /* OutputDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */; };
 		12AA10C12E90000100C0FFEE /* LocalTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C02E90000100C0FFEE /* LocalTrack.swift */; };
 		12AA10C92E90000100C0FFEE /* VirtualDeviceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */; };
@@ -70,6 +72,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSSelfTestRunner.swift; sourceTree = "<group>"; };
+		B11548A2B11548A2B11548A2 /* OSSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSSelfTest.swift; sourceTree = "<group>"; };
 		1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputDevices.swift; sourceTree = "<group>"; };
 		12AA10C02E90000100C0FFEE /* LocalTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTrack.swift; sourceTree = "<group>"; };
 		12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualDeviceEngine.swift; sourceTree = "<group>"; };
@@ -188,6 +192,8 @@
 				A3044B01A3044B01A3044B01 /* EngineSlot.swift */,
 				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
 				A3044B31A3044B31A3044B31 /* Migrations.swift */,
+				B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */,
+				B11548A2B11548A2B11548A2 /* OSSelfTest.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
@@ -322,6 +328,8 @@
 				A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */,
 				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
 				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
+				B11548A3B11548A3B11548A3 /* OSSelfTestRunner.swift in Sources */,
+				B11548A1B11548A1B11548A1 /* OSSelfTest.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,

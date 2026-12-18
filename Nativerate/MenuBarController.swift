@@ -69,6 +69,10 @@ class MenuBarController {
             .sink { [weak self] on in
                 if on { self?.startRenderer() } else { self?.stopRendererEngines() }
             }
+        // stop the engine (it hands the DAC and default output back) when the self-test blocks switching
+        NotificationCenter.default.addObserver(forName: .osSelfTestLogFailed, object: nil, queue: .main) { [weak self] _ in
+            self?.stopRendererEngines()
+        }
     }
 
     /// Exclusive Mode uses the virtual output device (LSOutput.driver HAL plug-in), which enables
@@ -77,6 +81,8 @@ class MenuBarController {
     private func startRenderer() {
         // a driver install or removal in flight starts it afterwards (changeVirtualDevice) if the setting is still on
         guard !driverOpPending, !VirtualOutputPlugin.shared.busy else { return }
+        // After a failed OS self-test the engine stays off for this launch (the setting is kept)
+        guard !SwitchGate.isBlocked else { return }
         startGeneration += 1
         let gen = startGeneration
         if VirtualDeviceEngine.findDevice() != nil {

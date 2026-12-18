@@ -199,6 +199,7 @@ class OutputDevices: ObservableObject {
     }
     
     func switchLatestSampleRate(recursion: Bool = false) {
+        guard !SwitchGate.isBlocked else { return }
         stateLock.lock()
         let freshness = statFreshness
         let switchedBefore = switchedCurrentTrack
