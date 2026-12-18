@@ -11,6 +11,10 @@ CASK="$TAP/Casks/nativerate.rb"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 gh release download "v$VER" -R dizzysound/Nativerate -p "Nativerate-$VER.dmg" -D "$TMP"
 SHA=$(shasum -a 256 "$TMP/Nativerate-$VER.dmg" | awk '{print $1}')
-sed -i.bak -E "s/^(  version )\".*\"/\1\"$VER\"/; s/^(  sha256 )\".*\"/\1\"$SHA\"/" "$CASK"
-rm -f "$CASK.bak"
+OUT="$TMP/nativerate.rb"
+sed -E "s/^(  version )\".*\"/\1\"$VER\"/; s/^(  sha256 )\".*\"/\1\"$SHA\"/" "$CASK" > "$OUT"
+# Both fields must match exactly once, or we refuse to touch the cask.
+[ "$(grep -c "^  version \"$VER\"\$" "$OUT")" = 1 ] || { echo "version line not updated in $CASK" >&2; exit 1; }
+[ "$(grep -c "^  sha256 \"$SHA\"\$" "$OUT")" = 1 ] || { echo "sha256 line not updated in $CASK" >&2; exit 1; }
+cp "$OUT" "$CASK"
 echo "cask -> version $VER, sha256 $SHA"

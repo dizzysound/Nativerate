@@ -60,8 +60,9 @@ Without `NOTARY_PROFILE` the script still signs but skips notarization and stapl
 ### After Publishing: Bump the Homebrew Cask
 Once the GitHub release `v<version>` is published with its `.dmg`, update the cask in the tap repo (`dizzysound/homebrew-tap`, file `Casks/nativerate.rb`):
 ```bash
-./scripts/bump_cask.sh <version> ../homebrew-tap   # downloads the DMG, writes version and sha256
-cd ../homebrew-tap && git commit -am "nativerate <version>" && git push
+./scripts/bump_cask.sh <version> ../homebrew-tap &&   # downloads the DMG, writes version and sha256
+  git -C ../homebrew-tap commit -m "nativerate <version>" -- Casks/nativerate.rb &&
+  git -C ../homebrew-tap push
 ```
 `packaging/homebrew/nativerate.rb` is the reference copy of the cask. Keep it in step with the tap.
 
