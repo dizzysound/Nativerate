@@ -57,6 +57,22 @@ This runs:
 
 Without `NOTARY_PROFILE` the script still signs but skips notarization and stapling; don't publish that output. `SKIP_TESTS=1` and `SKIP_PKG=1` skip those steps.
 
+### Release notes: "Tested on" line
+
+Every GitHub release's notes carry one line that names the macOS version the release build was tested on:
+
+```
+Tested on macOS <X.Y.Z> (<Month YYYY>): <what was run, for example "bench pass, issue numbers">.
+```
+
+Rules:
+
+- Name only a macOS version on which this release build, or the build it was cut from, was actually run. Get it from `sw_vers -productVersion` on that Mac. Do not copy the line from the last release.
+- If a release was not run on any Mac, write `Tested on: not tested on a Mac before release.` Do not leave the line out.
+- List other macOS versions only when they were also run.
+- Say what was run. Do not describe sound quality.
+- After you publish, update the README badge (under the title) to the version in the release note, in the same commit as the version bump. If the release says `not tested on a Mac before release`, do not copy an older version into the README as if it applied. Either keep the last verified version and name its build (for example `27.2.1, build 0.21.2`), or remove the badge until a version is verified.
+
 ### App `.zip` Only (written to `~/Desktop`)
 ```bash
 RELEASE=1 NOTARY_PROFILE="nativerate-notary" ./scripts/typecheck/make_xcode_dev_app.sh
