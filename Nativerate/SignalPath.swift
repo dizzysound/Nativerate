@@ -20,7 +20,7 @@ struct SignalPath: Equatable {
         /// The track's rate differs from the DAC's.
         case resampled
         /// Same rate, but a known setting or reading changes the samples, or the DAC isn't hogged or
-        /// isn't in an integer, non-mixable format.
+        /// isn't in an integer, non-mixable format, or the DAC's depth is below the track's (or unknown).
         case altered
         case bitPerfect
     }
@@ -60,7 +60,7 @@ struct SignalPath: Equatable {
             state = .lossy
         } else if abs(trackRate - dacRate) > 0.5 {
             state = .resampled
-        } else if i.samplesChanged || !i.hogged || !i.nonMixable {
+        } else if i.samplesChanged || !i.hogged || !i.nonMixable || !Self.depthHeld(i) {
             state = .altered
         } else {
             state = .bitPerfect
@@ -68,6 +68,13 @@ struct SignalPath: Equatable {
         let track = i.lossy ? "lossy \(Self.rate(trackRate))" : Self.format(trackRate, i.trackBits)
         let dac = Self.format(dacRate, i.dacBits) + (i.dacBits == nil ? "" : (i.dacFloat ? " float" : " integer"))
         line = "Track \(track) → DAC \(dac), \(i.hogged ? "hogged" : "not hogged")"
+    }
+
+    /// The DAC's depth holds the track's. Unknown depth on either side gives no claim. A float DAC
+    /// format (32-bit) holds up to 24-bit sources.
+    private static func depthHeld(_ i: Input) -> Bool {
+        guard let t = i.trackBits, let d = i.dacBits else { return false }
+        return i.dacFloat ? t <= 24 : d >= t
     }
 
     /// "96", "44.1", "88.2".

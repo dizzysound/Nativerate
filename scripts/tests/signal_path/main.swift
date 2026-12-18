@@ -35,6 +35,10 @@ check(SignalPath(input(bits: nil, dacBits: nil)).line == "Track 96 → DAC 96, h
 check(SignalPath(input(track: 88200, bits: 24, dac: 88200)).line?.hasPrefix("Track 88.2/24 → DAC 88.2/24") == true, "88.2 shown")
 check(SignalPath(input(lossy: true, changed: true)).state == .lossy, "lossy beats altered")
 check(SignalPath(input(track: 44100, dac: 48000, changed: true)).state == .resampled, "resampled beats altered")
+check(SignalPath(input(bits: 24, dacBits: 16)).state == .altered, "DAC depth below track depth: altered")
+check(SignalPath(input(bits: 16, dacBits: 24)).state == .bitPerfect, "DAC depth above track depth: bit-perfect")
+check(SignalPath(input(bits: nil)).state == .altered, "track depth unknown: no bit-perfect claim")
+check(SignalPath(input(dacBits: nil)).state == .altered, "DAC depth unknown: no bit-perfect claim")
 let marks = Set([SignalPath.State.lossy, .resampled, .altered, .bitPerfect].map { s -> String in
     var i = input(); switch s { case .lossy: i.lossy = true; case .resampled: i.dacRate = 48000; case .altered: i.hogged = false; default: break }
     return SignalPath(i).symbol! })

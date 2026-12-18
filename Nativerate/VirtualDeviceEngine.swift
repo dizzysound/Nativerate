@@ -1366,6 +1366,7 @@ final class VirtualDeviceEngine {
             if bps > 0 {
                 outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
             }
+            RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
@@ -1383,11 +1384,15 @@ final class VirtualDeviceEngine {
         let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1, streamStart: dacStreamStart, streamChCount: chCount)
         guard !f.isMuted else {
             outFormat.store(f.asMuted.packed, ordering: .releasing)
+            RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
             log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
             return
         }
         writtenFormat = vf
         outFormat.store(f.packed, ordering: .releasing)
+        // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
+        RendererOutput.shared.set(dacFormat: pf.mSampleRate, bits: Int(pf.mBitsPerChannel),
+                                  isFloat: pf.mFormatFlags & kAudioFormatFlagIsFloat != 0)
         let bits = f.isFloat ? 32 : f.bits
         let hasInt = CA.availablePhysicalFormats(dacOut).contains {
             DACFormatPolicy.isSupportedFormat($0.mFormat)
