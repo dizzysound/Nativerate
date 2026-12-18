@@ -174,6 +174,8 @@ class TrackBoundarySwitcher {
 
         let checkBitDepth = Defaults.preferBitDepthDetection
         if DeviceFormat.matches(device.id, format: format, checkBitDepth: checkBitDepth) {
+            // Output already runs at the chosen rate: refresh the label for this track without switching.
+            outputDevices.publishResampled(source: Float64(stats.sampleRate), output: format.mSampleRate)
             return
         }
 

@@ -442,6 +442,37 @@ do {
           DACFormatPolicy.selectRate(target: 192000, available: ratesAvail([44100, 48000, 88200, 96000]), nominalRates: [44100, 48000, 88200, 96000], allowNonMixable: false, preferMultiples: true),
           96000)
 
+
+    // Highest rate cap (maxRate)
+    let capAll = ratesAvail([44100, 48000, 88200, 96000, 176400, 192000])
+    let capNom: [Float64] = [44100, 48000, 88200, 96000, 176400, 192000]
+    func capped(_ target: Float64, _ cap: Float64?, avail: [AudioStreamRangedDescription]? = nil, nom: [Float64]? = nil) -> Float64? {
+        DACFormatPolicy.selectRate(target: target, available: avail ?? capAll, nominalRates: nom ?? capNom, allowNonMixable: false, preferMultiples: false, maxRate: cap)
+    }
+    check("cap: off (nil) keeps 192k", capped(192000, nil), 192000)
+    check("cap: 0 means off", capped(192000, 0), 192000)
+    check("cap 96k: 192k -> 96k", capped(192000, 96000), 96000)
+    check("cap 96k: 176.4k -> 88.2k (same family)", capped(176400, 96000), 88200)
+    check("cap 48k: 176.4k -> 44.1k", capped(176400, 48000), 44100)
+    check("cap 48k: 96k -> 48k", capped(96000, 48000), 48000)
+    check("cap 96k: 96k stays (at cap)", capped(96000, 96000), 96000)
+    check("cap 96k: 44.1k stays", capped(44100, 96000), 44100)
+    check("cap 96k: 88.2k stays", capped(88200, 96000), 88200)
+    check("cap 96k, no 44.1 family at or below: 176.4k -> 96k (other family)",
+          capped(176400, 96000, avail: ratesAvail([48000, 96000, 192000]), nom: [48000, 96000, 192000]), 96000)
+    check("cap 48k, device only has 96k/192k: cap ignored, 192k stays",
+          capped(192000, 48000, avail: ratesAvail([96000, 192000]), nom: [96000, 192000]), 192000)
+    check("cap 192k: 384k -> 192k",
+          capped(384000, 192000, avail: ratesAvail([44100, 192000, 384000]), nom: [44100, 192000, 384000]), 192000)
+    check("cap applies with preferMultiples",
+          DACFormatPolicy.selectRate(target: 192000, available: capAll, nominalRates: capNom, allowNonMixable: false, preferMultiples: true, maxRate: 96000), 96000)
+    check("cap 96k + multiples: 96k track on [48k, 192k] stays at or below the cap (48k, not 192k)",
+          DACFormatPolicy.selectRate(target: 96000, available: ratesAvail([48000, 192000]), nominalRates: [48000, 192000], allowNonMixable: false, preferMultiples: true, maxRate: 96000), 48000)
+    check("cap 96k + multiples: 44.1k track on [44.1k, 48k, 192k] stays 44.1k",
+          DACFormatPolicy.selectRate(target: 44100, available: ratesAvail([44100, 48000, 192000]), nominalRates: [44100, 48000, 192000], allowNonMixable: false, preferMultiples: true, maxRate: 96000), 44100)
+    check("cap flows through suitableFormat",
+          DACFormatPolicy.suitableFormat(targetRate: 192000, sourceBitDepth: 24, available: capAll, nominalRates: capNom, allowNonMixable: false, preferMultiples: false, maxRate: 96000)?.mSampleRate, 96000)
+
     // 6. Full ASBD comparison distinguishes mixable vs non-mixable, float vs int, formatID, channels
     let fInt24Mix = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)
     let fInt24NM = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonMixable, bytesPerFrame: 6, channels: 2, bitsPerChannel: 24)

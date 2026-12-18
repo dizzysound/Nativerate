@@ -239,6 +239,9 @@ enum DACFormatPolicy {
     ///      b. Highest same-family rate `< target` (e.g. 192 -> 96, 176.4 -> 88.2)
     ///      c. Nearest supported rate (preferring higher on exact tie)
     ///   3. Otherwise nearest supported rate (preferring higher on exact tie).
+    /// `maxRate` (nil or <= 0: off) caps the result: a target above it gets the highest supported rate
+    /// at or below the cap, from the target's own family (44.1 / 48) when the device has one.
+    /// If the device has nothing at or below the cap, the cap is ignored.
     static func selectRate(
         target: Float64,
         available: [AudioStreamRangedDescription],
@@ -246,9 +249,10 @@ enum DACFormatPolicy {
         allowedRates: Set<Float64>? = nil,
         allowNonMixable: Bool,
         requireSupportedOutput: Bool = false,
-        preferMultiples: Bool
+        preferMultiples: Bool,
+        maxRate: Float64? = nil
     ) -> Float64? {
-        let supported = candidateRates(
+        let allSupported = candidateRates(
             target: target,
             available: available,
             nominalRates: nominalRates,
@@ -256,7 +260,19 @@ enum DACFormatPolicy {
             allowNonMixable: allowNonMixable,
             requireSupportedOutput: requireSupportedOutput
         )
-        guard !supported.isEmpty else { return nil }
+        guard !allSupported.isEmpty else { return nil }
+        // With a cap, every later step (exact match, multiples, nearest) only sees rates at or below it;
+        // if the device has none, the cap is ignored.
+        var supported = allSupported
+        if let cap = maxRate, cap > 0 {
+            let capped = allSupported.filter { $0 <= cap }
+            if !capped.isEmpty { supported = capped }
+        }
+        if let cap = maxRate, cap > 0, target > cap {
+            let capped = supported.filter { $0 <= cap }
+            if let sameFamily = capped.filter({ isSameRateFamily($0, target) }).max() { return sameFamily }
+            if let highest = capped.max() { return highest }
+        }
         if supported.contains(target) { return target }
         if preferMultiples {
             if let upsample = supported.first(where: { isExactIntegerMultiple($0, of: target) }) {
@@ -284,7 +300,8 @@ enum DACFormatPolicy {
         nominalRates: [Float64],
         allowedRates: Set<Float64>? = nil,
         allowNonMixable: Bool,
-        preferMultiples: Bool
+        preferMultiples: Bool,
+        maxRate: Float64? = nil
     ) -> AudioStreamBasicDescription? {
         guard let chosenRate = selectRate(
             target: targetRate,
@@ -293,7 +310,8 @@ enum DACFormatPolicy {
             allowedRates: allowedRates,
             allowNonMixable: allowNonMixable,
             requireSupportedOutput: false,
-            preferMultiples: preferMultiples
+            preferMultiples: preferMultiples,
+            maxRate: maxRate
         ) else { return nil }
 
         let atRate: [AudioStreamBasicDescription] = available.compactMap { r in
