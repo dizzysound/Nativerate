@@ -25,19 +25,20 @@ struct NativerateApp: App {
                 .environmentObject(controller.bitPerfectCheck)
                 .environmentObject(defaults)
         } label: {
-            if defaults.userPreferIconStatusBarItem {
+            let display = defaults.menuBarDisplay
+            if display.showsIcon {
                 // filled speaker while Exclusive Mode is switched on
                 HStack(spacing: 2) {
                     Image(systemName: defaults.userPreferRendererEngine ? "hifispeaker.fill" : "hifispeaker")
-                    if let symbol = path.symbol { Image(systemName: symbol).imageScale(.small) }
+                    if display.showsMark, let symbol = path.symbol { Image(systemName: symbol).imageScale(.small) }
                 }
                 .padding(.horizontal, 8)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel((defaults.userPreferRendererEngine ? "Nativerate, Exclusive Mode on" : "Nativerate") + (path.word.map { ", " + $0 } ?? ""))
+                .accessibilityLabel((defaults.userPreferRendererEngine ? "Nativerate, Exclusive Mode on" : "Nativerate") + (display.showsMark ? (path.word.map { ", " + $0 } ?? "") : ""))
             }
             else {
                 HStack(spacing: 3) {
-                    SampleRateLabel()
+                    SampleRateLabel(shortRate: display == .rate)
                         .environmentObject(controller.outputDevices)
                     if let symbol = path.symbol {
                         Image(systemName: symbol).imageScale(.small)

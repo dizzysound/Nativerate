@@ -55,7 +55,7 @@ class Defaults: ObservableObject {
         ])
         
         self.shellScriptPath = UserDefaults.standard.string(forKey: Self.kShellScriptPath)
-        self.userPreferIconStatusBarItem = UserDefaults.standard.bool(forKey: Self.kUserPreferIconStatusBarItem)
+        self.menuBarDisplay = MenuBarDisplay.load(from: .standard)
         self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferBitDepthDetection)
         self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: Self.kUserPreferSampleRateMultiples)
         self.userPreferLocalFileDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferLocalFileDetection)
@@ -153,9 +153,9 @@ class Defaults: ObservableObject {
         }
     }
     
-    @Published var userPreferIconStatusBarItem: Bool {
+    @Published var menuBarDisplay: MenuBarDisplay {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferIconStatusBarItem)
+            UserDefaults.standard.set(newValue.rawValue, forKey: MenuBarDisplay.key)
         }
     }
     
@@ -191,10 +191,5 @@ class Defaults: ObservableObject {
     
     @MainActor func setPreferSampleRateMultiple(newValue: Bool) {
         self.userPreferSampleRateMultiples = newValue
-    }
-
-    var statusBarItemTitle: String {
-        let title = self.userPreferIconStatusBarItem ? "Show Sample Rate" : "Show Icon"
-        return title
     }
 }

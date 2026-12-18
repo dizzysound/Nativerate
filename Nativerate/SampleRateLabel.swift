@@ -10,6 +10,8 @@ import SwiftUI
 struct SampleRateLabel: View {
     @EnvironmentObject private var outputDevices: OutputDevices
     @ObservedObject private var renderer = RendererOutput.shared
+    /// Menu bar "Rate" option: show "96k" instead of the full text. Visual only; the spoken label stays full.
+    var shortRate = false
 
     private var text: String {
         guard let currentSampleRate = outputDevices.currentSampleRate else { return "Unknown" }
@@ -28,8 +30,13 @@ struct SampleRateLabel: View {
         }
     }
 
+    private var shownText: String {
+        if shortRate, let rate = outputDevices.currentSampleRate { return MenuBarDisplay.shortRate(kHz: rate) }
+        return text
+    }
+
     var body: some View {
-        Text(text)
+        Text(shownText)
             .monospacedDigit()
             .accessibilityLabel("Sample rate: " + text.replacingOccurrences(of: " kHz", with: " kilohertz").replacingOccurrences(of: " / ", with: ", "))
     }

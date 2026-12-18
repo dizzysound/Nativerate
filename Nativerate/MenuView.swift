@@ -166,7 +166,9 @@ struct MenuView: View {
                     }
                 }
                 Toggle("Check for updates", isOn: $updateNotice.enabled)
-                Toggle("Show sample rate in menu bar", isOn: Binding(get: { !defaults.userPreferIconStatusBarItem }, set: { defaults.userPreferIconStatusBarItem = !$0 }))
+                Picker("Menu bar shows", selection: $defaults.menuBarDisplay) {
+                    ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
+                }
             }
 
             Section("Playback") {
