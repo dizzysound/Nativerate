@@ -73,6 +73,15 @@ Rules:
 - Say what was run. Do not describe sound quality.
 - After you publish, update the README badge (under the title) to the version in the release note, in the same commit as the version bump. If the release says `not tested on a Mac before release`, do not copy an older version into the README as if it applied. Either keep the last verified version and name its build (for example `27.2.1, build 0.21.2`), or remove the badge until a version is verified.
 
+### After Publishing: Bump the Homebrew Cask
+Once the GitHub release `v<version>` is published with its `.dmg`, update the cask in the tap repo (`dizzysound/homebrew-tap`, file `Casks/nativerate.rb`):
+```bash
+./scripts/bump_cask.sh <version> ../homebrew-tap &&   # downloads the DMG, writes version and sha256
+  git -C ../homebrew-tap commit -m "nativerate <version>" -- Casks/nativerate.rb &&
+  git -C ../homebrew-tap push
+```
+`packaging/homebrew/nativerate.rb` is the reference copy of the cask. Keep it in step with the tap.
+
 ### App `.zip` Only (written to `~/Desktop`)
 ```bash
 RELEASE=1 NOTARY_PROFILE="nativerate-notary" ./scripts/typecheck/make_xcode_dev_app.sh

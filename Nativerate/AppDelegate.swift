@@ -60,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         checkPermissions {
             // The controller acts only once privileges are verified.
             MenuBarController.shared.start()
+            OSSelfTestRunner.shared.startIfDue()
         }
     }
     
