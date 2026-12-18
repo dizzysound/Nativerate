@@ -1186,15 +1186,15 @@ final class VirtualDeviceEngine {
             rate = common
         } else {
             log("DAC has no supported sample rate in common with virtual device (DAC @ \(Int(dacNominal)) Hz, virtual rates \(lsRates.map { Int($0) }))")
+            FormatGuardWatcher.shared.end()
             return false
         }
         applyRate(rate)
-        FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : rate)
         var proc: AudioDeviceIOProcID?
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
             self.renderB(outOutput, outTime)
         }
-        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); return false }
+        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); FormatGuardWatcher.shared.end(); return false }
         procB = proc
         log("B: DAC inputs off: \(CA.streamUsageOff(d, proc, kAudioObjectPropertyScopeInput))")
         bPlaying = false
@@ -1206,6 +1206,8 @@ final class VirtualDeviceEngine {
             let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
         }
+        // Rearm only now: the DAC has reached (or failed to reach) the rate we asked for, so our own switch is over.
+        if bst == noErr { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) } else { FormatGuardWatcher.shared.end() }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
         listenForFormatChanges()

@@ -23,9 +23,14 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     private var paused = false
     /// Bumped when the DAC session ends or the expected state changes: a notice made before that is stale.
     private var generation = 0
+    /// The DAC the engine holds right now. Set and cleared synchronously on the engine thread, under `lock`,
+    /// so Restore (main thread) never writes to a DAC the engine has already released.
+    private let lock = NSLock()
+    private var liveDac = AudioObjectID(0)
 
     /// Any thread: the engine holds `dac` (hogged or not) at `rate`.
     func begin(dac: AudioObjectID, name: String, rate: Double) {
+        lock.lock(); liveDac = dac; lock.unlock()
         DispatchQueue.main.async {
             self.dac = dac; self.dacName = name; self.paused = false; self.generation += 1
             self.guardState.expect(DACState(rate: rate, hogOwner: CA.hogOwner(dac) == getpid() ? getpid() : -1))
@@ -54,6 +59,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     /// Any thread: the engine lets go of the DAC.
     func end() {
+        lock.lock(); liveDac = 0; lock.unlock()
         DispatchQueue.main.async {
             self.timer?.invalidate(); self.timer = nil
             self.guardState.reset(); self.dac = 0; self.paused = false; self.generation += 1
@@ -65,7 +71,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
         guard dac != 0, !paused else { return }
         let state = CA.nominalSampleRate(dac).map { DACState(rate: $0, hogOwner: CA.hogOwner(dac)) }
         guard let notice = guardState.observe(state) else { return }
-        post(FormatGuard.text(notice, dacName: dacName), generation: generation)
+        post(FormatGuard.text(notice, dacName: dacName), generation: generation, notice: notice)
     }
 
     private func installCategory() {
@@ -75,7 +81,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([UNNotificationCategory(identifier: Self.category, actions: [restore], intentIdentifiers: [])])
     }
 
-    private func post(_ text: String, generation gen: Int) {
+    private func post(_ text: String, generation gen: Int, notice: FormatGuardNotice) {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert]) { ok, _ in
             guard ok else { return }
@@ -87,14 +93,21 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             c.title = "Nativerate: DAC changed"
             c.body = text
             c.categoryIdentifier = Self.category
-            c.userInfo = ["generation": gen]
+            c.userInfo = ["generation": gen, "rate": notice.observedRate, "hogLost": notice.hogLost]
             center.add(UNNotificationRequest(identifier: Self.category, content: c, trigger: nil))
         }
     }
 
     /// The user pressed Restore: set the rate back and take the hog again if it is free.
-    private func restore(generation gen: Int) {
-        guard gen == generation, dac != 0, let exp = guardState.expected else { return }
+    private func restore(generation gen: Int, rate seenRate: Double, hogLost: Bool) {
+        // Hold the lock from the checks to the writes: end() cannot clear liveDac in between.
+        lock.lock(); defer { lock.unlock() }
+        guard gen == generation, dac != 0, dac == liveDac, let exp = guardState.expected else { return }
+        // Restore only the deviation the notice reported; if it changed or cleared meanwhile, do nothing.
+        let nowRate = CA.nominal(dac)
+        guard abs(nowRate - seenRate) <= FormatGuard.rateTolerance else { return }
+        let hogNow = CA.hogOwner(dac)
+        if hogLost != (guardState.expectsHog && hogNow != HogMode.unknown && hogNow != getpid()) { return }
         var log = "format guard: restore to \(Int(exp.rate)) Hz"
         if abs(CA.nominal(dac) - exp.rate) > FormatGuard.rateTolerance {
             log += ", rate \(CA.setNominal(dac, exp.rate))"
@@ -110,8 +123,11 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.actionIdentifier == Self.restoreAction {
-            let gen = response.notification.request.content.userInfo["generation"] as? Int ?? -1
-            DispatchQueue.main.async { self.restore(generation: gen) }
+            let info = response.notification.request.content.userInfo
+            let gen = info["generation"] as? Int ?? -1
+            let rate = info["rate"] as? Double ?? -1
+            let hogLost = info["hogLost"] as? Bool ?? false
+            DispatchQueue.main.async { self.restore(generation: gen, rate: rate, hogLost: hogLost) }
         }
         completionHandler()
     }
