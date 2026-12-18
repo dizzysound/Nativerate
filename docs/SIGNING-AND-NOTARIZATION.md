@@ -57,6 +57,14 @@ This runs:
 
 Without `NOTARY_PROFILE` the script still signs but skips notarization and stapling; don't publish that output. `SKIP_TESTS=1` and `SKIP_PKG=1` skip those steps.
 
+### After Publishing: Bump the Homebrew Cask
+Once the GitHub release `v<version>` is published with its `.dmg`, update the cask in the tap repo (`dizzysound/homebrew-tap`, file `Casks/nativerate.rb`):
+```bash
+./scripts/bump_cask.sh <version> ../homebrew-tap   # downloads the DMG, writes version and sha256
+cd ../homebrew-tap && git commit -am "nativerate <version>" && git push
+```
+`packaging/homebrew/nativerate.rb` is the reference copy of the cask. Keep it in step with the tap.
+
 ### App `.zip` Only (written to `~/Desktop`)
 ```bash
 RELEASE=1 NOTARY_PROFILE="nativerate-notary" ./scripts/typecheck/make_xcode_dev_app.sh

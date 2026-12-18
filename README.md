@@ -108,6 +108,14 @@ takes a minute and helps the next person with the same DAC.
 Download the latest release from [Releases](https://github.com/dizzysound/Nativerate/releases).
 From 0.21.1 it is signed with an Apple Developer ID and notarized by Apple.
 
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask dizzysound/tap/nativerate
+```
+
+Or download it by hand:
+
 1. Unzip it into `/Applications` or `~/Applications` (not an iCloud-synced Desktop or Documents
    folder).
 2. Open **Nativerate**. macOS may ask you to confirm that you want to open a downloaded app.
