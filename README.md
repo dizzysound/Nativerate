@@ -19,6 +19,27 @@ Nativerate has two modes:
   arguments.
 - **Exclusive Mode** (off by default): take over the output path, described next.
 
+## How it differs from other tools
+
+Three kinds of tool deal with sample rates on a Mac:
+
+- **A rate switcher** (for example [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher))
+  reads Music's logs and sets the DAC's nominal sample rate to match the track. It works with Apple
+  Music streams. It does not take the DAC for itself and does not touch the macOS mixer.
+- **A bit-perfect player** (for example Fidelia) has an exclusive mode and a bit-perfect mode. Fidelia
+  does not stream Apple Music; it only syncs Music's local library and playlists.
+- **Nativerate** works with Apple Music streams. Music plays into a virtual device. The engine
+  passes the samples to the DAC as Music delivers them, with the DAC hogged and in integer format
+  when it has one, at the track's native rate. At a rate change it pauses Music, switches the DAC
+  and rewinds, so a track does not start at the wrong rate.
+
+**How to check it yourself.** Open **Bit-perfect check…** in the menu. It reports whether your
+current path is bit-perfect and, if not, why. For a test at the digital output, run
+[`scripts/loopback`](scripts/loopback/README.md). It plays test files through Music and Nativerate
+into an RME Babyface Pro FS cabled back to itself, records the loopback and compares every
+sample. The results we measured are under
+[Exclusive Mode](#exclusive-mode).
+
 ## Exclusive Mode
 
 Turn it on with "Exclusive Mode" in the menu. With it on:
