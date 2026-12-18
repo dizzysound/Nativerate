@@ -502,7 +502,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
-				SPARKLE_PUBLIC_ED_KEY = "";
+				SPARKLE_PUBLIC_ED_KEY = "5+DOHdpvGu4XFMnzeMMmegoCQeR9ZJp0dzwzdwlJ0PQ=";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -536,7 +536,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
-				SPARKLE_PUBLIC_ED_KEY = "";
+				SPARKLE_PUBLIC_ED_KEY = "5+DOHdpvGu4XFMnzeMMmegoCQeR9ZJp0dzwzdwlJ0PQ=";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -15,16 +15,16 @@ How it fits together:
   from the build setting `SPARKLE_PUBLIC_ED_KEY`). Sparkle refuses an update whose signature does not match.
   Without the key the menu item opens the release page instead.
 
-## One-time setup (owner)
+## Signing key
 
-1. Make the key pair on the release Mac. The private key goes into the login keychain; it never
-   leaves that Mac and never goes into the repo:
-   `generate_keys` (in Sparkle's `bin` folder; Xcode keeps a copy under
-   `SourcePackages/artifacts/sparkle/Sparkle/bin` in DerivedData after the first build).
-   It prints the public key. Run `generate_keys -x sparkle-private.key` to export a backup, store
-   it in a password manager, and delete the file.
-2. Put the public key in `SPARKLE_PUBLIC_ED_KEY` in the project build settings (both configurations).
-   A public key is not secret.
+The key pair already exists. The public key (`SPARKLE_PUBLIC_ED_KEY` in the project build settings) is:
+
+`5+DOHdpvGu4XFMnzeMMmegoCQeR9ZJp0dzwzdwlJ0PQ=`
+
+A public key is not secret. The private key is a file on the release Mac (m5),
+`~/.nativerate-sparkle/ed25519_private.key` (mode 600). It never goes into the repo. Sign with
+`SPARKLE_KEY_FILE=~/.nativerate-sparkle/ed25519_private.key`. Back the file up in a password manager.
+If it is lost, the public key must change, and installed apps cannot update to a build signed with a new key.
 
 ## Each release
 
