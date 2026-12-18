@@ -2954,7 +2954,8 @@ final class VirtualDeviceEngine {
             allowedRates: Set(lsRates),
             allowNonMixable: hogged,
             requireSupportedOutput: true,
-            preferMultiples: Defaults.preferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples,
+            maxRate: Defaults.maxSampleRate
         ) else { return nil }
         guard chosen != curRate || formatDiffers(curRate, want: wantBits) else { return nil }
         return chosen

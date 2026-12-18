@@ -12,6 +12,12 @@ struct SampleRateLabel: View {
     @ObservedObject private var renderer = RendererOutput.shared
 
     private var text: String {
+        let base = baseText
+        guard let from = outputDevices.resampledFromRate, outputDevices.currentSampleRate != nil else { return base }
+        return base + String(format: " (resampled from %g kHz)", from / 1000)
+    }
+
+    private var baseText: String {
         guard let currentSampleRate = outputDevices.currentSampleRate else { return "Unknown" }
         // Exclusive Mode: the rate is the virtual device's, which has no source depth; the engine
         // knows the track's (Bit Depth Switching is hidden there, so it shows either way)

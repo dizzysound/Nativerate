@@ -17,6 +17,8 @@ class OutputDevices: ObservableObject {
     @Published var outputDevices = [HALAudioDevice]()
     @Published var currentSampleRate: Float64?
     @Published var currentBitDepth: Int?
+    /// The track's rate when the Highest rate setting lowered the device rate below it; nil otherwise.
+    @Published var resampledFromRate: Float64?
     @Published var enableBitDepthDetection = Defaults.shared.userPreferBitDepthDetection
     
     private var enableBitDepthDetectionCancellable: AnyCancellable?
@@ -268,8 +270,11 @@ class OutputDevices: ObservableObject {
             available: available,
             nominalRates: nominal,
             allowNonMixable: false,
-            preferMultiples: Defaults.preferSampleRateMultiples
+            preferMultiples: Defaults.preferSampleRateMultiples,
+            maxRate: Defaults.maxSampleRate
         )
+        let lowered = (chosen?.mSampleRate).map { $0 < Float64(stat.sampleRate) && Defaults.maxSampleRate != nil } ?? false
+        DispatchQueue.main.async { self.resampledFromRate = lowered ? Float64(stat.sampleRate) : nil }
         print("NEAREST FORMAT \(chosen.map { [$0] } ?? [])")
         return chosen
     }
