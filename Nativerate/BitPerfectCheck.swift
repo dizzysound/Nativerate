@@ -3,13 +3,12 @@
 //  Nativerate
 //
 //  Settings that change what reaches the output device from Music (its own processing, plus
-//  alert sounds mixed into the same device), shown in the Bit-perfect check window.
+//  alert sounds mixed into the same device), shown in the "Bit-perfect now" section of the Setup window.
 //  Nothing runs in the background: the check runs when the window opens and on its Refresh button.
 //  Music's preferences are read from its defaults domain (no Apple event); the volume and the
 //  track's source need one Apple event each.
 //
 
-import AppKit
 import Combine
 import CoreAudio
 import Foundation
@@ -21,6 +20,9 @@ final class BitPerfectCheck: ObservableObject {
         let id: String
         let ok: Bool? // nil: couldn't be read
         let text: String
+        /// A button for the fix; nil when the fix is a plain instruction in `text`.
+        var action: SetupAction? = nil
+        var actionTitle: String? = nil
     }
 
     @Published private(set) var items = [Item]()
@@ -30,24 +32,9 @@ final class BitPerfectCheck: ObservableObject {
 
     private let outputDevice: () -> AudioObjectID?
     private let queue = DispatchQueue(label: "bitPerfectCheckQueue", qos: .utility)
-    private var window: NSWindow?
 
     init(outputDevice: @escaping () -> AudioObjectID?) {
         self.outputDevice = outputDevice
-    }
-
-    func showWindow() {
-        refresh()
-        if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: BitPerfectCheckView(check: self)))
-            w.title = "Bit-perfect check"
-            w.styleMask = [.titled, .closable]
-            w.isReleasedWhenClosed = false
-            w.center()
-            window = w
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
     }
 
     func refresh() {
@@ -97,7 +84,8 @@ final class BitPerfectCheck: ObservableObject {
             items.append(Item(id: "volume", ok: nil, text: "Music volume: Music isn't running"))
         } else if let volume = MusicAppleEvents.soundVolume() {
             items.append(Item(id: "volume", ok: volume == 100,
-                              text: volume == 100 ? "Music volume 100%" : "Music volume \(volume)% (scales the samples)"))
+                              text: volume == 100 ? "Music volume 100%" : "Music volume \(volume)% (scales the samples)",
+                              action: volume == 100 ? nil : .setVolume100, actionTitle: volume == 100 ? nil : "Set to 100"))
         } else {
             // e.g. Automation permission denied (-1743) or Music not responding
             items.append(Item(id: "volume", ok: nil,
@@ -192,52 +180,5 @@ final class BitPerfectCheck: ObservableObject {
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return nil }
         return device
-    }
-}
-
-struct BitPerfectCheckView: View {
-    @ObservedObject var check: BitPerfectCheck
-
-    private func symbol(_ ok: Bool?) -> String {
-        switch ok {
-        case true?: return "checkmark.circle"
-        case false?: return "exclamationmark.triangle"
-        case nil: return "questionmark.circle"
-        }
-    }
-
-    private func word(_ ok: Bool?) -> String {
-        switch ok {
-        case true?: return "OK"
-        case false?: return "Warning"
-        case nil: return "Check manually"
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if check.checking {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking…")
-                }
-                .accessibilityElement(children: .combine)
-            } else {
-                ForEach(check.items) { item in
-                    Label(item.text, systemImage: symbol(item.ok))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("\(word(item.ok)): \(item.text)")
-                }
-            }
-            Divider()
-            Button {
-                check.refresh()
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
-            .disabled(check.checking)
-        }
-        .padding(16)
-        .frame(width: 480, alignment: .leading)
     }
 }

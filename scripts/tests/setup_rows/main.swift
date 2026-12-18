@@ -3,9 +3,9 @@ import Foundation
 var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { failures += 1; print("FAIL: \(what)") } }
 
-let good = SetupInputs(driver: .installed, microphone: .granted, musicRunning: true, automation: .granted, lossless: true, soundCheck: false, volume: 100)
+let good = SetupInputs(driver: .installed, microphone: .granted, musicRunning: true, automation: .granted, lossless: true)
 let goodRows = SetupRows.rows(good)
-check(goodRows.count == 6, "six rows")
+check(goodRows.count == 4, "four rows")
 check(SetupRows.allOK(goodRows), "all ok when everything is set")
 check(goodRows.allSatisfy { $0.action == nil }, "no buttons when ok")
 
@@ -40,16 +40,7 @@ i.lossless = nil
 check(row(i, "lossless").status == .unknown, "lossless absent is unknown")
 i = good
 
-i.soundCheck = true
-check(row(i, "soundCheck").status == .todo, "sound check on is a todo")
-i.soundCheck = nil
-check(row(i, "soundCheck").status == .ok, "sound check absent counts as off")
-i = good
-
-i.volume = 80
-check(row(i, "volume").action == .setVolume100 && row(i, "volume").detail.contains("80"), "low volume offers set to 100")
-i.volume = nil
-check(row(i, "volume").status == .unknown, "unread volume is unknown")
+check(SetupRows.rows(good).map(\.id) == ["driver", "microphone", "automation", "lossless"], "Sound Check and volume live in the bit-perfect section, not here")
 
 let all = SetupRows.rows(good).map { $0.title + $0.detail }.joined() + SetupRows.latencyNote
 check(!all.lowercased().contains("sounds better") && !all.lowercased().contains("better sound"), "no sound-quality claims in copy")

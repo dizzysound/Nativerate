@@ -2,9 +2,10 @@
 //  SetupWindow.swift
 //  Nativerate
 //
-//  The Setup window: one checklist for the driver, the Microphone and Automation permissions and
-//  Music's settings. Opens once on a fresh install and from the menu. Nothing runs in the background:
-//  it reads when it opens and on Refresh. The readings reuse the same sources as the Bit-perfect check.
+//  The Setup window: "Setup" (one-time: driver, Microphone and Automation permissions, Lossless Audio)
+//  and "Bit-perfect now" (live: BitPerfectCheck's readings of Music's volume, Sound Check and so on).
+//  Opens once on a fresh install and from the menu. Nothing runs in the background: it reads when it
+//  opens and on Refresh.
 //
 
 import AppKit
@@ -23,6 +24,11 @@ final class SetupChecklist: ObservableObject {
     private var window: NSWindow?
     private let queue = DispatchQueue(label: "setupChecklistQueue", qos: .userInitiated)
     private var driverSink: AnyCancellable?
+    let bitPerfect: BitPerfectCheck
+
+    init(bitPerfect: BitPerfectCheck = MenuBarController.shared.bitPerfectCheck) {
+        self.bitPerfect = bitPerfect
+    }
 
     /// Opens the window once, on the first launch of a fresh install.
     func showOnFirstLaunchIfNeeded(freshInstall: Bool) {
@@ -35,7 +41,7 @@ final class SetupChecklist: ObservableObject {
     func showWindow() {
         refresh()
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(checklist: self)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(checklist: self, bitPerfect: bitPerfect)))
             w.title = "Nativerate setup"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
@@ -48,7 +54,9 @@ final class SetupChecklist: ObservableObject {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Re-reads both sections.
     func refresh() {
+        bitPerfect.refresh()
         generation += 1
         let thisRun = generation
         checking = true
@@ -83,13 +91,7 @@ final class SetupChecklist: ObservableObject {
         let domain = MusicAppleEvents.musicBundleID as CFString
         CFPreferencesAppSynchronize(domain)
         let lossless = (CFPreferencesCopyAppValue("losslessEnabled" as CFString, domain) as? NSNumber).map { $0.intValue != 0 }
-        let sc = MusicSoundCheckPref.parse(CFPreferencesCopyAppValue("optimizeSongVolume" as CFString, domain))
-        // an absent key means Music's default, which is on (shared parser)
-        let soundCheck: Bool? = sc.isEnabled
-        // the volume needs an Apple event; only send one when the permission is already granted (no prompt)
-        let volume = (running && automation == .granted) ? MusicAppleEvents.soundVolume() : nil
-        return SetupInputs(driver: driver, microphone: mic, musicRunning: running, automation: automation,
-                           lossless: lossless, soundCheck: soundCheck, volume: volume)
+        return SetupInputs(driver: driver, microphone: mic, musicRunning: running, automation: automation, lossless: lossless)
     }
 
     /// `ask` true shows the macOS prompt when the permission is undetermined (blocks until answered).
@@ -137,6 +139,9 @@ final class SetupChecklist: ObservableObject {
 
 struct SetupView: View {
     @ObservedObject var checklist: SetupChecklist
+    @ObservedObject var bitPerfect: BitPerfectCheck
+
+    private var checking: Bool { checklist.checking || bitPerfect.checking }
 
     private func symbol(_ s: SetupRow.Status) -> String {
         switch s {
@@ -154,15 +159,32 @@ struct SetupView: View {
         }
     }
 
+    private func symbol(_ ok: Bool?) -> String {
+        switch ok {
+        case true?: return "checkmark.circle"
+        case false?: return "exclamationmark.triangle"
+        case nil: return "questionmark.circle"
+        }
+    }
+
+    private func word(_ ok: Bool?) -> String {
+        switch ok {
+        case true?: return "OK"
+        case false?: return "Warning"
+        case nil: return "Check manually"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if checklist.checking && checklist.rows.isEmpty {
+            if checking {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Checking…")
                 }
                 .accessibilityElement(children: .combine)
             } else {
+                Text("Setup").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(checklist.rows) { row in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: symbol(row.status)).frame(width: 20)
@@ -178,6 +200,20 @@ struct SetupView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(word(row.status)): \(row.title). \(row.detail)")
                 }
+                Divider()
+                Text("Bit-perfect now").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                ForEach(bitPerfect.items) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: symbol(item.ok)).frame(width: 20)
+                        Text(item.text).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if let action = item.action, let title = item.actionTitle {
+                            Button(title) { checklist.perform(action) }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(word(item.ok)): \(item.text)")
+                }
             }
             Divider()
             Text(SetupRows.latencyNote)
@@ -188,7 +224,7 @@ struct SetupView: View {
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
-            .disabled(checklist.checking)
+            .disabled(checking)
         }
         .padding(16)
         .frame(width: 560, alignment: .leading)

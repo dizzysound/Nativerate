@@ -2,7 +2,7 @@
 //  SetupRows.swift
 //  Nativerate
 //
-//  The rows of the Setup window as pure data: what each reading means and which fix it offers.
+//  The one-time rows of the Setup window as pure data: what each reading means and which fix it offers.
 //  Foundation only, so scripts/tests/setup_rows can compile it alone.
 //
 
@@ -50,10 +50,6 @@ struct SetupInputs: Equatable {
     var automation: SetupPermission
     /// Music's `losslessEnabled` preference; nil when absent.
     var lossless: Bool?
-    /// Music's Sound Check preference; nil when absent (Music then treats it as off).
-    var soundCheck: Bool?
-    /// Music's volume; nil when it couldn't be read.
-    var volume: Int?
 }
 
 enum SetupRows {
@@ -63,7 +59,7 @@ enum SetupRows {
     static let latencyNote = "Exclusive Mode plays 0.35-0.75 s behind Music (Settings > Switch margin, 0.5 s by default). Pausing and skipping still act at once in Music; the sound follows a moment later."
 
     static func rows(_ i: SetupInputs) -> [SetupRow] {
-        [driver(i), microphone(i), automation(i), lossless(i), soundCheck(i), volume(i)]
+        [driver(i), microphone(i), automation(i), lossless(i)]
     }
 
     static func allOK(_ rows: [SetupRow]) -> Bool { rows.allSatisfy { $0.status == .ok } }
@@ -117,24 +113,5 @@ enum SetupRows {
         case nil:
             return SetupRow(id: "lossless", title: title, status: .unknown, detail: "Not set in Music yet. Check \(musicSettingsPath) for Lossless Audio.", action: nil, actionTitle: nil)
         }
-    }
-
-    private static func soundCheck(_ i: SetupInputs) -> SetupRow {
-        let title = "Music: Sound Check off"
-        if i.soundCheck == true {
-            return SetupRow(id: "soundCheck", title: title, status: .todo, detail: "On. In \(musicSettingsPath), turn off Sound Check. It scales each track's level.", action: nil, actionTitle: nil)
-        }
-        return SetupRow(id: "soundCheck", title: title, status: .ok, detail: "Off.", action: nil, actionTitle: nil)
-    }
-
-    private static func volume(_ i: SetupInputs) -> SetupRow {
-        let title = "Music: volume 100"
-        if let v = i.volume {
-            if v == 100 { return SetupRow(id: "volume", title: title, status: .ok, detail: "100.", action: nil, actionTitle: nil) }
-            return SetupRow(id: "volume", title: title, status: .todo, detail: "Music's volume is \(v). Below 100 it scales the samples.", action: .setVolume100, actionTitle: "Set to 100")
-        }
-        return SetupRow(id: "volume", title: title, status: .unknown,
-                        detail: !i.musicRunning ? "Music isn't running. Open Music, then press Refresh." : "Couldn't be read. It needs the Automation permission above.",
-                        action: nil, actionTitle: nil)
     }
 }
