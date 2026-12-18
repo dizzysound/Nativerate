@@ -18,7 +18,14 @@ check(MenuBarDisplay.migrated(legacyIcon: nil) == .rateAndDepth, "old absent -> 
 let suite = "menu-bar-display-test"
 let d = UserDefaults(suiteName: suite)!
 d.removePersistentDomain(forName: suite)
-check(MenuBarDisplay.load(from: d) == .rateAndDepth, "empty defaults -> rate and depth")
+check(MenuBarDisplay.load(from: d) == .rateAndDepth, "unregistered empty defaults -> rate and depth")
+// The app registers the old key as true (Defaults.init): an untouched old toggle keeps icon and mark.
+d.register(defaults: [MenuBarDisplay.legacyIconKey: true])
+check(MenuBarDisplay.load(from: d) == .iconAndMark, "registered app default, never toggled -> icon and mark")
+d.set(false, forKey: MenuBarDisplay.legacyIconKey)
+check(MenuBarDisplay.load(from: d) == .rateAndDepth, "registered default, user turned old toggle off -> rate and depth")
+d.removePersistentDomain(forName: suite)
+d.register(defaults: [:])
 d.set(true, forKey: MenuBarDisplay.legacyIconKey)
 check(MenuBarDisplay.load(from: d) == .iconAndMark, "legacy true loads icon and mark")
 d.set(false, forKey: MenuBarDisplay.legacyIconKey)

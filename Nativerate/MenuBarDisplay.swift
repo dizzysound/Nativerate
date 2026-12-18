@@ -28,7 +28,9 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
     var showsIcon: Bool { self == .iconOnly || self == .iconAndMark }
     var showsMark: Bool { self != .iconOnly }
 
-    /// Saved choice, or a migration from the old bool (true -> icon and mark; false or absent -> rate and depth).
+    /// Saved choice, or a migration from the old bool (true -> icon and mark; false -> rate and depth).
+    /// The app registers the old key with default true, so an untouched old toggle (absent) also
+    /// loads icon and mark, which is what that user saw before. Only an unregistered store maps absent -> rate and depth.
     static func load(from defaults: UserDefaults) -> MenuBarDisplay {
         if let raw = defaults.string(forKey: key), let saved = MenuBarDisplay(rawValue: raw) { return saved }
         return migrated(legacyIcon: defaults.object(forKey: legacyIconKey) as? Bool)

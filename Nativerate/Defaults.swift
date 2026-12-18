@@ -9,7 +9,6 @@ import Foundation
 
 class Defaults: ObservableObject {
     static let shared = Defaults()
-    static let kUserPreferIconStatusBarItem = "com.dizzysound.Nativerate-Key-UserPreferIconStatusBarItem"
     static let kSelectedDeviceUID = "com.dizzysound.Nativerate-Key-SelectedDeviceUID"
     static let kUserPreferBitDepthDetection = "com.dizzysound.Nativerate-Key-BitDepthDetection"
     static let kShellScriptPath = "KeyShellScriptPath"
@@ -39,7 +38,7 @@ class Defaults: ObservableObject {
 
     private init() {
         UserDefaults.standard.register(defaults: [
-            Self.kUserPreferIconStatusBarItem : true,
+            MenuBarDisplay.legacyIconKey : true,  // old toggle default; MenuBarDisplay.load migrates from it
             Self.kUserPreferBitDepthDetection : false,
             Self.kUserPreferSampleRateMultiples : false,
             Self.kUserPreferLocalFileDetection : false,
