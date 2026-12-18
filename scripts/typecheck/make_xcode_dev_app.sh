@@ -6,6 +6,8 @@
 # Universal (arm64 + x86_64).
 # Xcode embeds MediaRemoteAdapter's resource bundle inside the signed app (no /Users/Shared workaround).
 #
+# Updates: with RELEASE=1, set SPARKLE_PUBLIC_ED_KEY to the public EdDSA key (see docs/UPDATES.md).
+#
 # Developer ID signing & notarization:
 #   - When RELEASE=1 and CODE_SIGN_IDENTITY is unset, automatically detects an installed
 #     "Developer ID Application" certificate from the keychain (falls back to ad-hoc "-" if none).
@@ -40,6 +42,11 @@ detect_app_identity() {
 extract_team_id() {
   echo "$1" | sed -nE 's/.*\(([A-Z0-9]{10})\).*/\1/p'
 }
+
+if [ -n "$RELEASE" ] && [ -z "${SPARKLE_PUBLIC_ED_KEY:-}" ]; then
+  echo "error: RELEASE=1 needs SPARKLE_PUBLIC_ED_KEY (the public half of the Sparkle update key); without it the app cannot install updates" >&2
+  exit 1
+fi
 
 SIGN_ID=${CODE_SIGN_IDENTITY:-}
 if [ -z "$SIGN_ID" ] && { [ -n "$RELEASE" ] || [ -n "$NOTARY_PROFILE" ]; }; then
@@ -80,7 +87,7 @@ trap cleanup EXIT
 if ! xcodebuild -project Nativerate.xcodeproj -scheme Nativerate -configuration Release -derivedDataPath "$DD" \
   CODE_SIGN_IDENTITY="$SIGN_ID" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$DEV_TEAM" \
   ENABLE_HARDENED_RUNTIME="$HARDENED" OTHER_CODE_SIGN_FLAGS="--timestamp" \
-  PRODUCT_BUNDLE_IDENTIFIER="$BID" LS_GIT_COMMIT="$COMMIT" build >"$DD/build.log" 2>&1; then
+  PRODUCT_BUNDLE_IDENTIFIER="$BID" LS_GIT_COMMIT="$COMMIT" SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}" build >"$DD/build.log" 2>&1; then
   grep -E "error:|BUILD FAILED" "$DD/build.log" || tail -n 50 "$DD/build.log"
   exit 1
 fi

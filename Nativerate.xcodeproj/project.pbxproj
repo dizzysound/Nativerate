@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A5A5A5A15A5A5A5A5A5A5A01 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */; };
+		A5A5A5A15A5A5A5A5A5A5A03 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */; };
 		1221F3FB280F1EEF003E8B77 /* OutputDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */; };
 		12AA10C12E90000100C0FFEE /* LocalTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C02E90000100C0FFEE /* LocalTrack.swift */; };
 		12AA10C92E90000100C0FFEE /* VirtualDeviceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */; };
@@ -70,6 +72,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputDevices.swift; sourceTree = "<group>"; };
 		12AA10C02E90000100C0FFEE /* LocalTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTrack.swift; sourceTree = "<group>"; };
 		12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualDeviceEngine.swift; sourceTree = "<group>"; };
@@ -125,6 +128,7 @@
 			files = (
 				1272AAB1280DC71B00FD72BA /* Sweep in Frameworks */,
 				BF342D7C2E0935980032F398 /* MediaRemoteAdapter in Frameworks */,
+				A5A5A5A15A5A5A5A5A5A5A03 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -190,6 +194,7 @@
 				A3044B31A3044B31A3044B31 /* Migrations.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
+				A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
 				D817E201D817E201D817E201 /* DriverScripts.swift */,
 				A8500B01A8500B01A8500B01 /* OutputFormat.swift */,
@@ -228,6 +233,7 @@
 			packageProductDependencies = (
 				1272AAB0280DC71B00FD72BA /* Sweep */,
 				BF342D7B2E0935980032F398 /* MediaRemoteAdapter */,
+				A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */,
 			);
 			productName = Nativerate;
 			productReference = 1272AA94280DBB4900FD72BA /* Nativerate.app */;
@@ -260,6 +266,7 @@
 			packageReferences = (
 				1272AAAF280DC71B00FD72BA /* XCRemoteSwiftPackageReference "Sweep" */,
 				BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */,
+				A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			productRefGroup = 1272AA95280DBB4900FD72BA /* Products */;
 			projectDirPath = "";
@@ -324,6 +331,7 @@
 				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,
+				A5A5A5A15A5A5A5A5A5A5A01 /* Updater.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,
 				D817E202D817E202D817E202 /* DriverScripts.swift in Sources */,
 				A8500B02A8500B02A8500B02 /* OutputFormat.swift in Sources */,
@@ -494,6 +502,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
+				SPARKLE_PUBLIC_ED_KEY = "";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -527,6 +536,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
+				SPARKLE_PUBLIC_ED_KEY = "";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -575,6 +585,14 @@
 				revision = 2e59752c337a66c532b5e70082427b09a8d63759;
 			};
 		};
+		A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.6.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -587,6 +605,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */;
 			productName = MediaRemoteAdapter;
+		};
+		A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

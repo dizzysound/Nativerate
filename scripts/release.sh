@@ -3,6 +3,7 @@
 # Produces in OUT_DIR (default: ./dist/<version>):
 #   - Nativerate-<version>.dmg          (signed, notarized, stapled drag-and-drop disk image)
 #   - Nativerate-<version>.zip          (contains notarized & stapled Nativerate.app + README.txt)
+#   - appcast.xml                       (Sparkle update feed for that zip, signed with the update key)
 #   - LSOutput-<driver-version>.pkg     (signed, notarized, stapled standalone HAL driver installer)
 #
 # Usage:
@@ -16,6 +17,8 @@
 #   OUT_DIR             - output directory (default: dist/v<MARKETING_VERSION>)
 #   SKIP_TESTS          - set to 1 to skip pre-flight unit tests & HAL sanitizer checks
 #   SKIP_PKG            - set to 1 to skip building standalone LSOutput-<ver>.pkg
+#   SPARKLE_PUBLIC_ED_KEY - public key of the Sparkle update key (required; see docs/UPDATES.md)
+#   SPARKLE_KEY_FILE / SPARKLE_KEY_ACCOUNT / SPARKLE_BIN - where the private key and sign_update are
 set -euo pipefail
 
 REPO_ROOT="${0:A:h:h}"
@@ -71,6 +74,9 @@ CODE_SIGN_IDENTITY="$APP_SIGN_ID" \
 DEVELOPMENT_TEAM="$DEV_TEAM" \
 NOTARY_PROFILE="$NOTARY_PROFILE" \
 ./scripts/typecheck/make_xcode_dev_app.sh "$ZIP_OUT"
+
+echo "=== Signing the Sparkle appcast ==="
+./scripts/make_appcast.sh "$ZIP_OUT" "$OUT_DIR/appcast.xml"
 
 WORK=$(mktemp -d /tmp/nativerate-dmg.XXXX)
 trap 'rm -rf "$WORK"' EXIT
