@@ -204,6 +204,20 @@ setting is still upstream's; the scripts override it). The Xcode build runs `HAL
 build the plug-in into the app's Resources; see [`HALPlugin/README.md`](HALPlugin/README.md) for
 building, testing and installing it by hand.
 
+## CPU and energy use
+
+Measured on one Mac, so treat these as one data point, not a guarantee.
+
+| Case (10 min each, Music playing "Skyfall") | Samples used | CPU % mean | CPU % max | Energy impact mean | Energy impact max |
+| --- | --- | --- | --- | --- | --- |
+| Standard Mode | 115 | 0.01 | 0.5 | 0.01 | 0.5 |
+| Exclusive Mode | 115 | 0.00 | 0.2 | 0.00 | 0.2 |
+
+- Setup: Nativerate 0.30, macOS 27.2.1, Apple M5 Pro, on AC power, MT 48 DAC.
+- Method: `top -pid <Nativerate pid> -stats cpu,power -l 116 -s 5` (5 s samples). The first sample is dropped because `top` reports it since process start. "Energy impact" is top's `POWER` column.
+- This covers the Nativerate process only, not `coreaudiod` or Music. The Mac was busy with other work during the runs (load average about 7-10).
+- Raw files and the script are not in the repo; the run used a plain shell loop around `top`.
+
 ## Known issues
 
 - Rare: one heap-corruption crash in about 45 switches on the MT 48, not reproduced under
