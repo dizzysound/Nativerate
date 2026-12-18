@@ -2,6 +2,8 @@
 
 # Nativerate
 
+![Last tested on macOS 27.2.1](https://img.shields.io/badge/last%20tested%20on-macOS%2027.2.1-blue)
+
 Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**. In
 Exclusive Mode nothing is resampled and tracks don't start at the wrong rate (see
 [Known issues](#known-issues) for the exception). It lives in the menu bar.
