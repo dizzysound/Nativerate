@@ -1391,7 +1391,8 @@ final class VirtualDeviceEngine {
         outFormat.store(f.packed, ordering: .releasing)
         // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
         RendererOutput.shared.set(dacFormat: pf.mSampleRate, bits: Int(pf.mBitsPerChannel),
-                                  isFloat: pf.mFormatFlags & kAudioFormatFlagIsFloat != 0)
+                                  isFloat: pf.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+                                  nonMixable: pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0)
         RendererOutput.shared.set(exclusive: hogged, nonMixable: pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0)
         let bits = f.isFloat ? 32 : f.bits
         let hasInt = CA.availablePhysicalFormats(dacOut).contains {
@@ -4594,7 +4595,7 @@ final class RendererOutput: ObservableObject {
     /// The rate the engine decided for the playing track (nil between tracks); for the menu's signal-path line.
     @Published private(set) var trackRate: Double?
     /// The held DAC's rate and physical format as the engine last set or read it; nil while no DAC is held.
-    @Published private(set) var dacFormat: (rate: Double, bits: Int, isFloat: Bool)?
+    @Published private(set) var dacFormat: (rate: Double, bits: Int, isFloat: Bool, nonMixable: Bool)?
 
     /// Any thread.
     func set(trackRate v: Double?) {
@@ -4602,10 +4603,11 @@ final class RendererOutput: ObservableObject {
     }
 
     /// Any thread. A nil rate clears it.
-    func set(dacFormat rate: Double?, bits: Int?, isFloat: Bool) {
+    func set(dacFormat rate: Double?, bits: Int?, isFloat: Bool, nonMixable: Bool = false) {
         DispatchQueue.main.async {
-            let v = rate.map { (rate: $0, bits: bits ?? 0, isFloat: isFloat) }
-            if self.dacFormat?.rate != v?.rate || self.dacFormat?.bits != v?.bits || self.dacFormat?.isFloat != v?.isFloat { self.dacFormat = v }
+            let v = rate.map { (rate: $0, bits: bits ?? 0, isFloat: isFloat, nonMixable: nonMixable) }
+            if self.dacFormat?.rate != v?.rate || self.dacFormat?.bits != v?.bits || self.dacFormat?.isFloat != v?.isFloat
+                || self.dacFormat?.nonMixable != v?.nonMixable { self.dacFormat = v }
         }
     }
 
@@ -4614,7 +4616,7 @@ final class RendererOutput: ObservableObject {
         SignalPath(.init(dacHeld: dacID != nil, trackRate: trackRate, trackBits: sourceBits, lossy: sourceLossy,
                          dacRate: dacFormat?.rate, dacBits: dacFormat.flatMap { $0.bits > 0 ? $0.bits : nil },
                          dacFloat: dacFormat?.isFloat ?? false, hogged: exclusiveStatus?.hogged ?? false,
-                         nonMixable: exclusiveStatus?.nonMixable ?? false,
+                         nonMixable: dacFormat?.nonMixable ?? false,
                          samplesChanged: offGrid || nearGrid != 0 || soundCheck?.changesSamples == true || softwareVolume != nil || overshoot))
     }
 
