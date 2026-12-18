@@ -156,7 +156,7 @@ class TrackBoundarySwitcher {
     }
 
     private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: MonotonicInstant, generation: Int?) {
-        guard !Defaults.preferRendererEngine, !isSuperseded(generation) else { return }
+        guard !Defaults.preferRendererEngine, !isSuperseded(generation), !SwitchGate.isBlocked else { return }
         // Stop any previous switch's keepAlive before starting a new switch (never stacked on `queue`).
         pendingKeepAlive?.stop()
         pendingKeepAlive = nil
