@@ -8,6 +8,12 @@
 	<string>Exclusive Mode reads Music's audio back from the Nativerate virtual device (its loopback input) to play it to your DAC unchanged.</string>
 	<key>NSAppleScriptEnabled</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/dizzysound/Nativerate/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>$(SPARKLE_PUBLIC_ED_KEY)</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
 	<key>LSGitCommit</key>
 	<string>$(LS_GIT_COMMIT)</string>
 	<key>OSAScriptingDefinition</key>

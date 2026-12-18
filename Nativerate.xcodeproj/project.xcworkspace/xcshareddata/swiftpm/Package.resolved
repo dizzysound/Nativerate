@@ -1,4 +1,5 @@
 {
+  "originHash" : "1dfb13b4c41f735aac63d832310b1ea118fad5645b3c9cb77cd5e479e9c1cb3e",
   "pins" : [
     {
       "identity" : "mediaremote-adapter",
@@ -6,6 +7,15 @@
       "location" : "https://github.com/dizzysound/mediaremote-adapter",
       "state" : {
         "revision" : "2e59752c337a66c532b5e70082427b09a8d63759"
+      }
+    },
+    {
+      "identity" : "sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sparkle-project/Sparkle",
+      "state" : {
+        "revision" : "bef2743ccad93e1c04e70c44cd80252d90d2637f",
+        "version" : "2.11.0"
       }
     },
     {
@@ -18,5 +28,5 @@
       }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

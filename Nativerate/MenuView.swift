@@ -56,9 +56,9 @@ struct MenuView: View {
                 ContentView()
                 if let release = updateNotice.available {
                     Button {
-                        NSWorkspace.shared.open(release.url)
+                        AppUpdater.shared.install(fallback: release.url)
                     } label: {
-                        Label("Update available: Nativerate \(release.version)", systemImage: "arrow.down.circle")
+                        Label("Install update: Nativerate \(release.version)…", systemImage: "arrow.down.circle")
                     }
                 }
             }
