@@ -28,11 +28,7 @@ struct NativerateApp: App {
             let display = defaults.menuBarDisplay
             if display.showsIcon {
                 // filled speaker while Exclusive Mode is switched on
-                HStack(spacing: 2) {
-                    Image(systemName: defaults.userPreferRendererEngine ? "hifispeaker.fill" : "hifispeaker")
-                    if display.showsMark, let symbol = path.symbol { Image(systemName: symbol).imageScale(.small) }
-                }
-                .padding(.horizontal, 8)
+                Image(nsImage: MenuBarDisplay.iconImage(filled: defaults.userPreferRendererEngine, mark: display.showsMark ? path.symbol : nil))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel((defaults.userPreferRendererEngine ? "Nativerate, Exclusive Mode on" : "Nativerate") + (display.showsMark ? (path.word.map { ", " + $0 } ?? "") : ""))
             }

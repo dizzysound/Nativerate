@@ -5,6 +5,7 @@
 //  What the menu bar item shows, and the short rate text for the "Rate" option.
 //
 
+import AppKit
 import Foundation
 
 enum MenuBarDisplay: String, CaseIterable, Identifiable {
@@ -45,5 +46,27 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
         let rounded = (kHz * 10).rounded() / 10
         if rounded == rounded.rounded() { return String(format: "%.0fk", rounded) }
         return String(format: "%.1fk", rounded)
+    }
+
+    /// One template image: the speaker with the status mark beside it.
+    /// A MenuBarExtra label keeps only one Image from a stack, so the two symbols are drawn into one image.
+    static func iconImage(filled: Bool, mark: String?) -> NSImage {
+        let icon = NSImage(systemSymbolName: filled ? "hifispeaker.fill" : "hifispeaker", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+        let markImage = mark.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        }
+        let gap: CGFloat = markImage == nil ? 0 : 2
+        let iconSize = icon?.size ?? .zero
+        let markSize = markImage?.size ?? .zero
+        let size = NSSize(width: iconSize.width + gap + markSize.width, height: max(iconSize.height, markSize.height))
+        let image = NSImage(size: size, flipped: false) { _ in
+            icon?.draw(in: NSRect(x: 0, y: (size.height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height))
+            markImage?.draw(in: NSRect(x: iconSize.width + gap, y: (size.height - markSize.height) / 2, width: markSize.width, height: markSize.height))
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }
