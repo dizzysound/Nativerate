@@ -57,11 +57,11 @@ struct MenuView: View {
                 // Exclusive Mode's path in one line; a click opens the on-demand check
                 if let line = renderer.signalPath(overshoot: defaults.overshootProtection).line {
                     Button {
-                        bitPerfectCheck.showWindow()
+                        SetupChecklist.shared.showWindow()
                     } label: {
                         Text(line)
                     }
-                    .help("Open the Bit-perfect check")
+                    .help("Open the Setup window with the Bit-perfect check")
                 }
                 if let release = updateNotice.available {
                     Button {
