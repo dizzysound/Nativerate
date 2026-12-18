@@ -1285,9 +1285,14 @@ final class VirtualDeviceEngine {
 
     /// The state that follows the rate the DAC and the virtual device now share: shared by `applyRate`
     /// and by `checkFormat` when the DAC's rate changed outside the engine.
+    /// Sets the menu's "resampled from" label from the track rate and the DAC rate that is confirmed now.
+    private func publishResampled(_ effectiveRate: Float64) {
+        RendererOutput.shared.set(resampledFrom: Defaults.maxSampleRate != nil ? trackRate.flatMap { $0 > effectiveRate ? $0 : nil } : nil)
+    }
+
     private func adoptRate(_ effectiveRate: Float64) {
         curRate = effectiveRate
-        RendererOutput.shared.set(resampledFrom: Defaults.maxSampleRate != nil ? trackRate.flatMap { $0 > effectiveRate ? $0 : nil } : nil)
+        publishResampled(effectiveRate)
         let margin = (SwitchGap(rawValue: UserDefaults.standard.string(forKey: Defaults.kSwitchMargin) ?? "") ?? .normal).margin
         targetFillA.store(fixedTarget ?? Int(effectiveRate * margin), ordering: .releasing)
         gapLen.store(max(Int(0.01 * effectiveRate), 1), ordering: .releasing)
@@ -2310,6 +2315,7 @@ final class VirtualDeviceEngine {
             switchRate(curRate, name: name, tPlay: tPlay, pausedAt: pAt, newTrack: true)
         } else {
             if !gatePending, latchedAt != nil || latchZeros.load(ordering: .acquiring) > 0 || armAt != nil || marker.load(ordering: .acquiring) >= 0 { disarm("same rate after all") }
+            publishResampled(curRate)
             releaseGate("same rate", name: name, tPlay: tPlay)
         }
     }
