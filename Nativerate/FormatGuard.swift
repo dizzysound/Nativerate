@@ -51,6 +51,13 @@ struct FormatGuard {
         candidate = nil; candidateCount = 0; reported = nil
     }
 
+    /// True when `s` differs from the expected state (rate, or a lost hog we expected to keep).
+    func deviates(_ s: DACState?) -> Bool {
+        guard let exp = expected, let s, s.rate > 0 else { return false }
+        return abs(s.rate - exp.rate) > Self.rateTolerance
+            || (expectsHog && s.hogOwner != HogMode.unknown && s.hogOwner != ownPid)
+    }
+
     /// One poll. Returns a notice only the first time a confirmed deviation appears; the same
     /// deviation stays quiet until the DAC returns to the expected state or changes again.
     mutating func observe(_ s: DACState?) -> FormatGuardNotice? {

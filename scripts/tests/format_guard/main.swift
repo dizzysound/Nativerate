@@ -74,5 +74,12 @@ check(twice(&idle, DACState(rate: 1, hogOwner: 5)) == nil, "no expectation, no n
 g = fresh(); g.reset()
 check(twice(&g, DACState(rate: 1, hogOwner: 5)) == nil, "reset disarms")
 
+// deviates(): true only for a rate or hog difference, so a cleared deviation can be told from a quiet one
+g = fresh()
+check(!g.deviates(DACState(rate: 96000, hogOwner: me)), "expected state does not deviate")
+check(g.deviates(DACState(rate: 48000, hogOwner: me)), "rate change deviates")
+check(g.deviates(DACState(rate: 96000, hogOwner: 5)), "lost hog deviates")
+check(!g.deviates(nil) && !g.deviates(DACState(rate: 96000, hogOwner: HogMode.unknown)), "unreadable state does not deviate")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")

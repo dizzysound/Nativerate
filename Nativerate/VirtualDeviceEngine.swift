@@ -1201,13 +1201,16 @@ final class VirtualDeviceEngine {
         muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
+        var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
             let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
+            settled = ready
         }
-        // Rearm only now: the DAC has reached (or failed to reach) the rate we asked for, so our own switch is over.
-        if bst == noErr { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) } else { FormatGuardWatcher.shared.end() }
+        // Rearm only from a verified settled rate. On a readiness timeout our own switch may still complete,
+        // so the watcher stays suspended until the next switch rearms it (or the DAC is released).
+        if bst != noErr { FormatGuardWatcher.shared.end() } else if settled { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
         listenForFormatChanges()
