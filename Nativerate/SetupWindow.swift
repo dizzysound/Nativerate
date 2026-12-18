@@ -48,15 +48,16 @@ final class SetupChecklist: ObservableObject {
             w.center()
             window = w
             // the driver install finishes later; re-read when its state changes
-            driverSink = VirtualOutputPlugin.shared.$state.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }
+            driverSink = VirtualOutputPlugin.shared.$state.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh(live: false) }
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// Re-reads both sections.
-    func refresh() {
-        bitPerfect.refresh()
+    /// Re-reads Setup, and the live Bit-perfect section unless `live` is false (the driver callback
+    /// must not send Apple events to Music while the window may be closed).
+    func refresh(live: Bool = true) {
+        if live { bitPerfect.refresh() }
         generation += 1
         let thisRun = generation
         checking = true
@@ -141,7 +142,14 @@ struct SetupView: View {
     @ObservedObject var checklist: SetupChecklist
     @ObservedObject var bitPerfect: BitPerfectCheck
 
-    private var checking: Bool { checklist.checking || bitPerfect.checking }
+
+    private var checkingRow: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Checking…")
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     private func symbol(_ s: SetupRow.Status) -> String {
         switch s {
@@ -177,31 +185,30 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if checking {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking…")
+            Text("Setup").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if checklist.checking && checklist.rows.isEmpty {
+                checkingRow
+            }
+            ForEach(checklist.rows) { row in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: symbol(row.status)).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title).font(.headline)
+                        Text(row.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    if let action = row.action, let title = row.actionTitle {
+                        Button(title) { checklist.perform(action) }
+                    }
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(word(row.status)): \(row.title). \(row.detail)")
+            }
+            Divider()
+            Text("Bit-perfect now").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if bitPerfect.checking {
+                checkingRow
             } else {
-                Text("Setup").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                ForEach(checklist.rows) { row in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: symbol(row.status)).frame(width: 20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title).font(.headline)
-                            Text(row.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 8)
-                        if let action = row.action, let title = row.actionTitle {
-                            Button(title) { checklist.perform(action) }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(word(row.status)): \(row.title). \(row.detail)")
-                }
-                Divider()
-                Text("Bit-perfect now").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(bitPerfect.items) { item in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: symbol(item.ok)).frame(width: 20)
@@ -224,7 +231,7 @@ struct SetupView: View {
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
-            .disabled(checking)
+            .disabled(checklist.checking || bitPerfect.checking)
         }
         .padding(16)
         .frame(width: 560, alignment: .leading)

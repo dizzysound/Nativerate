@@ -109,7 +109,10 @@ final class BitPerfectCheck: ObservableObject {
             } else {
                 text = soundCheck.on ? "Sound Check on, but it leaves this track's level alone (scalar \(scalar))" : "Sound Check off"
             }
-            items.append(Item(id: "soundCheck", ok: !soundCheck.changesSamples, text: text))
+            // The log describes the track that started; the preference is current. If they disagree, say so.
+            let staleLog = !soundCheck.on && scPref.isEnabled
+            items.append(Item(id: "soundCheck", ok: !soundCheck.changesSamples && !staleLog,
+                              text: staleLog ? "Sound Check is on in Music's settings (this track started with it off; it applies from the next track, or after Music restarts). Turn it off in Music › Settings › Playback" : text))
         } else {
             let text: String = scPref == .off ? "Sound Check off"
                 : scPref == .on ? "Sound Check on (changes levels)"
