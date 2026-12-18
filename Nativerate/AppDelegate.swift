@@ -49,6 +49,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.instance = self
+        // no saved build yet: a fresh install
+        let freshInstall = UserDefaults.standard.object(forKey: Migrations.kLastRunBuild) == nil
         Migrations.run(currentBuild: currentBuild)
         UpdateNotice.shared.checkIfDue()
         // Opt out of App Nap: this menu-bar app has no main window, so macOS otherwise coalesces
@@ -60,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         checkPermissions {
             // The controller acts only once privileges are verified.
             MenuBarController.shared.start()
+            SetupChecklist.shared.showOnFirstLaunchIfNeeded(freshInstall: freshInstall)
         }
     }
     

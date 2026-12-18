@@ -88,6 +88,11 @@ struct MenuView: View {
 
             Section {
                 Button {
+                    SetupChecklist.shared.showWindow()
+                } label: {
+                    Label("Setup…", systemImage: "checklist")
+                }
+                Button {
                     bitPerfectCheck.showWindow()
                 } label: {
                     Label("Bit-perfect check…", systemImage: "checkmark.seal")

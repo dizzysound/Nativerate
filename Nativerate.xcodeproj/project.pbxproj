@@ -17,6 +17,8 @@
 		A9500B02A9500B02A9500B02 /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9500B01A9500B01A9500B01 /* LaunchAtLogin.swift */; };
 		A9600B02A9600B02A9600B02 /* RendererLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9600B01A9600B01A9600B01 /* RendererLog.swift */; };
 		12AA10CB2E90000100C0FFEE /* VirtualOutputPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10CA2E90000100C0FFEE /* VirtualOutputPlugin.swift */; };
+		13BB20A22F10000100C0FFEE /* SetupRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13BB20A12F10000100C0FFEE /* SetupRows.swift */; };
+		13BB20A42F10000100C0FFEE /* SetupWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13BB20A32F10000100C0FFEE /* SetupWindow.swift */; };
 		12AA10C52E90000100C0FFEE /* BitPerfectCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */; };
 		12AA10D52E90000100C0FFEE /* OtherAppsOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */; };
 		3A5E10F22E90000200C0FFEE /* LogExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5E10F12E90000200C0FFEE /* LogExport.swift */; };
@@ -80,6 +82,8 @@
 		A9500B01A9500B01A9500B01 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
 		A9600B01A9600B01A9600B01 /* RendererLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererLog.swift; sourceTree = "<group>"; };
 		12AA10CA2E90000100C0FFEE /* VirtualOutputPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualOutputPlugin.swift; sourceTree = "<group>"; };
+		13BB20A12F10000100C0FFEE /* SetupRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupRows.swift; sourceTree = "<group>"; };
+		13BB20A32F10000100C0FFEE /* SetupWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupWindow.swift; sourceTree = "<group>"; };
 		12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitPerfectCheck.swift; sourceTree = "<group>"; };
 		12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OtherAppsOutput.swift; sourceTree = "<group>"; };
 		3A5E10F12E90000200C0FFEE /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
@@ -164,6 +168,8 @@
 				1272AAAD280DC68A00FD72BA /* CMPlayerStuff.swift */,
 				1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */,
 				12AA10C02E90000100C0FFEE /* LocalTrack.swift */,
+				13BB20A12F10000100C0FFEE /* SetupRows.swift */,
+				13BB20A32F10000100C0FFEE /* SetupWindow.swift */,
 				12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */,
 				12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */,
 				3A5E10F12E90000200C0FFEE /* LogExport.swift */,
@@ -330,6 +336,8 @@
 				BF342D822E0948730032F398 /* MenuView.swift in Sources */,
 				1221F3FB280F1EEF003E8B77 /* OutputDevices.swift in Sources */,
 				12AA10C12E90000100C0FFEE /* LocalTrack.swift in Sources */,
+				13BB20A22F10000100C0FFEE /* SetupRows.swift in Sources */,
+				13BB20A42F10000100C0FFEE /* SetupWindow.swift in Sources */,
 				12AA10C52E90000100C0FFEE /* BitPerfectCheck.swift in Sources */,
 				12AA10D52E90000100C0FFEE /* OtherAppsOutput.swift in Sources */,
 				3A5E10F22E90000200C0FFEE /* LogExport.swift in Sources */,
