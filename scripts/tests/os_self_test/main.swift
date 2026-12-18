@@ -53,7 +53,9 @@ check(s.driver == .loaded && s.outcome == .passed, "loaded driver passes")
 s = OSSelfTestState(); s.note(lines: [alac]); s.noteDriver(installedOnDisk: true, listed: false)
 check(s.outcome == .failed(logFailed: false, driverFailed: true), "installed but not listed fails")
 s = OSSelfTestState(); s.noteDriver(installedOnDisk: true, listed: false)
-check(s.outcome == .failed(logFailed: false, driverFailed: true), "driver failure shows before any log line")
+check(s.driverFailed && s.outcome == .waiting, "driver failure alone keeps waiting for the log check")
+s.note(lines: [changed, changed, changed])
+check(s.outcome == .failed(logFailed: true, driverFailed: true), "log failure after a driver failure still fails")
 
 // warning text
 check(OSSelfTestState.warning(logFailed: false, driverFailed: false, osBuild: "x") == nil, "no warning without failure")

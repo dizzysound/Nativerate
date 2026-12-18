@@ -17,6 +17,7 @@ final class OSSelfTestRunner: @unchecked Sendable {
     private var subscription: UUID?
     private var osBuild = ""
     private var finished = true
+    private var driverWarned = false
     private var defaults = UserDefaults.standard
 
     private init() {}
@@ -34,13 +35,17 @@ final class OSSelfTestRunner: @unchecked Sendable {
         self.defaults = defaults
         state = OSSelfTestState()
         finished = false
+        driverWarned = false
         lock.unlock()
         NSLog("OSSelfTest: OS build %@ not checked yet; checking", build)
 
-        subscription = MusicLogObserver.shared.subscribe(
+        let id = MusicLogObserver.shared.subscribe(
             onLines: { [weak self] _, lines in self?.handle(lines: lines) },
             onNote: { _ in }
         )
+        // A verdict may have arrived while subscribing; then nobody else will remove this token.
+        lock.lock()
+        if finished { lock.unlock(); MusicLogObserver.shared.unsubscribe(id) } else { subscription = id; lock.unlock() }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let deadline = Date().addingTimeInterval(driverWait)
             let onDisk = VirtualOutputPlugin.shared.isInstalledOnDisk
@@ -59,16 +64,21 @@ final class OSSelfTestRunner: @unchecked Sendable {
         state.note(lines: lines)
         let result = evaluateLocked()
         lock.unlock()
-        apply(result)
+        apply(result, driverAlreadyWarned: false)
     }
 
     private func handle(driverOnDisk: Bool, listed: Bool) {
         lock.lock()
         guard !finished else { lock.unlock(); return }
         state.noteDriver(installedOnDisk: driverOnDisk, listed: listed)
+        // Warn about the driver now: the log check may take a long time (or never finish).
+        let warnDriverNow = state.driverFailed && !driverWarned
+        if warnDriverNow { driverWarned = true }
+        let build = osBuild
         let result = evaluateLocked()
         lock.unlock()
-        apply(result)
+        if warnDriverNow, let w = OSSelfTestState.warning(logFailed: false, driverFailed: true, osBuild: build) { showAlert(w) }
+        apply(result, driverAlreadyWarned: warnDriverNow)
     }
 
     /// Caller holds the lock. Marks the run finished on a verdict.
@@ -78,7 +88,7 @@ final class OSSelfTestRunner: @unchecked Sendable {
         return (outcome, osBuild)
     }
 
-    private func apply(_ result: (OSSelfTestState.Outcome, String)) {
+    private func apply(_ result: (OSSelfTestState.Outcome, String), driverAlreadyWarned: Bool) {
         let (outcome, build) = result
         switch outcome {
         case .waiting:
@@ -91,20 +101,29 @@ final class OSSelfTestRunner: @unchecked Sendable {
             // The build is not saved, so the next launch tests again (an app update may fix it).
             NSLog("OSSelfTest: OS build %@ failed (log %d, driver %d)", build, logFailed ? 1 : 0, driverFailed ? 1 : 0)
             unsubscribe()
-            if logFailed { SwitchGate.block(reason: "Music's log lines do not parse on OS build \(build)") }
-            guard let w = OSSelfTestState.warning(logFailed: logFailed, driverFailed: driverFailed, osBuild: build) else { return }
-            DispatchQueue.main.async {
-                let alert = NSAlert()
-                alert.messageText = w.title
-                alert.informativeText = w.text
-                alert.alertStyle = .warning
-                alert.runModal()
+            if logFailed {
+                SwitchGate.block(reason: "Music's log lines do not parse on OS build \(build)")
+                // Standard Mode checks the gate; the Exclusive Mode engine must also stop.
+                DispatchQueue.main.async { NotificationCenter.default.post(name: .osSelfTestLogFailed, object: nil) }
             }
+            lock.lock(); let warned = driverWarned; lock.unlock()
+            guard let w = OSSelfTestState.warning(logFailed: logFailed, driverFailed: driverFailed && !warned, osBuild: build) else { return }
+            showAlert(w)
+        }
+    }
+
+    private func showAlert(_ w: (title: String, text: String)) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = w.title
+            alert.informativeText = w.text
+            alert.alertStyle = .warning
+            alert.runModal()
         }
     }
 
     private func unsubscribe() {
-        if let id = subscription { MusicLogObserver.shared.unsubscribe(id) }
-        subscription = nil
+        lock.lock(); let id = subscription; subscription = nil; lock.unlock()
+        if let id { MusicLogObserver.shared.unsubscribe(id) }
     }
 }

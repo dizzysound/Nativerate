@@ -71,12 +71,15 @@ struct OSSelfTestState {
         driver = !installedOnDisk ? .notInstalled : (listed ? .loaded : .notListed)
     }
 
+    /// True when the driver is installed but Core Audio does not list it.
+    var driverFailed: Bool { driver == .notListed }
+
+    /// The run ends only once the log check has its own result. A driver failure alone keeps it
+    /// waiting, so later unparsable playback lines can still stop switching.
     var outcome: Outcome {
-        let logFailed = log == .failed
-        let driverFailed = driver == .notListed
-        if logFailed || driverFailed { return .failed(logFailed: logFailed, driverFailed: driverFailed) }
-        if log == .passed, driver != .unchecked { return .passed }
-        return .waiting
+        if log == .pending { return .waiting }
+        if log == .failed || driverFailed { return .failed(logFailed: log == .failed, driverFailed: driverFailed) }
+        return driver == .unchecked ? .waiting : .passed
     }
 
     /// Plain warning for a failed outcome, or nil. No claim about sound.
@@ -92,6 +95,11 @@ struct OSSelfTestState {
         parts.append("Check for a Nativerate update. Nativerate tests again at its next launch.")
         return ("Nativerate paused after a macOS update", parts.joined(separator: "\n\n"))
     }
+}
+
+extension Notification.Name {
+    /// Posted (main thread) when the log check fails, so the Exclusive Mode engine stops.
+    static let osSelfTestLogFailed = Notification.Name("OSSelfTestLogFailed")
 }
 
 /// Switching stops while this holds a reason. Checked before every rate switch.
