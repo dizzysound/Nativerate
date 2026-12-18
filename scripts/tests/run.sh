@@ -31,3 +31,5 @@ xcrun swiftc -o "$out/update_check" ../../Nativerate/AppVersion.swift ../../Nati
 "$out/update_check"
 xcrun swiftc -o "$out/setup_rows" ../../Nativerate/SetupRows.swift setup_rows/main.swift
 "$out/setup_rows"
+xcrun swiftc -o "$out/os_self_test" ../../Nativerate/MonotonicClock.swift ../../Nativerate/SourceInference.swift ../../Nativerate/OSSelfTest.swift os_self_test/main.swift
+"$out/os_self_test"

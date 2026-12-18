@@ -2,6 +2,8 @@
 
 # Nativerate
 
+![Last tested on macOS 27.2.1](https://img.shields.io/badge/last%20tested%20on-macOS%2027.2.1-blue)
+
 Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**. In
 Exclusive Mode nothing is resampled and tracks don't start at the wrong rate (see
 [Known issues](#known-issues) for the exception). It lives in the menu bar.
@@ -18,6 +20,27 @@ Nativerate has two modes:
   script of yours after each rate change, with the rate in Hz (and the bit depth, when known) as
   arguments.
 - **Exclusive Mode** (off by default): take over the output path, described next.
+
+## How it differs from other tools
+
+Three kinds of tool deal with sample rates on a Mac:
+
+- **A rate switcher** (for example [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher))
+  reads Music's logs and sets the DAC's nominal sample rate to match the track. It works with Apple
+  Music streams. It does not take the DAC for itself and does not touch the macOS mixer.
+- **A bit-perfect player** (for example Fidelia) has an exclusive mode and a bit-perfect mode. Fidelia
+  does not stream Apple Music; it only syncs Music's local library and playlists.
+- **Nativerate** works with Apple Music streams. Music plays into a virtual device. The engine
+  passes the samples to the DAC as Music delivers them, with the DAC hogged and in integer format
+  when it has one, at the track's native rate. At a rate change it pauses Music, switches the DAC
+  and rewinds, so a track does not start at the wrong rate.
+
+**How to check it yourself.** Open **Bit-perfect check…** in the menu. It reports whether your
+current path is bit-perfect and, if not, why. For a test at the digital output, run
+[`scripts/loopback`](scripts/loopback/README.md). It plays test files through Music and Nativerate
+into an RME Babyface Pro FS cabled back to itself, records the loopback and compares every
+sample. The results we measured are under
+[Exclusive Mode](#exclusive-mode).
 
 ## Exclusive Mode
 
@@ -107,6 +130,14 @@ takes a minute and helps the next person with the same DAC.
 
 Download the latest release from [Releases](https://github.com/dizzysound/Nativerate/releases).
 From 0.21.1 it is signed with an Apple Developer ID and notarized by Apple.
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask dizzysound/tap/nativerate
+```
+
+Or download it by hand:
 
 1. Unzip it into `/Applications` or `~/Applications` (not an iCloud-synced Desktop or Documents
    folder).

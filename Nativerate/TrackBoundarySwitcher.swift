@@ -156,7 +156,7 @@ class TrackBoundarySwitcher {
     }
 
     private func switchCurrentTrack(pauseMusic: Bool, persistentID: String?, received: MonotonicInstant, generation: Int?) {
-        guard !Defaults.preferRendererEngine, !isSuperseded(generation) else { return }
+        guard !Defaults.preferRendererEngine, !isSuperseded(generation), !SwitchGate.isBlocked else { return }
         // Stop any previous switch's keepAlive before starting a new switch (never stacked on `queue`).
         pendingKeepAlive?.stop()
         pendingKeepAlive = nil
@@ -174,6 +174,8 @@ class TrackBoundarySwitcher {
 
         let checkBitDepth = Defaults.preferBitDepthDetection
         if DeviceFormat.matches(device.id, format: format, checkBitDepth: checkBitDepth) {
+            // Output already runs at the chosen rate: refresh the label for this track without switching.
+            outputDevices.publishResampled(source: Float64(stats.sampleRate), output: format.mSampleRate)
             return
         }
 

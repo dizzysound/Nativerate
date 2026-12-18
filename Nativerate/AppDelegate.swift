@@ -66,6 +66,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // The controller acts only once privileges are verified.
             MenuBarController.shared.start()
             SetupChecklist.shared.showOnFirstLaunchIfNeeded(freshInstall: freshInstall)
+            OSSelfTestRunner.shared.startIfDue()
         }
     }
     
