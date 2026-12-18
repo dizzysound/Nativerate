@@ -93,6 +93,12 @@ if ! xcodebuild -project Nativerate.xcodeproj -scheme Nativerate -configuration 
 fi
 grep -E "BUILD SUCCEEDED" "$DD/build.log" || true
 
+# Release: keep Sparkle's sign_update; $DD is deleted on exit (SPARKLE_BIN_OUT is set by release.sh).
+if [ -n "${SPARKLE_BIN_OUT:-}" ]; then
+  mkdir -p "$SPARKLE_BIN_OUT"
+  cp -R "$DD"/SourcePackages/artifacts/sparkle/Sparkle/bin/. "$SPARKLE_BIN_OUT/"
+fi
+
 OUT="$DD/out"; mkdir -p "$OUT"
 APP_PATH="$OUT/$APP.app"
 ditto "$DD/Build/Products/Release/Nativerate.app" "$APP_PATH"
@@ -103,6 +109,16 @@ if [ "$SIGN_ID" != "-" ]; then
   ENTITLEMENTS="Nativerate/Nativerate.entitlements"
   if [ -d "$APP_PATH/Contents/Resources/LSOutput.driver" ]; then
     codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP_PATH/Contents/Resources/LSOutput.driver"
+  fi
+  # Sparkle ships its helpers ad-hoc signed; sign them inside-out first (Sparkle docs, code signing).
+  SPK="$APP_PATH/Contents/Frameworks/Sparkle.framework/Versions/B"
+  if [ -d "$SPK" ]; then
+    find "$SPK/XPCServices" -maxdepth 1 -name "*.xpc" -print0 2>/dev/null \
+      | while IFS= read -r -d '' item; do
+          codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$item"
+        done
+    [ -e "$SPK/Autoupdate" ] && codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$SPK/Autoupdate"
+    [ -d "$SPK/Updater.app" ] && codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$SPK/Updater.app"
   fi
   if [ -d "$APP_PATH/Contents/Frameworks" ]; then
     find "$APP_PATH/Contents/Frameworks" -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -print0 \

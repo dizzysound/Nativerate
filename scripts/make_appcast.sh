@@ -50,6 +50,10 @@ if [ -n "${SPARKLE_KEY_FILE:-}" ]; then SIGN_ARGS+=(--ed-key-file "$SPARKLE_KEY_
 SIG_OUT=$("$SIGN_UPDATE" "${SIGN_ARGS[@]}")
 ED_SIG=$(printf '%s' "$SIG_OUT" | sed -nE 's/.*sparkle:edSignature="([^"]+)".*/\1/p')
 [ -n "$ED_SIG" ] || { echo "error: no edSignature in sign_update output" >&2; exit 1; }
+# The signature must verify under the public key bundled in the app, or Sparkle rejects the update.
+HERE=$(cd "$(dirname "$0")" && pwd)
+swift "$HERE/verify_ed_signature.swift" "$ZIP" "$PUBKEY" "$ED_SIG" \
+  || { echo "error: the signature does not match the app's SUPublicEDKey. Check SPARKLE_KEY_FILE / SPARKLE_KEY_ACCOUNT." >&2; exit 1; }
 LENGTH=$(stat -f%z "$ZIP")
 
 TAG="v${SHORT}"

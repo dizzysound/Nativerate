@@ -69,17 +69,20 @@ DMG_OUT="$OUT_DIR/Nativerate-${APP_VER}.dmg"
 PKG_OUT="$OUT_DIR/LSOutput-${DRV_VER}.pkg"
 
 echo "=== Building, signing, and notarizing Nativerate.app ==="
+SPARKLE_TOOLS=$(mktemp -d /tmp/nativerate-sparkle.XXXX)
+trap 'rm -rf "$SPARKLE_TOOLS"' EXIT
 RELEASE=1 \
+SPARKLE_BIN_OUT="$SPARKLE_TOOLS" \
 CODE_SIGN_IDENTITY="$APP_SIGN_ID" \
 DEVELOPMENT_TEAM="$DEV_TEAM" \
 NOTARY_PROFILE="$NOTARY_PROFILE" \
 ./scripts/typecheck/make_xcode_dev_app.sh "$ZIP_OUT"
 
 echo "=== Signing the Sparkle appcast ==="
-./scripts/make_appcast.sh "$ZIP_OUT" "$OUT_DIR/appcast.xml"
+SPARKLE_BIN="${SPARKLE_BIN:-$SPARKLE_TOOLS}" ./scripts/make_appcast.sh "$ZIP_OUT" "$OUT_DIR/appcast.xml"
 
 WORK=$(mktemp -d /tmp/nativerate-dmg.XXXX)
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK" "$SPARKLE_TOOLS"' EXIT
 
 echo "=== Packaging Nativerate-${APP_VER}.dmg ==="
 ditto -x -k "$ZIP_OUT" "$WORK/unzipped"
