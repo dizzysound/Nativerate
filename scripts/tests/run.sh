@@ -23,6 +23,8 @@ xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move
 "$out/alerts_move"
 xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
 "$out/exclusive_readings"
+xcrun swiftc -o "$out/signal_path" ../../Nativerate/SignalPath.swift signal_path/main.swift
+"$out/signal_path"
 xcrun swiftc -o "$out/migrations" ../../Nativerate/Migrations.swift migrations/main.swift
 "$out/migrations"
 bash bench_brief/test.sh

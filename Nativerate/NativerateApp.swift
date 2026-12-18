@@ -14,7 +14,10 @@ struct NativerateApp: App {
     
     @State private var controller = MenuBarController.shared
     @ObservedObject private var defaults = Defaults.shared
+    @ObservedObject private var renderer = RendererOutput.shared
     
+    private var path: SignalPath { renderer.signalPath(overshoot: defaults.overshootProtection) }
+
     var body: some Scene {
         MenuBarExtra {
             MenuView()
@@ -24,13 +27,23 @@ struct NativerateApp: App {
         } label: {
             if defaults.userPreferIconStatusBarItem {
                 // filled speaker while Exclusive Mode is switched on
-                Image(systemName: defaults.userPreferRendererEngine ? "hifispeaker.fill" : "hifispeaker")
-                    .padding(.horizontal, 8)
-                    .accessibilityLabel(defaults.userPreferRendererEngine ? "Nativerate, Exclusive Mode on" : "Nativerate")
+                HStack(spacing: 2) {
+                    Image(systemName: defaults.userPreferRendererEngine ? "hifispeaker.fill" : "hifispeaker")
+                    if let symbol = path.symbol { Image(systemName: symbol).imageScale(.small) }
+                }
+                .padding(.horizontal, 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel((defaults.userPreferRendererEngine ? "Nativerate, Exclusive Mode on" : "Nativerate") + (path.word.map { ", " + $0 } ?? ""))
             }
             else {
-                SampleRateLabel()
-                    .environmentObject(controller.outputDevices)
+                HStack(spacing: 3) {
+                    SampleRateLabel()
+                        .environmentObject(controller.outputDevices)
+                    if let symbol = path.symbol {
+                        Image(systemName: symbol).imageScale(.small)
+                            .accessibilityLabel(path.word ?? "")
+                    }
+                }
             }
         }
         .menuBarExtraStyle(.menu)

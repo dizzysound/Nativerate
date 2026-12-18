@@ -42,6 +42,7 @@
 		A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B31A3044B31A3044B31 /* Migrations.swift */; };
 		A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B11A3044B11A3044B11 /* AlertsMove.swift */; };
 		A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */; };
+		B5100A02B5100A02B5100A02 /* SignalPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5100A01B5100A01B5100A01 /* SignalPath.swift */; };
 		A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3044B41A3044B41A3044B41 /* UpdateCheck.swift */; };
 		A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */; };
 		D817E202D817E202D817E202 /* DriverScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D817E201D817E201D817E201 /* DriverScripts.swift */; };
@@ -107,6 +108,7 @@
 		A3044B31A3044B31A3044B31 /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
 		A3044B11A3044B11A3044B11 /* AlertsMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsMove.swift; sourceTree = "<group>"; };
 		A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExclusiveReadings.swift; sourceTree = "<group>"; };
+		B5100A01B5100A01B5100A01 /* SignalPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalPath.swift; sourceTree = "<group>"; };
 		A3044B41A3044B41A3044B41 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheck.swift; sourceTree = "<group>"; };
 		A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OsascriptRunner.swift; sourceTree = "<group>"; };
 		D817E201D817E201D817E201 /* DriverScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriverScripts.swift; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
 				A3044B31A3044B31A3044B31 /* Migrations.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
+				B5100A01B5100A01B5100A01 /* SignalPath.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
 				D817E201D817E201D817E201 /* DriverScripts.swift */,
@@ -323,6 +326,7 @@
 				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
 				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
+				B5100A02B5100A02B5100A02 /* SignalPath.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,
 				D817E202D817E202D817E202 /* DriverScripts.swift in Sources */,

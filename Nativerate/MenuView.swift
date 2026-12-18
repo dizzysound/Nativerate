@@ -55,6 +55,15 @@ struct MenuView: View {
                     Label("Music settings: " + musicSettings.problems.map(\.what).joined(separator: "; "), systemImage: "exclamationmark.triangle")
                 }
                 ContentView()
+                // Exclusive Mode's path in one line; a click opens the on-demand check
+                if let line = renderer.signalPath(overshoot: defaults.overshootProtection).line {
+                    Button {
+                        bitPerfectCheck.showWindow()
+                    } label: {
+                        Text(line)
+                    }
+                    .help("Open the Bit-perfect check")
+                }
                 if let release = updateNotice.available {
                     Button {
                         NSWorkspace.shared.open(release.url)
