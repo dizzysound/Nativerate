@@ -211,11 +211,12 @@ Measured on one Mac, so treat these as one data point, not a guarantee.
 | Case (10 min each, Music playing "Skyfall") | Samples used | CPU % mean | CPU % max | Energy impact mean | Energy impact max |
 | --- | --- | --- | --- | --- | --- |
 | Standard Mode | 115 | 0.01 | 0.5 | 0.01 | 0.5 |
-| Exclusive Mode | 115 | 0.00 | 0.2 | 0.00 | 0.2 |
+| Exclusive Mode (requested) | 115 | 0.00 | 0.2 | 0.00 | 0.2 |
 
 - Setup: Nativerate 0.30, macOS 27.2.1, Apple M5 Pro, on AC power, MT 48 DAC.
-- Method: `top -pid <Nativerate pid> -stats cpu,power -l 116 -s 5` (5 s samples). The first sample is dropped because `top` reports it since process start. "Energy impact" is top's `POWER` column.
-- This covers the Nativerate process only, not `coreaudiod` or Music. The Mac was busy with other work during the runs (load average about 7-10).
+- Method: `top -pid <Nativerate pid> -stats cpu,power -l 116 -s 5` (5 s samples). The first sample is dropped because `top` has no previous sample to calculate its interval from. "Energy impact" is top's `POWER` column.
+- This covers the Nativerate process only, not `coreaudiod` or Music. The Mac was busy with other work during the runs (one-minute load average about 5-10).
+- "Exclusive Mode (requested)": the setting was Exclusive Mode; the capture does not show that the exclusive path was active.
 - Raw files and the script are not in the repo; the run used a plain shell loop around `top`.
 
 ## Known issues
