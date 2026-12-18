@@ -1165,6 +1165,7 @@ final class VirtualDeviceEngine {
         log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        FormatGuardWatcher.shared.begin(dac: d, name: CA.string(d, kAudioObjectPropertyName), rate: CA.nominal(d))
         mutedRetryAt = .distantPast
         dacMissingLogged = false
         let dacNominal = CA.nominal(d)
@@ -1185,6 +1186,7 @@ final class VirtualDeviceEngine {
             rate = common
         } else {
             log("DAC has no supported sample rate in common with virtual device (DAC @ \(Int(dacNominal)) Hz, virtual rates \(lsRates.map { Int($0) }))")
+            FormatGuardWatcher.shared.end()
             return false
         }
         applyRate(rate)
@@ -1192,18 +1194,23 @@ final class VirtualDeviceEngine {
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
             self.renderB(outOutput, outTime)
         }
-        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); return false }
+        guard cst == noErr, let proc else { log("IOProc B: \(cst)"); FormatGuardWatcher.shared.end(); return false }
         procB = proc
         log("B: DAC inputs off: \(CA.streamUsageOff(d, proc, kAudioObjectPropertyScopeInput))")
         bPlaying = false
         muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
+        var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
             let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
+            settled = ready
         }
+        // Rearm only from a verified settled rate. On a readiness timeout our own switch may still complete,
+        // so the watcher stays suspended until the next switch rearms it (or the DAC is released).
+        if bst != noErr { FormatGuardWatcher.shared.end() } else if settled { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
         listenForFormatChanges()
@@ -1218,6 +1225,7 @@ final class VirtualDeviceEngine {
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
     /// Never lets `ls` and `dac` diverge to mismatched sample rates.
     private func applyRate(_ requestedRate: Float64) {
+        FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
         if lsRates.contains(requestedRate) {
@@ -1502,6 +1510,7 @@ final class VirtualDeviceEngine {
         muteOutFormat() // B silent before the volume forwarder lets go
         volume.stop()
         removeFormatListener()
+        FormatGuardWatcher.shared.end()
         DispatchQueue.main.async { TPDFDither.shared.dacBits = nil }
         if let p = procB {
             AudioDeviceStop(dac, p)
@@ -3135,6 +3144,7 @@ final class VirtualDeviceEngine {
             }
             log("  DAC \(ready ? "ready" : "NOT ready") after \(ms(td)): \(CA.formats(dacOut))")
             updateOutFormat()
+            FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : r)
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
