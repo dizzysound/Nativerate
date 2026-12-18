@@ -28,7 +28,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             self.guardState.expect(DACState(rate: rate, hogOwner: CA.hogOwner(dac) == getpid() ? getpid() : -1))
             guard self.timer == nil else { return }
             self.installCategory()
-            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+            let t = Timer(timeInterval: 1, repeats: true) { _ in self.poll() }
             RunLoop.main.add(t, forMode: .common)
             self.timer = t
         }
