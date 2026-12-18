@@ -1281,9 +1281,8 @@ final class VirtualDeviceEngine {
             }
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
-        let (shownPhys, _) = CA.physicalAndVirtual(dacOut)
-        RendererOutput.shared.set(dacFormat: effectiveRate, bits: Int(shownPhys.mBitsPerChannel),
-                                  isFloat: shownPhys.mFormatFlags & kAudioFormatFlagIsFloat != 0)
+        // the menu's DAC format is cleared here and published again by updateOutFormat once the stream is confirmed
+        RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
         mutedRetryAt = .distantPast
         adoptRate(effectiveRate)
     }
@@ -1393,6 +1392,7 @@ final class VirtualDeviceEngine {
         // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
         RendererOutput.shared.set(dacFormat: pf.mSampleRate, bits: Int(pf.mBitsPerChannel),
                                   isFloat: pf.mFormatFlags & kAudioFormatFlagIsFloat != 0)
+        RendererOutput.shared.set(exclusive: hogged, nonMixable: pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0)
         let bits = f.isFloat ? 32 : f.bits
         let hasInt = CA.availablePhysicalFormats(dacOut).contains {
             DACFormatPolicy.isSupportedFormat($0.mFormat)
