@@ -9,7 +9,6 @@ import Foundation
 
 class Defaults: ObservableObject {
     static let shared = Defaults()
-    static let kUserPreferIconStatusBarItem = "com.dizzysound.Nativerate-Key-UserPreferIconStatusBarItem"
     static let kSelectedDeviceUID = "com.dizzysound.Nativerate-Key-SelectedDeviceUID"
     static let kUserPreferBitDepthDetection = "com.dizzysound.Nativerate-Key-BitDepthDetection"
     static let kShellScriptPath = "KeyShellScriptPath"
@@ -45,7 +44,7 @@ class Defaults: ObservableObject {
 
     private init() {
         UserDefaults.standard.register(defaults: [
-            Self.kUserPreferIconStatusBarItem : true,
+            MenuBarDisplay.legacyIconKey : true,  // old toggle default; MenuBarDisplay.load migrates from it
             Self.kUserPreferBitDepthDetection : false,
             Self.kUserPreferSampleRateMultiples : false,
             Self.kMaxSampleRate : 0.0,
@@ -62,7 +61,7 @@ class Defaults: ObservableObject {
         ])
         
         self.shellScriptPath = UserDefaults.standard.string(forKey: Self.kShellScriptPath)
-        self.userPreferIconStatusBarItem = UserDefaults.standard.bool(forKey: Self.kUserPreferIconStatusBarItem)
+        self.menuBarDisplay = MenuBarDisplay.load(from: .standard)
         self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferBitDepthDetection)
         self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: Self.kUserPreferSampleRateMultiples)
         self.userMaxSampleRate = UserDefaults.standard.double(forKey: Self.kMaxSampleRate)
@@ -168,9 +167,9 @@ class Defaults: ObservableObject {
         }
     }
     
-    @Published var userPreferIconStatusBarItem: Bool {
+    @Published var menuBarDisplay: MenuBarDisplay {
         willSet {
-            UserDefaults.standard.set(newValue, forKey: Self.kUserPreferIconStatusBarItem)
+            UserDefaults.standard.set(newValue.rawValue, forKey: MenuBarDisplay.key)
         }
     }
     
@@ -206,10 +205,5 @@ class Defaults: ObservableObject {
     
     @MainActor func setPreferSampleRateMultiple(newValue: Bool) {
         self.userPreferSampleRateMultiples = newValue
-    }
-
-    var statusBarItemTitle: String {
-        let title = self.userPreferIconStatusBarItem ? "Show Sample Rate" : "Show Icon"
-        return title
     }
 }

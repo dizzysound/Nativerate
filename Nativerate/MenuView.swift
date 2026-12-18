@@ -54,6 +54,15 @@ struct MenuView: View {
                     Label("Music settings: " + musicSettings.problems.map(\.what).joined(separator: "; "), systemImage: "exclamationmark.triangle")
                 }
                 ContentView()
+                // Exclusive Mode's path in one line; a click opens the on-demand check
+                if let line = renderer.signalPath(overshoot: defaults.overshootProtection).line {
+                    Button {
+                        SetupChecklist.shared.showWindow()
+                    } label: {
+                        Text(line)
+                    }
+                    .help("Open the Setup window with the Bit-perfect check")
+                }
                 if let release = updateNotice.available {
                     Button {
                         AppUpdater.shared.install(fallback: release.url)
@@ -160,7 +169,9 @@ struct MenuView: View {
                     }
                 }
                 Toggle("Check for updates", isOn: $updateNotice.enabled)
-                Toggle("Show sample rate in menu bar", isOn: Binding(get: { !defaults.userPreferIconStatusBarItem }, set: { defaults.userPreferIconStatusBarItem = !$0 }))
+                Picker("Menu bar shows", selection: $defaults.menuBarDisplay) {
+                    ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
+                }
             }
 
             Section("Playback") {

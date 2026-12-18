@@ -291,7 +291,9 @@ final class VirtualDeviceEngine {
     // Decoder lines up to this time belong to the playing track: its own setup just after Playing
     // (streams and skips, ~0.4 s late) or the decoder a switch's rewind re-creates.
     private var ownLinesUntil: MonotonicInstant?
-    private var trackRate: Float64? // the decoder rate decided for the playing track
+    private var trackRate: Float64? { // the decoder rate decided for the playing track
+        didSet { RendererOutput.shared.set(trackRate: trackRate) }
+    }
     // trackRate came from Music alone for a streamed track, with no decoder line of its own yet. Music's
     // rate for a stream is its catalog AAC's, not the lossless stream's (GitHub #41: 44.1 for 48 and
     // 96 kHz ALAC), so the track's own lossless line at another rate overrides it.
@@ -1287,6 +1289,8 @@ final class VirtualDeviceEngine {
             }
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        // the menu's DAC format is cleared here and published again by updateOutFormat once the stream is confirmed
+        RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
         mutedRetryAt = .distantPast
         adoptRate(effectiveRate)
     }
@@ -1375,6 +1379,7 @@ final class VirtualDeviceEngine {
             if bps > 0 {
                 outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
             }
+            RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
@@ -1392,11 +1397,17 @@ final class VirtualDeviceEngine {
         let f = OutFormat(asbd: vf, left: stereo.0, right: stereo.1, streamStart: dacStreamStart, streamChCount: chCount)
         guard !f.isMuted else {
             outFormat.store(f.asMuted.packed, ordering: .releasing)
+            RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
             log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
             return
         }
         writtenFormat = vf
         outFormat.store(f.packed, ordering: .releasing)
+        // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
+        RendererOutput.shared.set(dacFormat: pf.mSampleRate, bits: Int(pf.mBitsPerChannel),
+                                  isFloat: pf.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+                                  nonMixable: pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0)
+        RendererOutput.shared.set(exclusive: hogged, nonMixable: pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0)
         let bits = f.isFloat ? 32 : f.bits
         let hasInt = CA.availablePhysicalFormats(dacOut).contains {
             DACFormatPolicy.isSupportedFormat($0.mFormat)
@@ -1527,6 +1538,7 @@ final class VirtualDeviceEngine {
             hogged = false
         }
         RendererOutput.shared.set(dacName: nil, id: nil)
+        RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
         RendererOutput.shared.set(resampledFrom: nil)
         RendererOutput.shared.set(exclusive: nil, nonMixable: nil)
     }
@@ -4600,6 +4612,34 @@ final class RendererOutput: ObservableObject {
 
     /// Exclusive Mode's software volume while it scales the output (Bit-perfect check); nil at 0 dB.
     @Published private(set) var softwareVolume: String?
+    /// The rate the engine decided for the playing track (nil between tracks); for the menu's signal-path line.
+    @Published private(set) var trackRate: Double?
+    /// The held DAC's rate and physical format as the engine last set or read it; nil while no DAC is held.
+    @Published private(set) var dacFormat: (rate: Double, bits: Int, isFloat: Bool, nonMixable: Bool)?
+
+    /// Any thread.
+    func set(trackRate v: Double?) {
+        DispatchQueue.main.async { if self.trackRate != v { self.trackRate = v } }
+    }
+
+    /// Any thread. A nil rate clears it.
+    func set(dacFormat rate: Double?, bits: Int?, isFloat: Bool, nonMixable: Bool = false) {
+        DispatchQueue.main.async {
+            let v = rate.map { (rate: $0, bits: bits ?? 0, isFloat: isFloat, nonMixable: nonMixable) }
+            if self.dacFormat?.rate != v?.rate || self.dacFormat?.bits != v?.bits || self.dacFormat?.isFloat != v?.isFloat
+                || self.dacFormat?.nonMixable != v?.nonMixable { self.dacFormat = v }
+        }
+    }
+
+    /// What the menu bar says about the path. `overshoot`: Defaults' overshoot protection (observed by the caller).
+    func signalPath(overshoot: Bool) -> SignalPath {
+        SignalPath(.init(dacHeld: dacID != nil, trackRate: trackRate, trackBits: sourceBits, lossy: sourceLossy,
+                         dacRate: dacFormat?.rate, dacBits: dacFormat.flatMap { $0.bits > 0 ? $0.bits : nil },
+                         dacFloat: dacFormat?.isFloat ?? false, hogged: exclusiveStatus?.hogged ?? false,
+                         nonMixable: dacFormat?.nonMixable ?? false,
+                         samplesChanged: offGrid || nearGrid != 0 || soundCheck?.changesSamples == true || softwareVolume != nil || overshoot))
+    }
+
     /// Exclusive Mode's DAC lock state (hogged + nonMixable); nil while no DAC is held.
     @Published private(set) var exclusiveStatus: (hogged: Bool, nonMixable: Bool)?
 

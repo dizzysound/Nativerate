@@ -25,12 +25,16 @@ xcrun swiftc -o "$out/format_guard" ../../Nativerate/OutputFormat.swift ../../Na
 "$out/format_guard"
 xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
 "$out/exclusive_readings"
+xcrun swiftc -o "$out/signal_path" ../../Nativerate/SignalPath.swift signal_path/main.swift
+"$out/signal_path"
 xcrun swiftc -o "$out/migrations" ../../Nativerate/Migrations.swift migrations/main.swift
 "$out/migrations"
 bash bench_brief/test.sh
 bash driver_pkg/test.sh
 xcrun swiftc -o "$out/update_check" ../../Nativerate/AppVersion.swift ../../Nativerate/UpdateCheck.swift update_check/main.swift
 "$out/update_check"
+xcrun swiftc -o "$out/menu_bar_display" ../../Nativerate/MenuBarDisplay.swift menu_bar_display/main.swift
+"$out/menu_bar_display"
 xcrun swiftc -o "$out/setup_rows" ../../Nativerate/SetupRows.swift setup_rows/main.swift
 "$out/setup_rows"
 xcrun swiftc -o "$out/os_self_test" ../../Nativerate/MonotonicClock.swift ../../Nativerate/SourceInference.swift ../../Nativerate/OSSelfTest.swift os_self_test/main.swift
