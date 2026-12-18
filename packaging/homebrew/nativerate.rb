@@ -7,11 +7,9 @@ cask "nativerate" do
   desc "Menu bar app that matches the DAC sample rate to Apple Music tracks"
   homepage "https://github.com/dizzysound/Nativerate"
 
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "Nativerate.app"
 
-  zap trash: [
-    "~/Library/Preferences/com.dizzysound.Nativerate.plist",
-  ]
+  zap trash: "~/Library/Preferences/com.dizzysound.Nativerate.plist"
 end
