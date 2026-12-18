@@ -53,6 +53,8 @@
 		BF342D802E0947890032F398 /* SampleRateLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF342D7F2E0947890032F398 /* SampleRateLabel.swift */; };
 		BF342D822E0948730032F398 /* MenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF342D812E0948730032F398 /* MenuView.swift */; };
 		BF5A87BA2E01D746002033D6 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5A87B92E01D746002033D6 /* MenuBarController.swift */; };
+		C0FFEE0211C0FFEE0211C021 /* FormatGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */; };
+		C0FFEE0411C0FFEE0411C041 /* FormatGuardWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -116,6 +118,8 @@
 		BF342D7F2E0947890032F398 /* SampleRateLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleRateLabel.swift; sourceTree = "<group>"; };
 		BF342D812E0948730032F398 /* MenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuView.swift; sourceTree = "<group>"; };
 		BF5A87B92E01D746002033D6 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
+		C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatGuard.swift; sourceTree = "<group>"; };
+		C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatGuardWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -187,6 +191,8 @@
 				A9474000000000000000F001 /* StatFreshness.swift */,
 				A3044B01A3044B01A3044B01 /* EngineSlot.swift */,
 				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
+				C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */,
+				C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */,
 				A3044B31A3044B31A3044B31 /* Migrations.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
@@ -321,6 +327,8 @@
 				A9474000000000000000B001 /* StatFreshness.swift in Sources */,
 				A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */,
 				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
+				C0FFEE0411C0FFEE0411C041 /* FormatGuardWatcher.swift in Sources */,
+				C0FFEE0211C0FFEE0211C021 /* FormatGuard.swift in Sources */,
 				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,

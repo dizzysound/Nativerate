@@ -1165,6 +1165,7 @@ final class VirtualDeviceEngine {
         log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
+        FormatGuardWatcher.shared.begin(dac: d, name: CA.string(d, kAudioObjectPropertyName), rate: CA.nominal(d))
         mutedRetryAt = .distantPast
         dacMissingLogged = false
         let dacNominal = CA.nominal(d)
@@ -1280,6 +1281,7 @@ final class VirtualDeviceEngine {
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
         mutedRetryAt = .distantPast
+        FormatGuardWatcher.shared.expect(rate: effectiveRate) // our own switch, not another app's
         adoptRate(effectiveRate)
     }
 
@@ -1496,6 +1498,7 @@ final class VirtualDeviceEngine {
         muteOutFormat() // B silent before the volume forwarder lets go
         volume.stop()
         removeFormatListener()
+        FormatGuardWatcher.shared.end()
         DispatchQueue.main.async { TPDFDither.shared.dacBits = nil }
         if let p = procB {
             AudioDeviceStop(dac, p)

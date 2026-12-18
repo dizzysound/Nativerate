@@ -21,6 +21,8 @@ xcrun swiftc -o "$out/stat_freshness" ../../Nativerate/StatFreshness.swift stat_
 "$out/stat_freshness"
 xcrun swiftc -o "$out/alerts_move" ../../Nativerate/AlertsMove.swift alerts_move/main.swift
 "$out/alerts_move"
+xcrun swiftc -o "$out/format_guard" ../../Nativerate/OutputFormat.swift ../../Nativerate/FormatGuard.swift format_guard/main.swift
+"$out/format_guard"
 xcrun swiftc -o "$out/exclusive_readings" ../../Nativerate/ExclusiveReadings.swift exclusive_readings/main.swift
 "$out/exclusive_readings"
 xcrun swiftc -o "$out/migrations" ../../Nativerate/Migrations.swift migrations/main.swift
