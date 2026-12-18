@@ -43,8 +43,8 @@ body:
   - type: textarea
     id: check
     attributes:
-      label: Bit-perfect check
-      description: Paste what the Bit-perfect check menu item reports.
+      label: Bit-perfect now
+      description: Paste the "Bit-perfect now" section of the Setup & bit-perfect check window.
       render: text
   - type: markdown
     attributes:

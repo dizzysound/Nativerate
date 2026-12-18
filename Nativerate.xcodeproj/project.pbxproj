@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A5A5A5A15A5A5A5A5A5A5A01 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */; };
+		A5A5A5A15A5A5A5A5A5A5A03 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */; };
+		B11548A3B11548A3B11548A3 /* OSSelfTestRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */; };
+		B11548A1B11548A1B11548A1 /* OSSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11548A2B11548A2B11548A2 /* OSSelfTest.swift */; };
 		1221F3FB280F1EEF003E8B77 /* OutputDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */; };
 		12AA10C12E90000100C0FFEE /* LocalTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C02E90000100C0FFEE /* LocalTrack.swift */; };
 		12AA10C92E90000100C0FFEE /* VirtualDeviceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */; };
@@ -17,6 +21,8 @@
 		A9500B02A9500B02A9500B02 /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9500B01A9500B01A9500B01 /* LaunchAtLogin.swift */; };
 		A9600B02A9600B02A9600B02 /* RendererLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9600B01A9600B01A9600B01 /* RendererLog.swift */; };
 		12AA10CB2E90000100C0FFEE /* VirtualOutputPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10CA2E90000100C0FFEE /* VirtualOutputPlugin.swift */; };
+		13BB20A22F10000100C0FFEE /* SetupRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13BB20A12F10000100C0FFEE /* SetupRows.swift */; };
+		13BB20A42F10000100C0FFEE /* SetupWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13BB20A32F10000100C0FFEE /* SetupWindow.swift */; };
 		12AA10C52E90000100C0FFEE /* BitPerfectCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */; };
 		12AA10D52E90000100C0FFEE /* OtherAppsOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */; };
 		3A5E10F22E90000200C0FFEE /* LogExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5E10F12E90000200C0FFEE /* LogExport.swift */; };
@@ -55,6 +61,8 @@
 		BF342D802E0947890032F398 /* SampleRateLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF342D7F2E0947890032F398 /* SampleRateLabel.swift */; };
 		BF342D822E0948730032F398 /* MenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF342D812E0948730032F398 /* MenuView.swift */; };
 		BF5A87BA2E01D746002033D6 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5A87B92E01D746002033D6 /* MenuBarController.swift */; };
+		C0FFEE0211C0FFEE0211C021 /* FormatGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */; };
+		C0FFEE0411C0FFEE0411C041 /* FormatGuardWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -72,6 +80,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
+		B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSSelfTestRunner.swift; sourceTree = "<group>"; };
+		B11548A2B11548A2B11548A2 /* OSSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSSelfTest.swift; sourceTree = "<group>"; };
 		1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputDevices.swift; sourceTree = "<group>"; };
 		12AA10C02E90000100C0FFEE /* LocalTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalTrack.swift; sourceTree = "<group>"; };
 		12AA10C82E90000100C0FFEE /* VirtualDeviceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualDeviceEngine.swift; sourceTree = "<group>"; };
@@ -82,6 +93,8 @@
 		A9500B01A9500B01A9500B01 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
 		A9600B01A9600B01A9600B01 /* RendererLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererLog.swift; sourceTree = "<group>"; };
 		12AA10CA2E90000100C0FFEE /* VirtualOutputPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VirtualOutputPlugin.swift; sourceTree = "<group>"; };
+		13BB20A12F10000100C0FFEE /* SetupRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupRows.swift; sourceTree = "<group>"; };
+		13BB20A32F10000100C0FFEE /* SetupWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupWindow.swift; sourceTree = "<group>"; };
 		12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitPerfectCheck.swift; sourceTree = "<group>"; };
 		12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OtherAppsOutput.swift; sourceTree = "<group>"; };
 		3A5E10F12E90000200C0FFEE /* LogExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogExport.swift; sourceTree = "<group>"; };
@@ -120,6 +133,8 @@
 		BF342D7F2E0947890032F398 /* SampleRateLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleRateLabel.swift; sourceTree = "<group>"; };
 		BF342D812E0948730032F398 /* MenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuView.swift; sourceTree = "<group>"; };
 		BF5A87B92E01D746002033D6 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
+		C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatGuard.swift; sourceTree = "<group>"; };
+		C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormatGuardWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -129,6 +144,7 @@
 			files = (
 				1272AAB1280DC71B00FD72BA /* Sweep in Frameworks */,
 				BF342D7C2E0935980032F398 /* MediaRemoteAdapter in Frameworks */,
+				A5A5A5A15A5A5A5A5A5A5A03 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -168,6 +184,8 @@
 				1272AAAD280DC68A00FD72BA /* CMPlayerStuff.swift */,
 				1221F3FA280F1EEF003E8B77 /* OutputDevices.swift */,
 				12AA10C02E90000100C0FFEE /* LocalTrack.swift */,
+				13BB20A12F10000100C0FFEE /* SetupRows.swift */,
+				13BB20A32F10000100C0FFEE /* SetupWindow.swift */,
 				12AA10C42E90000100C0FFEE /* BitPerfectCheck.swift */,
 				12AA10D42E90000100C0FFEE /* OtherAppsOutput.swift */,
 				3A5E10F12E90000200C0FFEE /* LogExport.swift */,
@@ -191,11 +209,16 @@
 				A9474000000000000000F001 /* StatFreshness.swift */,
 				A3044B01A3044B01A3044B01 /* EngineSlot.swift */,
 				A3044B11A3044B11A3044B11 /* AlertsMove.swift */,
+				C0FFEE0311C0FFEE0311C031 /* FormatGuardWatcher.swift */,
+				C0FFEE0111C0FFEE0111C011 /* FormatGuard.swift */,
 				A3044B31A3044B31A3044B31 /* Migrations.swift */,
+				B11548A4B11548A4B11548A4 /* OSSelfTestRunner.swift */,
+				B11548A2B11548A2B11548A2 /* OSSelfTest.swift */,
 				A3044B21A3044B21A3044B21 /* ExclusiveReadings.swift */,
 				B5100A01B5100A01B5100A01 /* SignalPath.swift */,
 				B5100B01B5100B01B5100B01 /* MenuBarDisplay.swift */,
 				A3044B41A3044B41A3044B41 /* UpdateCheck.swift */,
+				A5A5A5A15A5A5A5A5A5A5A02 /* Updater.swift */,
 				A3349A01A3349A01A3349A01 /* OsascriptRunner.swift */,
 				D817E201D817E201D817E201 /* DriverScripts.swift */,
 				A8500B01A8500B01A8500B01 /* OutputFormat.swift */,
@@ -234,6 +257,7 @@
 			packageProductDependencies = (
 				1272AAB0280DC71B00FD72BA /* Sweep */,
 				BF342D7B2E0935980032F398 /* MediaRemoteAdapter */,
+				A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */,
 			);
 			productName = Nativerate;
 			productReference = 1272AA94280DBB4900FD72BA /* Nativerate.app */;
@@ -266,6 +290,7 @@
 			packageReferences = (
 				1272AAAF280DC71B00FD72BA /* XCRemoteSwiftPackageReference "Sweep" */,
 				BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */,
+				A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			productRefGroup = 1272AA95280DBB4900FD72BA /* Products */;
 			projectDirPath = "";
@@ -327,17 +352,24 @@
 				A9474000000000000000B001 /* StatFreshness.swift in Sources */,
 				A3044B02A3044B02A3044B02 /* EngineSlot.swift in Sources */,
 				A3044B12A3044B12A3044B12 /* AlertsMove.swift in Sources */,
+				C0FFEE0411C0FFEE0411C041 /* FormatGuardWatcher.swift in Sources */,
+				C0FFEE0211C0FFEE0211C021 /* FormatGuard.swift in Sources */,
 				A3044B32A3044B32A3044B32 /* Migrations.swift in Sources */,
+				B11548A3B11548A3B11548A3 /* OSSelfTestRunner.swift in Sources */,
+				B11548A1B11548A1B11548A1 /* OSSelfTest.swift in Sources */,
 				A3044B22A3044B22A3044B22 /* ExclusiveReadings.swift in Sources */,
 				B5100A02B5100A02B5100A02 /* SignalPath.swift in Sources */,
 				B5100B02B5100B02B5100B02 /* MenuBarDisplay.swift in Sources */,
 				A3044B42A3044B42A3044B42 /* UpdateCheck.swift in Sources */,
+				A5A5A5A15A5A5A5A5A5A5A01 /* Updater.swift in Sources */,
 				A3349A02A3349A02A3349A02 /* OsascriptRunner.swift in Sources */,
 				D817E202D817E202D817E202 /* DriverScripts.swift in Sources */,
 				A8500B02A8500B02A8500B02 /* OutputFormat.swift in Sources */,
 				BF342D822E0948730032F398 /* MenuView.swift in Sources */,
 				1221F3FB280F1EEF003E8B77 /* OutputDevices.swift in Sources */,
 				12AA10C12E90000100C0FFEE /* LocalTrack.swift in Sources */,
+				13BB20A22F10000100C0FFEE /* SetupRows.swift in Sources */,
+				13BB20A42F10000100C0FFEE /* SetupWindow.swift in Sources */,
 				12AA10C52E90000100C0FFEE /* BitPerfectCheck.swift in Sources */,
 				12AA10D52E90000100C0FFEE /* OtherAppsOutput.swift in Sources */,
 				3A5E10F22E90000200C0FFEE /* LogExport.swift in Sources */,
@@ -502,6 +534,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
+				SPARKLE_PUBLIC_ED_KEY = "5+DOHdpvGu4XFMnzeMMmegoCQeR9ZJp0dzwzdwlJ0PQ=";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -535,6 +568,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.30;
+				SPARKLE_PUBLIC_ED_KEY = "5+DOHdpvGu4XFMnzeMMmegoCQeR9ZJp0dzwzdwlJ0PQ=";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.dizzysound.Nativerate";
 				PRODUCT_NAME = Nativerate;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -583,6 +617,14 @@
 				revision = 2e59752c337a66c532b5e70082427b09a8d63759;
 			};
 		};
+		A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.6.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -595,6 +637,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF342D7A2E0935980032F398 /* XCRemoteSwiftPackageReference "mediaremote-adapter" */;
 			productName = MediaRemoteAdapter;
+		};
+		A5A5A5A15A5A5A5A5A5A5A04 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A5A5A5A15A5A5A5A5A5A5A06 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

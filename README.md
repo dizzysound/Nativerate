@@ -2,6 +2,8 @@
 
 # Nativerate
 
+![Last tested on macOS 27.2.1](https://img.shields.io/badge/last%20tested%20on-macOS%2027.2.1-blue)
+
 Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**. In
 Exclusive Mode nothing is resampled and tracks don't start at the wrong rate (see
 [Known issues](#known-issues) for the exception). It lives in the menu bar.
@@ -18,6 +20,27 @@ Nativerate has two modes:
   script of yours after each rate change, with the rate in Hz (and the bit depth, when known) as
   arguments.
 - **Exclusive Mode** (off by default): take over the output path, described next.
+
+## How it differs from other tools
+
+Three kinds of tool deal with sample rates on a Mac:
+
+- **A rate switcher** (for example [LosslessSwitcher](https://github.com/vincentneo/LosslessSwitcher))
+  reads Music's logs and sets the DAC's nominal sample rate to match the track. It works with Apple
+  Music streams. It does not take the DAC for itself and does not touch the macOS mixer.
+- **A bit-perfect player** (for example Fidelia) has an exclusive mode and a bit-perfect mode. Fidelia
+  does not stream Apple Music; it only syncs Music's local library and playlists.
+- **Nativerate** works with Apple Music streams. Music plays into a virtual device. The engine
+  passes the samples to the DAC as Music delivers them, with the DAC hogged and in integer format
+  when it has one, at the track's native rate. At a rate change it pauses Music, switches the DAC
+  and rewinds, so a track does not start at the wrong rate.
+
+**How to check it yourself.** Open **Bit-perfect check…** in the menu. It reports whether your
+current path is bit-perfect and, if not, why. For a test at the digital output, run
+[`scripts/loopback`](scripts/loopback/README.md). It plays test files through Music and Nativerate
+into an RME Babyface Pro FS cabled back to itself, records the loopback and compares every
+sample. The results we measured are under
+[Exclusive Mode](#exclusive-mode).
 
 ## Exclusive Mode
 
@@ -46,7 +69,7 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   with a volume control is never scaled, even if the option was on for a previous DAC): the keys then
   scale the output, 0 to -64 dB in 4 dB
   steps. At 0 dB the output is untouched and bit-perfect; below it the samples are scaled (and dithered
-  on an integer DAC), so it is not, and Bit-perfect check says so. A 24-bit DAC playing 16-bit tracks has 8
+  on an integer DAC), so it is not, and the Bit-perfect now section says so. A 24-bit DAC playing 16-bit tracks has 8
   spare bits, so about -48 dB keeps all of the music's resolution (not with Integer Mode on: the output then has the track's depth). Or use the DAC's own knob or your amplifier's.
 - Optional, off by default: **Settings > Advanced > Integer Mode** (shown only for a DAC with an integer
   format): a lossless track plays in the DAC's integer format of its own depth (16, 24 or 32 bit), so a
@@ -57,7 +80,7 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   Babyface Pro).
 - Optional, off by default: **Settings > Inter-sample overshoot protection**, a fixed -3.0 dB on
   the output for loud masters that peak above full scale between samples. With it on, the output is
-  no longer bit-perfect (Bit-perfect check says so).
+  no longer bit-perfect (the Bit-perfect now section says so).
 - A window points out Music settings that defeat clean or bit-perfect playback (AutoMix/Crossfade,
   Sound Check, Lossless Audio off, EQ, volume below 100).
 
@@ -66,7 +89,7 @@ for a lossy track (AAC or MP3), and "? bit" when the depth isn't known yet, for 
 reused a decoder and logged nothing new for the track. A lossless stream that drops to its lossy
 version (on a slow network) reads "lossy", and reads lossless again if the lossless version returns.
 
-The **Bit-perfect check…** menu item opens a window that reports whether your current path is bit-perfect and, if not, why. It checks when you open it (and on Refresh), never in the background. The Dolby Atmos line shows only while an Apple Music subscription stream is the current track.
+The **Setup & bit-perfect check…** menu item opens one window with two sections. **Setup** lists the one-time items (Exclusive Mode driver, Microphone and Automation permissions, Lossless Audio in Music) with a button for each fix. **Bit-perfect now** reports whether your current path is bit-perfect and, if not, why. It checks when you open the window (and on Refresh), never in the background. The window opens by itself once on a fresh install. The Dolby Atmos line shows only while an Apple Music subscription stream is the current track.
 
 **Proven bit-perfect at the digital output.** On macOS 27, we cabled an RME Babyface Pro FS's optical output back into its
 optical input and played test files through Music and Nativerate in Exclusive Mode. Every sample
@@ -77,18 +100,18 @@ yourself with [`scripts/loopback`](scripts/loopback/README.md).
 26.6.2 (Music 1.6.6), with every setting that changes samples off, Music's output arrives scaled by
 about 0.99999997 (-0.0000003 dB): a 16-bit track lands within 0.006 of a 16-bit step of the file's
 values, a 24-bit track within 1.5 steps of a 24-bit one. That is far below audibility, and Nativerate
-plays what it receives to the DAC unchanged. The Bit-perfect check reports such a track as "16 bit (or
+plays what it receives to the DAC unchanged. The Bit-perfect now section reports such a track as "16 bit (or
 24 bit), but not bit-exact", not as a change in Music's settings. On macOS 27.0.1 (Music 1.7), the
 same measurement found Music's samples equal to the file's, 16 and 24 bit, and Nativerate's output
 equal to them. Both were recorded at the virtual device and compared against the decoded files. macOS 27 fixes the samples, but Music still does not switch the
 DAC's rate or take the DAC for itself; Nativerate does both, for Apple Music streams as well as local files.
 
-**Sound Check.** The Music settings window, its notification and the top menu line warn about Sound Check when Music's own setting is on. The Bit-perfect check window reports any Sound Check scaling Music logs for the current track, with its scalar.
+**Sound Check.** The Music settings window, its notification and the top menu line warn about Sound Check when Music's own setting is on. The Bit-perfect now section reports any Sound Check scaling Music logs for the current track, with its scalar.
 - Apple Music stations apply Sound Check even with the setting off, and Nativerate can't switch it off. For bit-perfect playback, play albums or playlists. Tested on macOS 27.2.1 (December 2026): Discovery Station and an artist station were scaled track by track; New Music Mix and library playlists were not. Other stations and mixes were not tested.
 - Music's Sound Check line is only written when a track starts, so the window cannot see a change made mid-track until the next track.
 
 The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Output device**,
-**Other apps and alerts** (with Exclusive Mode on), **Bit-perfect check…**, **Settings**,
+**Other apps and alerts** (with Exclusive Mode on), **Setup & bit-perfect check…**, **Settings**,
 **About Nativerate** and **Quit Nativerate**.
 
 Tested on macOS 26 and 27 with a Neumann MT 48, an RME Babyface Pro, an AudioQuest DragonFly and a
@@ -107,6 +130,14 @@ takes a minute and helps the next person with the same DAC.
 
 Download the latest release from [Releases](https://github.com/dizzysound/Nativerate/releases).
 From 0.21.1 it is signed with an Apple Developer ID and notarized by Apple.
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask dizzysound/tap/nativerate
+```
+
+Or download it by hand:
 
 1. Unzip it into `/Applications` or `~/Applications` (not an iCloud-synced Desktop or Documents
    folder).

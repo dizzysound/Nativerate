@@ -13,6 +13,7 @@ class Defaults: ObservableObject {
     static let kUserPreferBitDepthDetection = "com.dizzysound.Nativerate-Key-BitDepthDetection"
     static let kShellScriptPath = "KeyShellScriptPath"
     static let kUserPreferSampleRateMultiples = "PreferSampleRateMultiples"
+    static let kMaxSampleRate = "MaxSampleRate"
     static let kUserPreferLocalFileDetection = "PreferLocalFileDetection"
     static let kUserPreferPauseWhileSwitching = "PreferPauseWhileSwitching"
     static let kSwitchGap = "SwitchGap"
@@ -29,6 +30,11 @@ class Defaults: ObservableObject {
     static var preferPauseWhileSwitching: Bool { UserDefaults.standard.bool(forKey: kUserPreferPauseWhileSwitching) }
     static var preferLocalFileDetection: Bool { UserDefaults.standard.bool(forKey: kUserPreferLocalFileDetection) }
     static var preferSampleRateMultiples: Bool { UserDefaults.standard.bool(forKey: kUserPreferSampleRateMultiples) }
+    /// Highest rate the user allows, in Hz; nil when off.
+    static var maxSampleRate: Float64? {
+        let v = UserDefaults.standard.double(forKey: kMaxSampleRate)
+        return v > 0 ? v : nil
+    }
     static var preferBitDepthDetection: Bool { UserDefaults.standard.bool(forKey: kUserPreferBitDepthDetection) }
     static var shellScriptPathValue: String? { UserDefaults.standard.string(forKey: kShellScriptPath) }
     static var selectedDeviceUIDValue: String? { UserDefaults.standard.string(forKey: kSelectedDeviceUID) }
@@ -41,6 +47,7 @@ class Defaults: ObservableObject {
             MenuBarDisplay.legacyIconKey : true,  // old toggle default; MenuBarDisplay.load migrates from it
             Self.kUserPreferBitDepthDetection : false,
             Self.kUserPreferSampleRateMultiples : false,
+            Self.kMaxSampleRate : 0.0,
             Self.kUserPreferLocalFileDetection : false,
             Self.kUserPreferPauseWhileSwitching : false,
             Self.kSwitchGap : SwitchGap.normal.rawValue,
@@ -57,6 +64,7 @@ class Defaults: ObservableObject {
         self.menuBarDisplay = MenuBarDisplay.load(from: .standard)
         self.userPreferBitDepthDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferBitDepthDetection)
         self.userPreferSampleRateMultiples = UserDefaults.standard.bool(forKey: Self.kUserPreferSampleRateMultiples)
+        self.userMaxSampleRate = UserDefaults.standard.double(forKey: Self.kMaxSampleRate)
         self.userPreferLocalFileDetection = UserDefaults.standard.bool(forKey: Self.kUserPreferLocalFileDetection)
         self.userPreferPauseWhileSwitching = UserDefaults.standard.bool(forKey: Self.kUserPreferPauseWhileSwitching)
         self.switchGap = SwitchGap(rawValue: UserDefaults.standard.string(forKey: Self.kSwitchGap) ?? "") ?? .normal
@@ -146,6 +154,13 @@ class Defaults: ObservableObject {
         }
     }
     
+    /// Highest sample rate in Hz; 0 is off.
+    @Published var userMaxSampleRate: Double {
+        willSet {
+            UserDefaults.standard.set(newValue, forKey: Self.kMaxSampleRate)
+        }
+    }
+
     @Published var userPreferSampleRateMultiples: Bool {
         willSet {
             UserDefaults.standard.set(newValue, forKey: Self.kUserPreferSampleRateMultiples)

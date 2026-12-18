@@ -22,7 +22,6 @@ struct NativerateApp: App {
         MenuBarExtra {
             MenuView()
                 .environmentObject(controller.outputDevices)
-                .environmentObject(controller.bitPerfectCheck)
                 .environmentObject(defaults)
         } label: {
             let display = defaults.menuBarDisplay
