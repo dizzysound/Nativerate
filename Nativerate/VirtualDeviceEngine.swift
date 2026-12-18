@@ -1189,6 +1189,7 @@ final class VirtualDeviceEngine {
             return false
         }
         applyRate(rate)
+        FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : rate)
         var proc: AudioDeviceIOProcID?
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
             self.renderB(outOutput, outTime)
@@ -1219,6 +1220,7 @@ final class VirtualDeviceEngine {
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
     /// Never lets `ls` and `dac` diverge to mismatched sample rates.
     private func applyRate(_ requestedRate: Float64) {
+        FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
         if lsRates.contains(requestedRate) {
@@ -1281,7 +1283,6 @@ final class VirtualDeviceEngine {
         }
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
         mutedRetryAt = .distantPast
-        FormatGuardWatcher.shared.expect(rate: effectiveRate) // our own switch, not another app's
         adoptRate(effectiveRate)
     }
 
@@ -3129,6 +3130,7 @@ final class VirtualDeviceEngine {
             }
             log("  DAC \(ready ? "ready" : "NOT ready") after \(ms(td)): \(CA.formats(dacOut))")
             updateOutFormat()
+            FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : r)
         }
         command.store(2, ordering: .releasing)
         let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
