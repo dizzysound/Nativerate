@@ -22,9 +22,9 @@ and has grown into a separate app. It keeps upstream's sample-rate switching and
 Nativerate has two modes:
 
 - **Switching** (upstream's approach, on by default): read Music's logs for the playing track's
-  sample rate and set your output device to match. **Run script on rate change** in the menu can also run a shell
-  script of yours after each rate change, with the rate in Hz (and the bit depth, when known) as
-  arguments.
+  sample rate and set your output device to match. **Settings > Advanced > Run script on rate change**
+  runs a shell script of yours after each rate change, with the rate in Hz (and the bit depth, when
+  known) as arguments.
 - **Exclusive Mode** (off by default): take over the output path, described next.
 
 ## How it differs from other tools
@@ -41,12 +41,10 @@ Three kinds of tool deal with sample rates on a Mac:
   when it has one, at the track's native rate. At a rate change it pauses Music, switches the DAC
   and rewinds, so a track does not start at the wrong rate.
 
-**How to check it yourself.** Open **Bit-perfect check…** in the menu. It reports whether your
-current path is bit-perfect and, if not, why. For a test at the digital output, run
-[`scripts/loopback`](scripts/loopback/README.md). It plays test files through Music and Nativerate
-into an RME Babyface Pro FS cabled back to itself, records the loopback and compares every
-sample. The results we measured are under
-[Exclusive Mode](#exclusive-mode).
+**How to check it yourself.** Open **Setup & bit-perfect check…** in the menu: its **Bit-perfect
+now** section says whether your current path is bit-perfect and, if not, why. For a test at the
+digital output, run [`scripts/loopback`](scripts/loopback/README.md) (results under
+[Exclusive Mode](#exclusive-mode)).
 
 ## Exclusive Mode
 
@@ -62,10 +60,15 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   track, made while a switch holds Music paused is kept. A late line in Music's log in mid-track
   changes only the label in the menu and never interrupts the audio; a rate correction in a track's
   first seconds still pauses briefly.
-- If the DAC doesn't offer a track's rate, Nativerate uses the nearest one it has (or, with
-  **Settings > Prefer closest sample rate multiple**, a multiple or divisor of it first). That track
-  is resampled, so it isn't bit-perfect.
-- Other apps and alert sounds go elsewhere (the Mac's built-in speakers by default, your choice under Other apps and alerts), so they never mix into the DAC's stream.
+- If the DAC doesn't offer a track's rate, Nativerate uses the nearest rate it has (or, with
+  **Settings > Prefer closest sample rate multiple**, a multiple or divisor of it first). Above
+  **Settings > Highest rate**, it uses the highest allowed rate in the same family (44.1 or 48 kHz),
+  else the highest allowed rate; if the DAC has no rate at or below the cap, the cap is ignored.
+  Such a track is resampled, so it isn't bit-perfect.
+- Other apps and alert sounds go elsewhere (the Mac's built-in speakers by default, your choice
+  under **Other apps and alerts**), so they never mix into the DAC's stream.
+- With notifications allowed, if the DAC's rate stays changed or another app takes the DAC
+  Nativerate was holding, a notification says so, with a **Restore** button.
 - The volume keys drive the DAC's own volume and mute (4 dB per step on a DAC with decibel controls);
   the audio stays at unity.
 - **A DAC with no volume control** (many fixed-output DACs and some USB DACs; the keys then change nothing
@@ -75,8 +78,10 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   with a volume control is never scaled, even if the option was on for a previous DAC): the keys then
   scale the output, 0 to -64 dB in 4 dB
   steps. At 0 dB the output is untouched and bit-perfect; below it the samples are scaled (and dithered
-  on an integer DAC), so it is not, and the Bit-perfect now section says so. A 24-bit DAC playing 16-bit tracks has 8
-  spare bits, so about -48 dB keeps all of the music's resolution (not with Integer Mode on: the output then has the track's depth). Or use the DAC's own knob or your amplifier's.
+  on an integer DAC), so it is not, and the Bit-perfect now section says so. A 24-bit DAC playing
+  16-bit tracks has 8 spare bits, so about -48 dB keeps all of the music's resolution (not with
+  Integer Mode on: the output then has the track's depth). Or use the DAC's own knob or your
+  amplifier's.
 - Optional, off by default: **Settings > Advanced > Integer Mode** (shown only for a DAC with an integer
   format): a lossless track plays in the DAC's integer format of its own depth (16, 24 or 32 bit), so a
   DAC-side bit-perfect test sees the track's depth. With no format of that depth, the widest stays. Keep
@@ -90,35 +95,52 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
 - A window points out Music settings that defeat clean or bit-perfect playback (AutoMix/Crossfade,
   Sound Check, Lossless Audio off, EQ, volume below 100).
 
-With Exclusive Mode on, the menu shows the rate and the track's bit depth, for example "44.1 kHz / 24 bit". It says "lossy"
-for a lossy track (AAC or MP3), and "? bit" when the depth isn't known yet, for example when Music
-reused a decoder and logged nothing new for the track. A lossless stream that drops to its lossy
-version (on a slow network) reads "lossy", and reads lossless again if the lossless version returns.
+With Exclusive Mode on, the menu shows the rate and the track's bit depth, for example "44.1 kHz /
+24 bit". It says "lossy" for a lossy track (AAC or MP3), and "? bit" when the depth isn't known yet,
+for example when Music reused a decoder and logged nothing new for the track. A lossless stream
+that drops to its lossy version (on a slow network) reads "lossy", and reads lossless again if the
+lossless version returns. **Settings > Menu bar shows** picks what the menu bar icon shows: icon
+only, icon and status mark, short rate, or rate and depth.
 
-The **Setup & bit-perfect check…** menu item opens one window with two sections. **Setup** lists the one-time items (Exclusive Mode driver, Microphone and Automation permissions, Lossless Audio in Music) with a button for each fix. **Bit-perfect now** reports whether your current path is bit-perfect and, if not, why. It checks when you open the window (and on Refresh), never in the background. The window opens by itself once on a fresh install. The Dolby Atmos line shows only while an Apple Music subscription stream is the current track.
+**Setup & bit-perfect check…** opens one window with two sections. **Setup** lists the one-time
+items (Exclusive Mode driver, Microphone and Automation permissions, Lossless Audio in Music), each
+with a fix button or directions. **Bit-perfect now** checks the current path when you open the
+window (and on Refresh), never in the background. The window opens by itself once on a fresh
+install. The Dolby Atmos line shows only while an Apple Music subscription stream is the current
+track.
 
-**Proven bit-perfect at the digital output.** On macOS 27, we cabled an RME Babyface Pro FS's optical output back into its
-optical input and played test files through Music and Nativerate in Exclusive Mode. Every sample
+**Proven bit-perfect at the digital output.** On macOS 27, we cabled an RME Babyface Pro FS's
+optical output back into its optical input and played test files through Music and Nativerate in
+Exclusive Mode. Every sample
 came back identical: **0 differences in all 12 cases**, 44.1 to 192 kHz, 16 and 24 bit. Run it
 yourself with [`scripts/loopback`](scripts/loopback/README.md).
 
 **On macOS 26, Music's samples are not bit-exact to the file before they reach Nativerate.** On macOS
 26.6.2 (Music 1.6.6), with every setting that changes samples off, Music's output arrives scaled by
 about 0.99999997 (-0.0000003 dB): a 16-bit track lands within 0.006 of a 16-bit step of the file's
-values, a 24-bit track within 1.5 steps of a 24-bit one. That is far below audibility, and Nativerate
-plays what it receives to the DAC unchanged. The Bit-perfect now section reports such a track as "16 bit (or
-24 bit), but not bit-exact", not as a change in Music's settings. On macOS 27.0.1 (Music 1.7), the
-same measurement found Music's samples equal to the file's, 16 and 24 bit, and Nativerate's output
-equal to them. Both were recorded at the virtual device and compared against the decoded files. macOS 27 fixes the samples, but Music still does not switch the
-DAC's rate or take the DAC for itself; Nativerate does both, for Apple Music streams as well as local files.
+values, a 24-bit track within 1.5 steps of a 24-bit one. That is far below audibility, and
+Nativerate plays what it receives to the DAC unchanged. The Bit-perfect now section reports such a
+track as "16 bit (or 24 bit), but not bit-exact", not as a change in Music's settings. On macOS
+27.0.1 (Music 1.7), the same measurement found Music's samples equal to the file's, 16 and 24 bit,
+and Nativerate's output equal to them. Both were recorded at the virtual device and compared
+against the decoded files. macOS 27 fixes the samples, but Music still does not switch the DAC's
+rate or take the DAC for itself.
 
-**Sound Check.** The Music settings window, its notification and the top menu line warn about Sound Check when Music's own setting is on. The Bit-perfect now section reports any Sound Check scaling Music logs for the current track, with its scalar.
-- Apple Music stations apply Sound Check even with the setting off, and Nativerate can't switch it off. For bit-perfect playback, play albums or playlists. Tested on macOS 27.2.1 (December 2026): Discovery Station and an artist station were scaled track by track; New Music Mix and library playlists were not. Other stations and mixes were not tested.
-- Music's Sound Check line is only written when a track starts, so the window cannot see a change made mid-track until the next track.
+**Sound Check.** The Music settings window, its notification and the top menu line warn when
+Music's Sound Check setting is on. The Bit-perfect now section reports any Sound Check scaling Music
+logs for the current track, with its scalar.
+- Apple Music stations apply Sound Check even with the setting off, and Nativerate can't switch it
+  off. For bit-perfect playback, play albums or playlists. Tested on macOS 27.2.1 (December 2026):
+  Discovery Station and an artist station were scaled track by track; New Music Mix and library
+  playlists were not. Other stations and mixes were not tested.
+- Music writes its Sound Check line only when a track starts, so a change made mid-track shows from
+  the next track.
 
 The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Output device**,
 **Other apps and alerts** (with Exclusive Mode on), **Setup & bit-perfect check…**, **Settings**,
-**About Nativerate** and **Quit Nativerate**.
+**About Nativerate** and **Quit Nativerate**. At launch, Nativerate checks GitHub for a newer
+release, at most once a day (**Settings > Check for updates**), and shows one at the top of the
+menu.
 
 Tested on macOS 26 and 27 with a Neumann MT 48, an RME Babyface Pro, an AudioQuest DragonFly and a
 MacBook Pro's speakers.
@@ -143,19 +165,21 @@ With [Homebrew](https://brew.sh):
 brew install --cask dizzysound/tap/nativerate
 ```
 
-Or download it by hand:
+Or by hand:
 
-1. Unzip it into `/Applications` or `~/Applications` (not an iCloud-synced Desktop or Documents
-   folder).
+1. Put `Nativerate.app` (from the `.dmg` or `.zip`) in `/Applications` or `~/Applications` (not an
+   iCloud-synced Desktop or Documents folder).
 2. Open **Nativerate**. macOS may ask you to confirm that you want to open a downloaded app.
 3. Quit the original LosslessSwitcher if it's running. Nativerate has its own bundle id
-   (`com.dizzysound.Nativerate`; dev builds use `.dev`), so its settings start fresh and both apps can be installed.
-4. In its menu (a speaker icon in the menu bar): **Install Exclusive Mode driver…** (asks for an
-   administrator password; audio restarts for a moment). Exclusive Mode turns on when it's done;
-   it can't be turned on without the driver.
+   (`com.dizzysound.Nativerate`; dev builds use `.dev`), so its settings start fresh and both apps
+   can be installed.
+4. The **Setup** window opens on first launch (later: **Setup & bit-perfect check…** in the menu,
+   a speaker icon in the menu bar). Install the **Exclusive Mode driver** (asks for an administrator
+   password; audio restarts for a moment), then turn on **Exclusive Mode** in the menu. Exclusive
+   Mode can't be turned on without the driver. In 0.30 and earlier there is no Setup window: use
+   **Install Exclusive Mode driver…** in the menu.
 5. Allow **Microphone** (the engine reads the virtual device's input to play it to the DAC) and
-   **Automation** for Music. macOS keeps these grants across updates. Coming from 0.20.x or earlier
-   (ad-hoc signed), it asks once more.
+   **Automation** for Music. macOS keeps these grants across updates.
 
 **Coming from LosslessSwitcher or an earlier fork build?** The driver's device was called
 "LosslessSwitcher" before plug-in 1.2.0. Nativerate offers the driver update when Exclusive Mode
@@ -184,8 +208,8 @@ was still called "LosslessSwitcher" or "LosslessSwitcher Output").
    ```
 
 3. Check that it's gone: `ls /Library/Audio/Plug-Ins/HAL` no longer lists `LSOutput.driver`, and
-   **System Settings > Sound > Output** no longer shows a "Nativerate" (or "LosslessSwitcher", "LosslessSwitcher Output")
-   device. If the sound now plays on the wrong device, choose your output there.
+   **System Settings > Sound > Output** no longer shows a "Nativerate" (or "LosslessSwitcher",
+   "LosslessSwitcher Output") device. If the sound now plays on the wrong device, choose your output there.
 
 If the device is still listed after step 2, restart the Mac.
 
@@ -223,7 +247,6 @@ Measured on one Mac, so treat these as one data point, not a guarantee.
 - Method: `top -pid <Nativerate pid> -stats cpu,power -l 116 -s 5` (5 s samples). The first sample is dropped because `top` has no previous sample to calculate its interval from. "Energy impact" is top's `POWER` column.
 - This covers the Nativerate process only, not `coreaudiod` or Music. The Mac was busy with other work during the runs (one-minute load average about 5-10).
 - "Exclusive Mode (requested)": the setting was Exclusive Mode; the capture does not show that the exclusive path was active.
-- Raw files and the script are not in the repo; the run used a plain shell loop around `top`.
 
 ## Known issues
 
@@ -251,7 +274,12 @@ Measured on one Mac, so treat these as one data point, not a guarantee.
   ```
 
   macOS starts it again in a few seconds. Reboot only if that does not help.
-- **Reporting a problem:** use **About Nativerate > Export logs…** (see below for what the zip holds).
+- **Reporting a problem:** in the menu, open **About Nativerate > Export logs…** and attach the zip.
+  It holds the engine logs still on disk (recent runs), every audio device's state (every stream and
+  all physical formats each stream supports), the app's and Music's settings, the last 4 hours of
+  the system log filtered to Core Audio and Music, and crash reports of Nativerate and the audio
+  server from the last 14 days. It lists running processes, your device names and track names, so
+  look inside before you post it publicly.
 
 ## License and credits
 
@@ -271,14 +299,6 @@ if you'd rather not edit the README.
 | Mac with M5 Pro | 26-27 | Neumann MT 48 | pre-release, Sep 2026 | Exclusive | Works; see Known issues |
 | Mac with M1 Pro | 26-27 | RME Babyface Pro | pre-release, Sep 2026 | Exclusive | Works |
 | MacBook Air (M2) | 26-27 | AudioQuest DragonFly Black | pre-release, Sep 2026 | Exclusive | Works |
-
-If something goes wrong, **attach your logs**: in the app's menu, open **About Nativerate** and choose
-**Export logs…**. It writes one zip with the engine logs of the last three runs, every audio
-device's state (every stream and all physical formats each stream supports), the app's and Music's
-settings, the last 4 hours of the system log filtered to Core Audio and Music, and crash reports of
-Nativerate and the audio server from the last 14 days. It's built for debugging, so look inside before
-you post it publicly: it lists running processes, your device names and track names. A report with
-that zip attached is far easier to act on.
 
 ## Dependencies
 
