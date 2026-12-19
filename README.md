@@ -2,6 +2,9 @@
 
 # Nativerate
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/gillespielabs)
+Nativerate is free. If it helps you, you can [support its development on Ko-fi](https://ko-fi.com/gillespielabs).
+
 [![Build](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml/badge.svg)](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/dizzysound/Nativerate)](https://github.com/dizzysound/Nativerate/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/dizzysound/Nativerate/total)](https://github.com/dizzysound/Nativerate/releases)
@@ -45,6 +48,26 @@ Three kinds of tool deal with sample rates on a Mac:
 now** section says whether your current path is bit-perfect and, if not, why. For a test at the
 digital output, run [`scripts/loopback`](scripts/loopback/README.md) (results under
 [Exclusive Mode](#exclusive-mode)).
+
+## What extra processing can change
+
+Without Exclusive Mode, Music's audio goes through the macOS mixer, and Music's own settings can
+change it first. Each step below can change the signal. Whether you hear a change depends on the
+step, the track, your DAC and your ears; a good resampler keeps its side effects very small.
+Bit-perfect playback removes the question: the DAC gets the samples in the file.
+
+| Step | What it can change | In Exclusive Mode |
+|---|---|---|
+| **Resampling** to the device rate (macOS mixer) | **Frequency:** the filter removes content above the new rate's limit (above 24 kHz at 48 kHz) and can roll off the top of the band. **Transients and phase:** the filter rings around sharp attacks; a linear-phase filter rings before them, a minimum-phase filter shifts phase near the top of the band. **Level:** a loud master can peak above full scale after resampling and clip on an integer DAC. | The DAC runs at the track's rate, so nothing is resampled (unless the DAC lacks that rate). |
+| **Mixing** other apps and alerts into the stream | Other sounds are summed into the music. | Other apps and alerts go to another device. |
+| **Software volume** (Music's volume below 100) | **Dynamic range:** the quietest detail moves closer to the DAC's noise floor, and rounding to the DAC's bit depth adds error or dither noise. | Volume keys drive the DAC's own volume; Bit-perfect now flags Music's volume. |
+| **Sound Check** (Music) | Changes each track's level (a gain; dynamics within the track stay). | Flagged; stations apply it anyway (see **Sound Check** below). |
+| **EQ, Sound Enhancer** (Music) | **Frequency and phase:** EQ changes the tonal balance and the phase of the bands it touches. **Spatial cues:** Apple says Sound Enhancer widens the stereo image by adjusting bass and treble. | Sound Enhancer is flagged. Music doesn't expose EQ, so the check asks you to confirm it's off. |
+| **Crossfade, AutoMix** (Music) | Blends the end of one track into the next, with level changes. | Music doesn't expose it; the check asks you to confirm it's off. |
+| **Dolby Atmos** (Music) | **Spatial cues:** an Atmos mix is rendered to stereo by Apple's renderer, so you hear a render, not the stereo master. | Flagged while an Atmos stream plays. |
+
+This does not mean bit-perfect playback sounds better to everyone. It means the DAC gets exactly
+what is in the file, and you can check that with **Bit-perfect now** or the loopback test.
 
 ## Exclusive Mode
 
