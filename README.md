@@ -2,6 +2,12 @@
 
 # Nativerate
 
+[![Build](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml/badge.svg)](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/dizzysound/Nativerate)](https://github.com/dizzysound/Nativerate/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/dizzysound/Nativerate/total)](https://github.com/dizzysound/Nativerate/releases)
+[![License: GPL-3.0](https://img.shields.io/github/license/dizzysound/Nativerate)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+[![Stars](https://img.shields.io/github/stars/dizzysound/Nativerate)](https://github.com/dizzysound/Nativerate/stargazers)
 ![Last tested on macOS 27.2.1](https://img.shields.io/badge/last%20tested%20on-macOS%2027.2.1-blue)
 
 Nativerate plays Apple Music **bit-perfect on your DAC at each track's native sample rate**. In
