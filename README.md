@@ -2,6 +2,9 @@
 
 # Nativerate
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/gillespielabs)
+Nativerate is free. If it helps you, you can [support its development on Ko-fi](https://ko-fi.com/gillespielabs).
+
 [![Build](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml/badge.svg)](https://github.com/dizzysound/Nativerate/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/dizzysound/Nativerate)](https://github.com/dizzysound/Nativerate/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/dizzysound/Nativerate/total)](https://github.com/dizzysound/Nativerate/releases)
@@ -45,6 +48,28 @@ Three kinds of tool deal with sample rates on a Mac:
 now** section says whether your current path is bit-perfect and, if not, why. For a test at the
 digital output, run [`scripts/loopback`](scripts/loopback/README.md) (results under
 [Exclusive Mode](#exclusive-mode)).
+
+## What extra processing can change
+
+Without Exclusive Mode, Music's audio goes through the macOS mixer, and Music's own settings can
+change it first. Each step below can change the signal. Whether you hear a change depends on the
+step, the track, your DAC and your ears; a good resampler keeps its side effects very small.
+Bit-perfect playback removes the question: the DAC gets the samples in the file.
+
+| Step | What it can change | In Exclusive Mode |
+|---|---|---|
+| **Resampling** to the device rate (macOS mixer) | **Frequency:** the filter removes content above the new rate's limit (above 24 kHz at 48 kHz) when it downsamples, and can roll off the top of the band. **Transients and phase:** depending on the filter, it can ring around sharp attacks; a linear-phase filter rings before them, a minimum-phase filter shifts phase near the top of the band. **Level:** a loud master can peak above full scale after resampling and clip on an integer DAC. | The DAC runs at the track's rate when it supports that rate and your **Highest rate** setting allows it, so nothing is resampled. Otherwise the DAC runs at another rate it allows and the audio is resampled. |
+| **Mixing** other apps and alerts into the stream | Other sounds are summed into the music. | Normally other apps and alerts play on another device. With no other output device, other apps are muted. With an older Exclusive Mode driver, other apps still mix into Music. |
+| **Software volume** (Music's volume below 100) | **Dynamic range:** the quietest detail moves closer to the DAC's noise floor, and rounding to the DAC's bit depth adds error or dither noise. | On a DAC with its own volume control, volume keys drive it. On a DAC without one, the level stays at full unless you turn on **Software volume**, which scales the samples. Bit-perfect now flags Music's volume. |
+| **Sound Check** (Music) | Changes each track's level (a gain; dynamics within the track stay). | Flagged; stations apply it anyway (see **Sound Check** below). |
+| **EQ, Sound Enhancer** (Music) | **Frequency and phase:** EQ changes the tonal balance and the phase of the bands it touches. **Spatial cues:** Apple says Sound Enhancer widens the stereo image by adjusting bass and treble. | Sound Enhancer is flagged. Music doesn't expose EQ, so the check asks you to confirm it's off. |
+| **Crossfade, AutoMix** (Music) | Blends the end of one track into the next, with level changes. | Flagged: Music's settings show whether AutoMix or Crossfade is on. The check also reminds you to confirm Crossfade is off. |
+| **Dolby Atmos** (Music) | **Spatial cues:** Music can play the Atmos mix instead of the stereo master; on stereo outputs, Apple's renderer renders it to stereo. | Flagged for Apple Music streams when the Dolby Atmos setting is not Off. |
+
+This does not mean bit-perfect playback sounds better to everyone. It means the DAC gets exactly
+what is in the file. **Bit-perfect now** reports the known changes it can detect and lists what
+you must check yourself; it can't prove the samples are identical. The loopback test does that:
+it records the DAC's digital output and compares every sample with the test file.
 
 ## Exclusive Mode
 
