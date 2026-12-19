@@ -60,13 +60,15 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   track, made while a switch holds Music paused is kept. A late line in Music's log in mid-track
   changes only the label in the menu and never interrupts the audio; a rate correction in a track's
   first seconds still pauses briefly.
-- If the DAC doesn't offer a track's rate, or the rate is above **Settings > Highest rate**,
-  Nativerate uses the nearest rate allowed (or, with **Settings > Prefer closest sample rate
-  multiple**, a multiple or divisor of it first). That track is resampled, so it isn't bit-perfect.
+- If the DAC doesn't offer a track's rate, Nativerate uses the nearest rate it has (or, with
+  **Settings > Prefer closest sample rate multiple**, a multiple or divisor of it first). Above
+  **Settings > Highest rate**, it uses the highest allowed rate in the same family (44.1 or 48 kHz),
+  else the highest allowed rate; if the DAC has no rate at or below the cap, the cap is ignored.
+  Such a track is resampled, so it isn't bit-perfect.
 - Other apps and alert sounds go elsewhere (the Mac's built-in speakers by default, your choice
   under **Other apps and alerts**), so they never mix into the DAC's stream.
-- If another app changes the DAC's rate or takes the DAC, a notification says so, with a
-  **Restore** button.
+- With notifications allowed, if the DAC's rate stays changed or another app takes the DAC
+  Nativerate was holding, a notification says so, with a **Restore** button.
 - The volume keys drive the DAC's own volume and mute (4 dB per step on a DAC with decibel controls);
   the audio stays at unity.
 - **A DAC with no volume control** (many fixed-output DACs and some USB DACs; the keys then change nothing
@@ -101,10 +103,11 @@ lossless version returns. **Settings > Menu bar shows** picks what the menu bar 
 only, icon and status mark, short rate, or rate and depth.
 
 **Setup & bit-perfect check…** opens one window with two sections. **Setup** lists the one-time
-items (Exclusive Mode driver, Microphone and Automation permissions, Lossless Audio in Music) with a
-button for each fix. **Bit-perfect now** checks the current path when you open the window (and on
-Refresh), never in the background. The window opens by itself once on a fresh install. The Dolby
-Atmos line shows only while an Apple Music subscription stream is the current track.
+items (Exclusive Mode driver, Microphone and Automation permissions, Lossless Audio in Music), each
+with a fix button or directions. **Bit-perfect now** checks the current path when you open the
+window (and on Refresh), never in the background. The window opens by itself once on a fresh
+install. The Dolby Atmos line shows only while an Apple Music subscription stream is the current
+track.
 
 **Proven bit-perfect at the digital output.** On macOS 27, we cabled an RME Babyface Pro FS's
 optical output back into its optical input and played test files through Music and Nativerate in
@@ -135,8 +138,9 @@ logs for the current track, with its scalar.
 
 The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Output device**,
 **Other apps and alerts** (with Exclusive Mode on), **Setup & bit-perfect check…**, **Settings**,
-**About Nativerate** and **Quit Nativerate**. Nativerate checks GitHub for a newer release at most
-once a day (**Settings > Check for updates**) and, when one exists, shows it at the top of the menu.
+**About Nativerate** and **Quit Nativerate**. At launch, Nativerate checks GitHub for a newer
+release, at most once a day (**Settings > Check for updates**), and shows one at the top of the
+menu.
 
 Tested on macOS 26 and 27 with a Neumann MT 48, an RME Babyface Pro, an AudioQuest DragonFly and a
 MacBook Pro's speakers.
@@ -171,7 +175,9 @@ Or by hand:
    can be installed.
 4. The **Setup** window opens on first launch (later: **Setup & bit-perfect check…** in the menu,
    a speaker icon in the menu bar). Install the **Exclusive Mode driver** (asks for an administrator
-   password; audio restarts for a moment). Exclusive Mode can't be turned on without it.
+   password; audio restarts for a moment), then turn on **Exclusive Mode** in the menu. Exclusive
+   Mode can't be turned on without the driver. In 0.30 and earlier there is no Setup window: use
+   **Install Exclusive Mode driver…** in the menu.
 5. Allow **Microphone** (the engine reads the virtual device's input to play it to the DAC) and
    **Automation** for Music. macOS keeps these grants across updates.
 
@@ -269,7 +275,7 @@ Measured on one Mac, so treat these as one data point, not a guarantee.
 
   macOS starts it again in a few seconds. Reboot only if that does not help.
 - **Reporting a problem:** in the menu, open **About Nativerate > Export logs…** and attach the zip.
-  It holds the engine logs of the last three runs, every audio device's state (every stream and
+  It holds the engine logs still on disk (recent runs), every audio device's state (every stream and
   all physical formats each stream supports), the app's and Music's settings, the last 4 hours of
   the system log filtered to Core Audio and Music, and crash reports of Nativerate and the audio
   server from the last 14 days. It lists running processes, your device names and track names, so
