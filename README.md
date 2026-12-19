@@ -58,16 +58,18 @@ Bit-perfect playback removes the question: the DAC gets the samples in the file.
 
 | Step | What it can change | In Exclusive Mode |
 |---|---|---|
-| **Resampling** to the device rate (macOS mixer) | **Frequency:** the filter removes content above the new rate's limit (above 24 kHz at 48 kHz) and can roll off the top of the band. **Transients and phase:** the filter rings around sharp attacks; a linear-phase filter rings before them, a minimum-phase filter shifts phase near the top of the band. **Level:** a loud master can peak above full scale after resampling and clip on an integer DAC. | The DAC runs at the track's rate, so nothing is resampled (unless the DAC lacks that rate). |
-| **Mixing** other apps and alerts into the stream | Other sounds are summed into the music. | Other apps and alerts go to another device. |
-| **Software volume** (Music's volume below 100) | **Dynamic range:** the quietest detail moves closer to the DAC's noise floor, and rounding to the DAC's bit depth adds error or dither noise. | Volume keys drive the DAC's own volume; Bit-perfect now flags Music's volume. |
+| **Resampling** to the device rate (macOS mixer) | **Frequency:** the filter removes content above the new rate's limit (above 24 kHz at 48 kHz) when it downsamples, and can roll off the top of the band. **Transients and phase:** depending on the filter, it can ring around sharp attacks; a linear-phase filter rings before them, a minimum-phase filter shifts phase near the top of the band. **Level:** a loud master can peak above full scale after resampling and clip on an integer DAC. | The DAC runs at the track's rate when it supports that rate and your **Highest rate** setting allows it, so nothing is resampled. Otherwise the DAC runs at another rate it allows and the audio is resampled. |
+| **Mixing** other apps and alerts into the stream | Other sounds are summed into the music. | Normally other apps and alerts play on another device. With no other output device, other apps are muted. With an older Exclusive Mode driver, other apps still mix into Music. |
+| **Software volume** (Music's volume below 100) | **Dynamic range:** the quietest detail moves closer to the DAC's noise floor, and rounding to the DAC's bit depth adds error or dither noise. | On a DAC with its own volume control, volume keys drive it. On a DAC without one, the level stays at full unless you turn on **Software volume**, which scales the samples. Bit-perfect now flags Music's volume. |
 | **Sound Check** (Music) | Changes each track's level (a gain; dynamics within the track stay). | Flagged; stations apply it anyway (see **Sound Check** below). |
 | **EQ, Sound Enhancer** (Music) | **Frequency and phase:** EQ changes the tonal balance and the phase of the bands it touches. **Spatial cues:** Apple says Sound Enhancer widens the stereo image by adjusting bass and treble. | Sound Enhancer is flagged. Music doesn't expose EQ, so the check asks you to confirm it's off. |
-| **Crossfade, AutoMix** (Music) | Blends the end of one track into the next, with level changes. | Music doesn't expose it; the check asks you to confirm it's off. |
-| **Dolby Atmos** (Music) | **Spatial cues:** an Atmos mix is rendered to stereo by Apple's renderer, so you hear a render, not the stereo master. | Flagged while an Atmos stream plays. |
+| **Crossfade, AutoMix** (Music) | Blends the end of one track into the next, with level changes. | Flagged: Music's settings show whether AutoMix or Crossfade is on. The check also reminds you to confirm Crossfade is off. |
+| **Dolby Atmos** (Music) | **Spatial cues:** Music can play the Atmos mix instead of the stereo master; on stereo outputs, Apple's renderer renders it to stereo. | Flagged for Apple Music streams when the Dolby Atmos setting is not Off. |
 
 This does not mean bit-perfect playback sounds better to everyone. It means the DAC gets exactly
-what is in the file, and you can check that with **Bit-perfect now** or the loopback test.
+what is in the file. **Bit-perfect now** reports the known changes it can detect and lists what
+you must check yourself; it can't prove the samples are identical. The loopback test does that:
+it records the DAC's digital output and compares every sample with the test file.
 
 ## Exclusive Mode
 
