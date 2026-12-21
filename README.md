@@ -111,7 +111,7 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   format): a lossless track plays in the DAC's integer format of its own depth (16, 24 or 32 bit), so a
   DAC-side bit-perfect test sees the track's depth. With no format of that depth, the widest stays. Keep
   Music's volume at 100 and Sound Check and EQ off, or turn on TPDF dither.
-- After 60 s without playback it releases the DAC ("Settings > Release DAC when Music is idle"), so
+- After 10 s without playback it releases the DAC ("Settings > Release DAC when Music is idle"), so
   other apps can use it, and takes it again when Music plays (about 2 s from play to sound on the
   Babyface Pro).
 - Optional, off by default: **Settings > Inter-sample overshoot protection**, a fixed -3.0 dB on

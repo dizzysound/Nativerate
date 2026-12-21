@@ -114,7 +114,7 @@ class Defaults: ObservableObject {
     }
 
     /// Exclusive Mode: give the DAC and the default output back while Music is idle (engine reads
-    /// the UserDefaults key; the delay is RendererIdleSeconds, default 60).
+    /// the UserDefaults key; the delay is RendererIdleSeconds, default 10).
     @Published var rendererReleaseWhenIdle: Bool {
         willSet {
             UserDefaults.standard.set(newValue, forKey: Self.kRendererReleaseWhenIdle)

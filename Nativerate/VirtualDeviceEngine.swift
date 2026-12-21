@@ -789,7 +789,7 @@ final class VirtualDeviceEngine {
         var releaseWhenIdleCached = UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle)
         var idleLimitCached: TimeInterval = {
             let v = UserDefaults.standard.double(forKey: "RendererIdleSeconds")
-            return v > 0 ? v : 60
+            return v > 0 ? v : 10
         }()
         var lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
         var lastWatchA = aCycles.load(ordering: .relaxed), lastWatchB = bCycles.load(ordering: .relaxed)
@@ -899,7 +899,7 @@ final class VirtualDeviceEngine {
                 lastCheck = now
                 releaseWhenIdleCached = UserDefaults.standard.bool(forKey: Defaults.kRendererReleaseWhenIdle)
                 let v = UserDefaults.standard.double(forKey: "RendererIdleSeconds")
-                idleLimitCached = v > 0 ? v : 60
+                idleLimitCached = v > 0 ? v : 10
                 checkDevicesAndMusic()
                 followOthersChoice()
             }
