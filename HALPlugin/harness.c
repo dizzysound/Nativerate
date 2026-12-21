@@ -155,8 +155,8 @@ int main(int argc, char** argv)
 
     a.mSelector = kAudioObjectPropertyCustomPropertyInfoList;
     CHECK(I->HasProperty(drv, kDev, 0, &a), "custom property list");
-    AudioServerPlugInCustomPropertyInfo ci[6]; sz = 0; I->GetPropertyDataSize(drv, kDev, 0, &a, 0, NULL, &sz);
-    CHECK(sz == sizeof ci && (I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, ci), ci[5].mSelector == 'LSlt'), "6 custom properties, the 6th 'LSlt'");
+    AudioServerPlugInCustomPropertyInfo ci[7]; sz = 0; I->GetPropertyDataSize(drv, kDev, 0, &a, 0, NULL, &sz);
+    CHECK(sz == sizeof ci && (I->GetPropertyData(drv, kDev, 0, &a, 0, NULL, sz, &sz, ci), ci[5].mSelector == 'LSlt' && ci[6].mSelector == 'LSio'), "7 custom properties, the 6th 'LSlt', the 7th 'LSio'");
     {   // 'LSlt': the output reports it as its latency; the input doesn't
         AudioObjectPropertyAddress la = { 'LSlt', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
         SInt32 fr = 15435; CFNumberRef nn = CFNumberCreate(NULL, kCFNumberSInt32Type, &fr);
@@ -579,6 +579,28 @@ int main(int argc, char** argv)
         CHECK(v == 0, "never the system (alert) device");
         AudioServerPlugInClientInfo other = { 1, 999, false, NULL }, mine = { 2, 4242, false, NULL };
         I->AddDeviceClient(drv, kDev, &mine);
+        {   // 'LSio': clients with IO running that are not the attached renderer's process
+            AudioObjectPropertyAddress io = { 'LSio', kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+            Boolean iost = 1; I->IsPropertySettable(drv, kDev, 0, &io, &iost);
+            CHECK(I->HasProperty(drv, kDev, 0, &io) && !iost, "'LSio' present and read-only");
+            #define OTHERSIO() ({ CFNumberRef r_ = NULL; UInt32 z_ = sizeof r_; SInt32 c_ = -1; \
+                I->GetPropertyData(drv, kDev, 0, &io, 0, NULL, z_, &z_, &r_); \
+                if(r_) { CFNumberGetValue(r_, kCFNumberSInt32Type, &c_); CFRelease(r_); } c_; })
+            I->AddDeviceClient(drv, kDev, &other);
+            CHECK(OTHERSIO() == 0, "'LSio' 0 before any IO");
+            CHECK(I->StartIO(drv, kDev, 2) == 0, "StartIO by the attached renderer");
+            CHECK(OTHERSIO() == 0, "'LSio' ignores the attached renderer's own IO");
+            CHECK(I->StartIO(drv, kDev, 1) == 0, "StartIO by another app");
+            CHECK(OTHERSIO() == 1, "'LSio' 1 while another app runs IO (%d)", (int)OTHERSIO());
+            CHECK(I->StopIO(drv, kDev, 1) == 0, "StopIO by another app");
+            CHECK(OTHERSIO() == 0, "'LSio' 0 after it stops");
+            CHECK(I->StartIO(drv, kDev, 1) == 0, "StartIO by another app again");
+            I->RemoveDeviceClient(drv, kDev, &other);
+            CHECK(OTHERSIO() == 0, "'LSio' 0 when that client is removed while running");
+            CHECK(I->StopIO(drv, kDev, 1) == 0, "StopIO of the removed client");
+            CHECK(I->StopIO(drv, kDev, 2) == 0, "StopIO by the attached renderer");
+            I->AddDeviceClient(drv, kDev, &other);
+        }
         I->RemoveDeviceClient(drv, kDev, &other);
         CHECK(CANBE(kAudioObjectPropertyScopeOutput) == 1, "another client leaving keeps it");
         I->RemoveDeviceClient(drv, kDev, &mine);

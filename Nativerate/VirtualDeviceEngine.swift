@@ -51,6 +51,10 @@ final class VirtualDeviceEngine {
     /// loopback's channels 3-4 instead of into the mix, and the engine plays it on the built-in
     /// speakers (OthersPlayer); channels 1-2 carry Music alone.
     private static let kMusicOnly: AudioObjectPropertySelector = 0x4C53_6D78
+    /// 'LSio' (plug-in 1.4.2): how many clients other than ours have IO running on the device. Read while
+    /// stepped aside: with none, A stops, so Nativerate doesn't count as a recording app and macOS hears
+    /// "Hey Siri" (corespeechd: "Other non-eligible process is recording"). Older plug-ins lack it.
+    private static let kOthersIO: AudioObjectPropertySelector = 0x4C53_696F
     private static let kStatus: AudioObjectPropertySelector = 0x4C53_7374 // 'LSst'
     /// The alert-sound device before the engine moved it to the speakers, and where it moved it
     /// (two device UIDs); restored on stop and, after an unclean exit, at launch.
@@ -316,6 +320,8 @@ final class VirtualDeviceEngine {
     private var musicPID: pid_t = 0
     // idle step-aside: Music not playing for RendererIdleSeconds -> DAC and default output given back
     private var steppedAside = false
+    /// A was stopped (IOProc kept) while stepped aside and nobody else played; started again by the next client or the take-back.
+    private var readerStoppedForIdle = false
     private var steppedAsideForSleep = false
     private var idleSince: MonotonicInstant?
     private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
@@ -803,7 +809,7 @@ final class VirtualDeviceEngine {
                 removeFormatListener()
                 procA = nil; procB = nil; hogged = false; nonMixable = false
                 tearDownDAC()
-                steppedAside = false; steppedAsideForSleep = false
+                steppedAside = false; steppedAsideForSleep = false; readerStoppedForIdle = false
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
                 if !shouldStop, !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
@@ -928,6 +934,7 @@ final class VirtualDeviceEngine {
                 volume.softwareVolumeChanged()
             }
             if let r = resumeInfo { resumeInfo = nil; resumeFromIdle(r.info, at: r.at) }
+            if steppedAside, !inRoutine { syncIdleReader() }
             if !steppedAside, !inRoutine, !playing, let since = idleSince, releaseWhenIdleCached {
                 if now.timeIntervalSince(since) >= idleLimitCached { stepAside(after: idleLimitCached) }
             }
@@ -1115,7 +1122,7 @@ final class VirtualDeviceEngine {
             self.renderA(inInput, inTime)
         }
         guard st == noErr, let proc else { log("IOProc A: \(st)"); return false }
-        procA = proc
+        procA = proc; readerStoppedForIdle = false
         log("A: output streams off: \(CA.streamUsageOff(ls, proc, kAudioObjectPropertyScopeOutput))")
         st = AudioDeviceStart(ls, proc)
         log("start A: \(st)")
@@ -1561,6 +1568,7 @@ final class VirtualDeviceEngine {
             AudioDeviceDestroyIOProcID(ls, p)
             procA = nil
         }
+        readerStoppedForIdle = false
         tearDownDAC()
         clearMusicOnly()
         setReportedLatency(0)
@@ -2617,6 +2625,42 @@ final class VirtualDeviceEngine {
         probeAfterStepAside()
         othersToDACWhileIdle()
         refreshReportedLatency()
+        syncIdleReader()
+    }
+
+    /// While stepped aside A reads the virtual device only for the other apps (ch 3-4 -> others.ring).
+    /// With no other client running IO it has nothing to read, and a running input IOProc makes macOS
+    /// ignore "Hey Siri". So: stop A then, start it when another client's IO starts. Plug-in 1.4.2+
+    /// ('LSio'); an older one keeps A running as before.
+    private func syncIdleReader() {
+        guard steppedAside, let pA = procA, ls != 0 else { return }
+        guard let others = othersRunningIO() else { return }
+        if others == 0, !readerStoppedForIdle {
+            let st = AudioDeviceStop(ls, pA)
+            readerStoppedForIdle = st == noErr
+            log("idle: no other client runs IO on the virtual device; IOProc A stopped (\(st)) so macOS doesn't see a recording app")
+        } else if others > 0, readerStoppedForIdle {
+            startIdleReader("another client runs IO (\(others))")
+        }
+    }
+
+    /// Start A again (take-back, another client's IO). IOProc A was only stopped, never destroyed.
+    @discardableResult
+    private func startIdleReader(_ why: String) -> Bool {
+        guard readerStoppedForIdle else { return true }
+        guard let pA = procA, ls != 0 else { readerStoppedForIdle = false; return false }
+        let st = AudioDeviceStart(ls, pA)
+        log("IOProc A started again (\(why)): \(st)")
+        if st == noErr { readerStoppedForIdle = false }
+        return st == noErr
+    }
+
+    private func othersRunningIO() -> Int? {
+        var a = CA.addr(Self.kOthersIO)
+        guard ls != 0, AudioObjectHasProperty(ls, &a) else { return nil }
+        var v: Unmanaged<CFPropertyList>?; var z = UInt32(MemoryLayout<CFPropertyList?>.size)
+        guard AudioObjectGetPropertyData(ls, &a, 0, nil, &z, &v) == noErr, let n = v?.takeRetainedValue() as? NSNumber else { return nil }
+        return n.intValue
     }
 
     /// While stepped aside the DAC is free and Music is idle: other apps play on it (shared, mixable),
@@ -2650,6 +2694,8 @@ final class VirtualDeviceEngine {
     /// engine runs). False if the DAC can't be set up.
     private func takeBackDAC() -> Bool {
         if !isAttached() { attach(true) }
+        // the take-back reads Music's moments (dropped) and the rewind assumes A runs
+        if !startIdleReader("take-back") { log("IOProc A would not start; setting up again"); return false }
         let d0 = CA.defaultOutput()
         let picked = d0 != ls && d0 != 0 ? d0 : nil
         if let p = picked { defaultBefore = p; log("default output was set to \(CA.string(p, kAudioObjectPropertyName)) while stepped aside") }

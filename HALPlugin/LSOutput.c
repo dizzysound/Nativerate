@@ -248,6 +248,12 @@ static const AudioObjectPropertySelector	kLS_Hold						= 'LShd';
 //	or at the next boot, and nothing would play out. Cleared when that process stops being a client.
 //	Never the default input (the loopback) or the system (alert sounds) device.
 static const AudioObjectPropertySelector	kLS_Attached					= 'LSac';
+//	Others running IO ('LSio', CFNumber, read-only; 1.4.2): how many clients of this device have IO
+//	running (StartIO without StopIO) and are not the attached renderer's process. The renderer's own
+//	loopback read can't tell its own IO from other apps' in kAudioDevicePropertyDeviceIsRunningSomewhere;
+//	this can, so it may stop that read while nobody else plays (macOS ignores "Hey Siri" while a
+//	non-eligible app reads an input). Notified when the count changes.
+static const AudioObjectPropertySelector	kLS_OthersIO					= 'LSio';
 static _Atomic pid_t						gAttached_PID					= 0;
 static UInt64								gBlink_Gen						= 0;	//	guarded by gPlugIn_StateMutex
 //	Clients (per HAL client ID) and their processes. The HAL removes a process's clients during a
@@ -263,6 +269,8 @@ static _Atomic uint32_t						gClient_HighWater				= 0;
 static UInt32								gClient_Count					= 0;
 static UInt64								gAttached_RemovalSerial			= 0;	//	guarded by gClient_Mutex
 static pthread_mutex_t						gClient_Mutex					= PTHREAD_MUTEX_INITIALIZER;
+static _Atomic uint8_t						gClient_Running[kLS_MaxClients];	//	per slot: StartIO seen, no StopIO yet
+static _Atomic int32_t						gOthersIO_Published				= 0;
 #define										kHold_Action					1
 #define										kHold_TimeoutSec				15
 //	Lock order (never invert): gPlugIn_StateMutex -> gHold_Mutex -> gDevice_IOMutex.
@@ -951,6 +959,56 @@ static UInt32 LS_ClientsOf(pid_t inPID)	//	call with gClient_Mutex held
 	return theCount;
 }
 
+static int32_t LS_OthersRunningLocked(void)	//	call with gClient_Mutex held
+{
+	pid_t theAttached = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
+	int32_t theCount = 0;
+	UInt32 theLimit = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
+	if(theLimit > kLS_MaxClients) theLimit = kLS_MaxClients;
+	for(UInt32 i = 0; i < theLimit; ++i)
+	{
+		uint64_t theSlot = atomic_load_explicit(&gClient_Slots[i], memory_order_relaxed);
+		if((theSlot & kLS_ClientOccupied) && atomic_load_explicit(&gClient_Running[i], memory_order_relaxed)
+			&& ((pid_t)(theSlot & 0x7FFFFFFFULL)) != theAttached) ++theCount;
+	}
+	return theCount;
+}
+
+//	Recompute the count; if it changed since the last publication, tell the HAL (asynchronously, so
+//	no HAL lock is held). Never call with gClient_Mutex held.
+static void LS_PublishOthersIO(void)
+{
+	pthread_mutex_lock(&gClient_Mutex);
+	int32_t theNow = LS_OthersRunningLocked();
+	int32_t theWas = atomic_exchange_explicit(&gOthersIO_Published, theNow, memory_order_acq_rel);
+	pthread_mutex_unlock(&gClient_Mutex);
+	if(theNow == theWas) return;
+	static const AudioObjectPropertyAddress theAddress = { kLS_OthersIO, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+	AudioServerPlugInHostRef theHost = gPlugIn_Host;
+	if(theHost != NULL)
+	{
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ theHost->PropertiesChanged(theHost, kObjectID_Device, 1, &theAddress); });
+	}
+}
+
+static void LS_SetClientRunning(UInt32 inClientID, bool inRunning)
+{
+	pthread_mutex_lock(&gClient_Mutex);
+	UInt32 theLimit = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
+	if(theLimit > kLS_MaxClients) theLimit = kLS_MaxClients;
+	for(UInt32 i = 0; i < theLimit; ++i)
+	{
+		uint64_t theSlot = atomic_load_explicit(&gClient_Slots[i], memory_order_relaxed);
+		if((theSlot & kLS_ClientOccupied) && ((UInt32)(theSlot >> 32)) == inClientID)
+		{
+			atomic_store_explicit(&gClient_Running[i], inRunning ? 1 : 0, memory_order_relaxed);
+			break;
+		}
+	}
+	pthread_mutex_unlock(&gClient_Mutex);
+	LS_PublishOthersIO();
+}
+
 static void LS_ClearHoldsOnRelease(void)
 {
 	bool theUnfroze = false;
@@ -1047,6 +1105,7 @@ static void LS_ScheduleDetachCheckLocked(pid_t inPID)
 
 static void LS_ApplyAttachChange(pid_t inPID)
 {
+	LS_PublishOthersIO();
 	if(inPID == 0)
 	{
 		//	the renderer left (or died): mix everything again, no added latency, release any wedged hold/freeze
@@ -1120,6 +1179,7 @@ static OSStatus	NullAudio_AddDeviceClient(AudioServerPlugInDriverRef inDriver, A
 		{
 			if(theEmpty >= 0)
 			{
+				atomic_store_explicit(&gClient_Running[theEmpty], 0, memory_order_relaxed);
 				atomic_store_explicit(&gClient_Slots[theEmpty], LS_PackClient(inClientInfo->mClientID, inClientInfo->mProcessID), memory_order_release);
 				UInt32 theHigh = atomic_load_explicit(&gClient_HighWater, memory_order_relaxed);
 				if((UInt32)(theEmpty + 1) > theHigh)
@@ -1170,6 +1230,7 @@ static OSStatus	NullAudio_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver
 			if((theSlot & kLS_ClientOccupied) && ((UInt32)(theSlot >> 32)) == inClientInfo->mClientID)
 			{
 				atomic_store_explicit(&gClient_Slots[i], 0, memory_order_release);
+				atomic_store_explicit(&gClient_Running[i], 0, memory_order_relaxed);
 				if(gClient_Count > 0) --gClient_Count;
 				break;
 			}
@@ -1178,6 +1239,7 @@ static OSStatus	NullAudio_RemoveDeviceClient(AudioServerPlugInDriverRef inDriver
 		bool theLastOfAttached = theAttached != 0 && inClientInfo->mProcessID == theAttached && LS_ClientsOf(theAttached) == 0;
 		if(theLastOfAttached) LS_ScheduleDetachCheckLocked(inClientInfo->mProcessID);
 		pthread_mutex_unlock(&gClient_Mutex);
+		LS_PublishOthersIO();
 		os_log(gLog, "LSOutput: client %u (pid %d) removed%s", inClientInfo->mClientID, inClientInfo->mProcessID, theLastOfAttached ? "; the attached renderer's last" : "");
 	}
 
@@ -2603,6 +2665,7 @@ static Boolean	NullAudio_HasDeviceProperty(AudioServerPlugInDriverRef inDriver, 
 		case kLS_Status:
 		case kLS_Hold:
 		case kLS_Attached:
+		case kLS_OthersIO:
 		case kLS_MusicPID:
 		case kLS_Latency:
 			theAnswer = true;
@@ -2678,6 +2741,7 @@ static OSStatus	NullAudio_IsDevicePropertySettable(AudioServerPlugInDriverRef in
 		
 		case kAudioObjectPropertyCustomPropertyInfoList:
 		case kLS_Status:
+		case kLS_OthersIO:
 			*outIsSettable = false;
 			break;
 
@@ -2842,13 +2906,14 @@ static OSStatus	NullAudio_GetDevicePropertyDataSize(AudioServerPlugInDriverRef i
 			break;
 
 		case kAudioObjectPropertyCustomPropertyInfoList:
-			*outDataSize = 6 * sizeof(AudioServerPlugInCustomPropertyInfo);
+			*outDataSize = 7 * sizeof(AudioServerPlugInCustomPropertyInfo);
 			break;
 
 		case kLS_RateScalar:
 		case kLS_Status:
 		case kLS_Hold:
 		case kLS_Attached:
+		case kLS_OthersIO:
 		case kLS_MusicPID:
 		case kLS_Latency:
 			*outDataSize = sizeof(CFPropertyListRef);
@@ -3293,9 +3358,15 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 
 		case kAudioObjectPropertyCustomPropertyInfoList:
 			theNumberItemsToFetch = inDataSize / sizeof(AudioServerPlugInCustomPropertyInfo);
+			if(theNumberItemsToFetch > 7)
+			{
+				theNumberItemsToFetch = 7;
+			}
 			if(theNumberItemsToFetch > 6)
 			{
-				theNumberItemsToFetch = 6;
+				((AudioServerPlugInCustomPropertyInfo*)outData)[6].mSelector = kLS_OthersIO;
+				((AudioServerPlugInCustomPropertyInfo*)outData)[6].mPropertyDataType = kAudioServerPlugInCustomPropertyDataTypeCFPropertyList;
+				((AudioServerPlugInCustomPropertyInfo*)outData)[6].mQualifierDataType = kAudioServerPlugInCustomPropertyDataTypeNone;
 			}
 			if(theNumberItemsToFetch > 5)
 			{
@@ -3354,6 +3425,19 @@ static OSStatus	NullAudio_GetDevicePropertyData(AudioServerPlugInDriverRef inDri
 				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the attached pid");
 				SInt32 thePID = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
 				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &thePID);
+				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
+				*((CFPropertyListRef*)outData) = theNum;
+				*outDataSize = sizeof(CFPropertyListRef);
+			}
+			break;
+
+		case kLS_OthersIO:
+			{
+				FailWithAction(inDataSize < sizeof(CFPropertyListRef), theAnswer = kAudioHardwareBadPropertySizeError, Done, "LSOutput: no room for the others-IO count");
+				pthread_mutex_lock(&gClient_Mutex);
+				SInt32 theCount = LS_OthersRunningLocked();
+				pthread_mutex_unlock(&gClient_Mutex);
+				CFNumberRef theNum = CFNumberCreate(NULL, kCFNumberSInt32Type, &theCount);
 				FailWithAction(theNum == NULL, theAnswer = kAudioHardwareUnspecifiedError, Done, "LSOutput: CFNumberCreate failed");
 				*((CFPropertyListRef*)outData) = theNum;
 				*outDataSize = sizeof(CFPropertyListRef);
@@ -5109,8 +5193,6 @@ static OSStatus	NullAudio_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
 	//	So, work only needs to be done when the first client starts. All subsequent starts simply
 	//	increment the counter.
 	
-	#pragma unused(inClientID)
-	
 	//	declare the local variables
 	OSStatus theAnswer = 0;
 	
@@ -5164,6 +5246,7 @@ static OSStatus	NullAudio_StartIO(AudioServerPlugInDriverRef inDriver, AudioObje
 	
 	//	unlock the state lock
 	pthread_mutex_unlock(&gPlugIn_StateMutex);
+	if(theAnswer == 0) LS_SetClientRunning(inClientID, true);
 	
 Done:
 	return theAnswer;
@@ -5173,8 +5256,6 @@ static OSStatus	NullAudio_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjec
 {
 	//	This call tells the device that the client has stopped IO. The driver can stop the hardware
 	//	once all clients have stopped.
-	
-	#pragma unused(inClientID)
 	
 	//	declare the local variables
 	OSStatus theAnswer = 0;
@@ -5209,6 +5290,7 @@ static OSStatus	NullAudio_StopIO(AudioServerPlugInDriverRef inDriver, AudioObjec
 	
 	//	unlock the state lock
 	pthread_mutex_unlock(&gPlugIn_StateMutex);
+	if(theAnswer == 0) LS_SetClientRunning(inClientID, false);
 	
 Done:
 	return theAnswer;
