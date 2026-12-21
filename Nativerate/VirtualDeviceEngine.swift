@@ -322,6 +322,9 @@ final class VirtualDeviceEngine {
     private var steppedAside = false
     /// A was stopped (IOProc kept) while stepped aside and nobody else played; started again by the next client or the take-back.
     private var readerStoppedForIdle = false
+    private var idleListener: AudioObjectPropertyListenerBlock?   // wakes the loop on an 'LSio' change while A is stopped
+    private var idleListenerObj: AudioObjectID = 0
+    private var lastOthersStarts = -1   // 'LSio' start counter when A was stopped; a change = an app started IO since
     private var steppedAsideForSleep = false
     private var idleSince: MonotonicInstant?
     private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
@@ -1569,6 +1572,7 @@ final class VirtualDeviceEngine {
             procA = nil
         }
         readerStoppedForIdle = false
+        removeOthersIOListener()
         tearDownDAC()
         clearMusicOnly()
         setReportedLatency(0)
@@ -2634,33 +2638,62 @@ final class VirtualDeviceEngine {
     /// ('LSio'); an older one keeps A running as before.
     private func syncIdleReader() {
         guard steppedAside, let pA = procA, ls != 0 else { return }
-        guard let others = othersRunningIO() else { return }
-        if others == 0, !readerStoppedForIdle {
+        guard let (others, starts) = othersRunningIO() else { return }
+        if readerStoppedForIdle {
+            // A start counter that moved means an app started IO since A stopped, even if it has stopped
+            // again by now (a short sound between two ticks): start A so what follows is read.
+            if others > 0 || starts != lastOthersStarts {
+                startIdleReader("another client ran IO (\(others) now, starts \(lastOthersStarts) -> \(starts))")
+            }
+        } else if others == 0 {
             let st = AudioDeviceStop(ls, pA)
             readerStoppedForIdle = st == noErr
+            lastOthersStarts = starts
+            if st == noErr { listenForOthersIO() }
             log("idle: no other client runs IO on the virtual device; IOProc A stopped (\(st)) so macOS doesn't see a recording app")
-        } else if others > 0, readerStoppedForIdle {
-            startIdleReader("another client runs IO (\(others))")
         }
+    }
+
+    /// While A is stopped a change of 'LSio' wakes the engine loop at once, so the first sound of another
+    /// app waits for an IOProc start, not for the next 0.25 s tick. (Audio the HAL moved before A runs
+    /// again is not replayed: a sound shorter than that start is lost.)
+    private func listenForOthersIO() {
+        removeOthersIOListener()
+        var a = CA.addr(Self.kOthersIO)
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.inboxLock.lock(); self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+        }
+        if AudioObjectAddPropertyListenerBlock(ls, &a, listenerQueue, block) == noErr { idleListener = block; idleListenerObj = ls }
+    }
+
+    private func removeOthersIOListener() {
+        guard let block = idleListener else { return }
+        var a = CA.addr(Self.kOthersIO)
+        AudioObjectRemovePropertyListenerBlock(idleListenerObj, &a, listenerQueue, block)
+        idleListener = nil; idleListenerObj = 0
     }
 
     /// Start A again (take-back, another client's IO). IOProc A was only stopped, never destroyed.
     @discardableResult
     private func startIdleReader(_ why: String) -> Bool {
         guard readerStoppedForIdle else { return true }
-        guard let pA = procA, ls != 0 else { readerStoppedForIdle = false; return false }
+        guard let pA = procA, ls != 0 else { readerStoppedForIdle = false; removeOthersIOListener(); return false }
         let st = AudioDeviceStart(ls, pA)
         log("IOProc A started again (\(why)): \(st)")
-        if st == noErr { readerStoppedForIdle = false }
+        if st == noErr { readerStoppedForIdle = false; removeOthersIOListener() }
         return st == noErr
     }
 
-    private func othersRunningIO() -> Int? {
+    /// 'LSio': low 16 bits = clients (not ours) with IO running; high bits = how many IO starts by others
+    /// the plug-in has seen (wraps), so a start and stop between two reads still shows.
+    private func othersRunningIO() -> (running: Int, starts: Int)? {
         var a = CA.addr(Self.kOthersIO)
         guard ls != 0, AudioObjectHasProperty(ls, &a) else { return nil }
         var v: Unmanaged<CFPropertyList>?; var z = UInt32(MemoryLayout<CFPropertyList?>.size)
         guard AudioObjectGetPropertyData(ls, &a, 0, nil, &z, &v) == noErr, let n = v?.takeRetainedValue() as? NSNumber else { return nil }
-        return n.intValue
+        let x = n.intValue
+        return (x & 0xFFFF, (x >> 16) & 0x7FFF)
     }
 
     /// While stepped aside the DAC is free and Music is idle: other apps play on it (shared, mixable),

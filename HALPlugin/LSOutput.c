@@ -252,7 +252,9 @@ static const AudioObjectPropertySelector	kLS_Attached					= 'LSac';
 //	running (StartIO without StopIO) and are not the attached renderer's process. The renderer's own
 //	loopback read can't tell its own IO from other apps' in kAudioDevicePropertyDeviceIsRunningSomewhere;
 //	this can, so it may stop that read while nobody else plays (macOS ignores "Hey Siri" while a
-//	non-eligible app reads an input). Notified when the count changes.
+//	non-eligible app reads an input). Notified when the value changes.
+//	Value = count | (starts << 16): starts counts those clients' StartIO calls (15 bits, wraps), so a
+//	start and stop between two reads still shows.
 static const AudioObjectPropertySelector	kLS_OthersIO					= 'LSio';
 static _Atomic pid_t						gAttached_PID					= 0;
 static UInt64								gBlink_Gen						= 0;	//	guarded by gPlugIn_StateMutex
@@ -271,6 +273,7 @@ static UInt64								gAttached_RemovalSerial			= 0;	//	guarded by gClient_Mutex
 static pthread_mutex_t						gClient_Mutex					= PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint8_t						gClient_Running[kLS_MaxClients];	//	per slot: StartIO seen, no StopIO yet
 static _Atomic int32_t						gOthersIO_Published				= 0;
+static _Atomic uint32_t						gOthersIO_Starts				= 0;	//	StartIO calls by clients other than the attached renderer's process
 #define										kHold_Action					1
 #define										kHold_TimeoutSec				15
 //	Lock order (never invert): gPlugIn_StateMutex -> gHold_Mutex -> gDevice_IOMutex.
@@ -959,7 +962,7 @@ static UInt32 LS_ClientsOf(pid_t inPID)	//	call with gClient_Mutex held
 	return theCount;
 }
 
-static int32_t LS_OthersRunningLocked(void)	//	call with gClient_Mutex held
+static int32_t LS_OthersRunningLocked(void)	//	call with gClient_Mutex held; the count plus the start counter
 {
 	pid_t theAttached = atomic_load_explicit(&gAttached_PID, memory_order_acquire);
 	int32_t theCount = 0;
@@ -971,7 +974,7 @@ static int32_t LS_OthersRunningLocked(void)	//	call with gClient_Mutex held
 		if((theSlot & kLS_ClientOccupied) && atomic_load_explicit(&gClient_Running[i], memory_order_relaxed)
 			&& ((pid_t)(theSlot & 0x7FFFFFFFULL)) != theAttached) ++theCount;
 	}
-	return theCount;
+	return theCount | (int32_t)((atomic_load_explicit(&gOthersIO_Starts, memory_order_relaxed) & 0x7FFF) << 16);
 }
 
 //	Recompute the count; if it changed since the last publication, tell the HAL (asynchronously, so
@@ -1002,6 +1005,8 @@ static void LS_SetClientRunning(UInt32 inClientID, bool inRunning)
 		if((theSlot & kLS_ClientOccupied) && ((UInt32)(theSlot >> 32)) == inClientID)
 		{
 			atomic_store_explicit(&gClient_Running[i], inRunning ? 1 : 0, memory_order_relaxed);
+			if(inRunning && ((pid_t)(theSlot & 0x7FFFFFFFULL)) != atomic_load_explicit(&gAttached_PID, memory_order_acquire))
+				atomic_fetch_add_explicit(&gOthersIO_Starts, 1, memory_order_relaxed);
 			break;
 		}
 	}

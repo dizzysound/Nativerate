@@ -586,17 +586,20 @@ int main(int argc, char** argv)
             #define OTHERSIO() ({ CFNumberRef r_ = NULL; UInt32 z_ = sizeof r_; SInt32 c_ = -1; \
                 I->GetPropertyData(drv, kDev, 0, &io, 0, NULL, z_, &z_, &r_); \
                 if(r_) { CFNumberGetValue(r_, kCFNumberSInt32Type, &c_); CFRelease(r_); } c_; })
+            #define OTHERSRUN() (OTHERSIO() & 0xFFFF)
+            #define OTHERSSTARTS() ((OTHERSIO() >> 16) & 0x7FFF)
             I->AddDeviceClient(drv, kDev, &other);
-            CHECK(OTHERSIO() == 0, "'LSio' 0 before any IO");
+            CHECK(OTHERSRUN() == 0, "'LSio' 0 before any IO");
             CHECK(I->StartIO(drv, kDev, 2) == 0, "StartIO by the attached renderer");
-            CHECK(OTHERSIO() == 0, "'LSio' ignores the attached renderer's own IO");
+            CHECK(OTHERSRUN() == 0, "'LSio' ignores the attached renderer's own IO");
             CHECK(I->StartIO(drv, kDev, 1) == 0, "StartIO by another app");
-            CHECK(OTHERSIO() == 1, "'LSio' 1 while another app runs IO (%d)", (int)OTHERSIO());
+            CHECK(OTHERSRUN() == 1, "'LSio' 1 while another app runs IO (%d)", (int)OTHERSRUN());
             CHECK(I->StopIO(drv, kDev, 1) == 0, "StopIO by another app");
-            CHECK(OTHERSIO() == 0, "'LSio' 0 after it stops");
+            CHECK(OTHERSRUN() == 0, "'LSio' 0 after it stops");
+            CHECK(OTHERSSTARTS() == 1, "'LSio' start counter 1 after one start and stop by another app (%d): a short sound still shows", (int)OTHERSSTARTS());
             CHECK(I->StartIO(drv, kDev, 1) == 0, "StartIO by another app again");
             I->RemoveDeviceClient(drv, kDev, &other);
-            CHECK(OTHERSIO() == 0, "'LSio' 0 when that client is removed while running");
+            CHECK(OTHERSRUN() == 0, "'LSio' 0 when that client is removed while running");
             CHECK(I->StopIO(drv, kDev, 1) == 0, "StopIO of the removed client");
             CHECK(I->StopIO(drv, kDev, 2) == 0, "StopIO by the attached renderer");
             I->AddDeviceClient(drv, kDev, &other);
