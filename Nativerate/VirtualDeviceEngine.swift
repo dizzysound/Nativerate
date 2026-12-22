@@ -827,16 +827,24 @@ final class VirtualDeviceEngine {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
                         // keep the old handle running while setUp runs; destroy it after, whether the rebuild worked or not
-                        let oldProcA = procA
+                        // setUp() can find the device under a new id: the old callback stays registered on the old one
+                        let oldLS = ls, oldProcA = procA
                         procA = nil
                         let dropBefore = dropInput.load(ordering: .acquiring)
                         if oldProcA != nil { dropInput.store(1, ordering: .releasing) }  // only the new callback may write to the ring
+                        // false: the old callback may still be running
+                        func destroyOld() -> Bool {
+                            guard let p = oldProcA else { return true }
+                            let stop = AudioDeviceStop(oldLS, p), destroy = AudioDeviceDestroyIOProcID(oldLS, p)
+                            if stop == noErr || destroy == noErr || CA.string(oldLS, kAudioDevicePropertyDeviceUID) != Self.deviceUID { return true }
+                            log("old IOProc A not removed: stop \(stop), destroy \(destroy)")
+                            return false
+                        }
                         if setUp(keepInputClosed: oldProcA != nil) {
-                            if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
-                            dropInput.store(0, ordering: .releasing)
+                            if destroyOld() { dropInput.store(0, ordering: .releasing) }  // two writers would corrupt the ring
                         } else {
                             // failed rebuild: the retry makes a new callback, so the old one goes (two would write the ring)
-                            if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
+                            _ = destroyOld()
                             dropInput.store(dropBefore, ordering: .releasing)  // the retry starts from the state before the wake
                             steppedAside = false // or checkDevicesAndMusic never retries
                             missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
