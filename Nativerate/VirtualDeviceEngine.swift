@@ -1065,7 +1065,8 @@ final class VirtualDeviceEngine {
         // before the default moves here: no other app's audio may reach Music's channels meanwhile
         guard syncMusicOnly(allowBeforeStart: true) else {
             log("music only: couldn't isolate Music; not moving the default output")
-            attach(false)
+            // a crash or rebuild can have left the default on the virtual device, which nothing reads now: hand it back first
+            if CA.defaultOutput() == ls { tearDown(restoreDefault: true, resumeMusic: false) } else { attach(false) }
             if wasPlaying { playChecked(allowDuringStop: true) }
             return false
         }
