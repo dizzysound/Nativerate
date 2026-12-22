@@ -826,7 +826,7 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-                        // keep the old handle running until setUp succeeds; destroy it only then, so a failed rebuild keeps the old callback and retry path
+                        // keep the old handle running while setUp runs; destroy it after, whether the rebuild worked or not
                         let oldProcA = procA
                         procA = nil
                         let dropBefore = dropInput.load(ordering: .acquiring)
@@ -835,7 +835,10 @@ final class VirtualDeviceEngine {
                             if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
                             dropInput.store(0, ordering: .releasing)
                         } else {
-                            dropInput.store(dropBefore, ordering: .releasing)  // failed rebuild: the retry path starts from the state before the wake
+                            // failed rebuild: the retry makes a new callback, so the old one goes (two would write the ring)
+                            if let p = oldProcA { AudioDeviceStop(ls, p); AudioDeviceDestroyIOProcID(ls, p) }
+                            dropInput.store(dropBefore, ordering: .releasing)  // the retry starts from the state before the wake
+                            steppedAside = false // or checkDevicesAndMusic never retries
                             missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
                         }
                     }
@@ -1053,6 +1056,18 @@ final class VirtualDeviceEngine {
             dacBusyAtSetUp = true
             return false
         }
+        // read before attaching: coreaudiod may move the default as soon as the device is eligible
+        if CA.defaultOutput() != ls { defaultBefore = CA.defaultOutput() }
+        attach(true)
+        // before the default moves here (no other app's audio may reach Music's channels meanwhile) and
+        // before Music is touched: a failed check, retried every 5 s, leaves playback alone
+        guard syncMusicOnly(allowBeforeStart: true) else {
+            log("music only: couldn't isolate Music; not moving the default output")
+            // a crash or rebuild can have left the default on the virtual device, which nothing reads now:
+            // hand it back, pausing and resuming Music only in that case
+            tearDown(restoreDefault: true, resumeMusic: CA.defaultOutput() == ls)
+            return false
+        }
         let wasPlaying = musicPlaying()
         if wasPlaying {
             _ = scripts.pause()
@@ -1061,17 +1076,7 @@ final class VirtualDeviceEngine {
         // a play while the DAC comes up (up to 12 s) waits at the gate
         playing = false
         gatePending = true; gateMarkedAt = nil; gate.store(1, ordering: .releasing); trimIdle.store(1, ordering: .releasing)
-        attach(true)
-        // before the default moves here: no other app's audio may reach Music's channels meanwhile
-        guard syncMusicOnly(allowBeforeStart: true) else {
-            log("music only: couldn't isolate Music; not moving the default output")
-            // a crash or rebuild can have left the default on the virtual device, which nothing reads now: hand it back first
-            if CA.defaultOutput() == ls { tearDown(restoreDefault: true, resumeMusic: false) } else { attach(false) }
-            if wasPlaying { playChecked(allowDuringStop: true) }
-            return false
-        }
         UserDefaults.standard.set(true, forKey: Self.ownsOutputKey)
-        if CA.defaultOutput() != ls { defaultBefore = CA.defaultOutput() }
         if CA.defaultOutput() != ls { log("default output -> virtual device: \(CA.setDefaultOutput(ls))") }
         guard startLS(), setUpDAC(d) else {
             tearDown(restoreDefault: true, resumeMusic: wasPlaying)
@@ -1679,7 +1684,7 @@ final class VirtualDeviceEngine {
     /// other apps still mix into Music (logged once; the Bit-perfect check says so).
     /// `allowBeforeStart`: set-up calls this before IOProc A exists, and writes even if the cached
     /// value matches (a restarted coreaudiod or plug-in holds 0 again).
-    /// False when the plug-in has 'LSmx' but it couldn't be set.
+    /// False when the plug-in has 'LSmx' but the value couldn't be set and read back.
     @discardableResult
     private func syncMusicOnly(allowBeforeStart: Bool = false) -> Bool {
         guard ls != 0, allowBeforeStart || procA != nil else { return false }
@@ -1696,12 +1701,15 @@ final class VirtualDeviceEngine {
         let st = CA.setCFNumber(ls, Self.kMusicOnly, NSNumber(value: want))
         var readback = CA.cfNumberInt32(ls, Self.kMusicOnly)
         // the HAL may hand the write to coreaudiod after the call returns: allow up to 100 ms
-        for _ in 0..<10 where st == noErr && readback != nil && readback != want {
+        for _ in 0..<10 where st == noErr && readback != want {
             Thread.sleep(forTimeInterval: 0.01)
             readback = CA.cfNumberInt32(ls, Self.kMusicOnly)
         }
         log("music only: 'LSmx' = \(want) (\(want == getpid() ? "Music isn't running: every app goes to the other-apps path" : "Music"); was \(musicOnlyPID)): \(st), reads \(readback.map(String.init) ?? "nothing")")
-        guard st == noErr, readback == nil || readback == want else { return false }
+        guard st == noErr, readback == want else {
+            if st == noErr { musicOnlyPID = -1 } // the write may have landed: don't trust the cache, write again
+            return false
+        }
         musicOnlyPID = want
         return true
     }
