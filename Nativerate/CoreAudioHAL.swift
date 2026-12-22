@@ -349,6 +349,15 @@ enum CA {
         }
     }
 
+    /// Reads a CFNumber custom property back; nil if the read fails or the value isn't a number.
+    static func cfNumberInt32(_ d: AudioObjectID, _ sel: AudioObjectPropertySelector) -> Int32? {
+        var a = addr(sel)
+        var v: Unmanaged<CFPropertyList>?
+        var z = UInt32(MemoryLayout<Unmanaged<CFPropertyList>?>.size)
+        guard AudioObjectGetPropertyData(d, &a, 0, nil, &z, &v) == noErr, let n = v?.takeRetainedValue() as? NSNumber else { return nil }
+        return n.int32Value
+    }
+
     /// The plug-in's custom properties take a CFPropertyListRef.
     static func setScalar(_ d: AudioObjectID, _ s: Double, _ sel: AudioObjectPropertySelector) -> OSStatus {
         setCFNumber(d, sel, s as NSNumber)

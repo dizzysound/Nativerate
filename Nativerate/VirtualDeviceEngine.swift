@@ -1063,7 +1063,12 @@ final class VirtualDeviceEngine {
         gatePending = true; gateMarkedAt = nil; gate.store(1, ordering: .releasing); trimIdle.store(1, ordering: .releasing)
         attach(true)
         // before the default moves here: no other app's audio may reach Music's channels meanwhile
-        syncMusicOnly()
+        guard syncMusicOnly(allowBeforeStart: true) else {
+            log("music only: couldn't isolate Music; not moving the default output")
+            attach(false)
+            if wasPlaying { playChecked(allowDuringStop: true) }
+            return false
+        }
         UserDefaults.standard.set(true, forKey: Self.ownsOutputKey)
         if CA.defaultOutput() != ls { defaultBefore = CA.defaultOutput() }
         if CA.defaultOutput() != ls { log("default output -> virtual device: \(CA.setDefaultOutput(ls))") }
@@ -1671,21 +1676,33 @@ final class VirtualDeviceEngine {
     /// 'LSmx' = Music's pid while the engine plays; our own pid while Music isn't running (no client
     /// of ours plays into the device, so every app goes to the speakers). Plug-in older than 1.1.4:
     /// other apps still mix into Music (logged once; the Bit-perfect check says so).
-    private func syncMusicOnly() {
-        guard procA != nil, ls != 0 else { return }
+    /// `allowBeforeStart`: set-up calls this before IOProc A exists, and writes even if the cached
+    /// value matches (a restarted coreaudiod or plug-in holds 0 again).
+    /// False when the plug-in has 'LSmx' but it couldn't be set.
+    @discardableResult
+    private func syncMusicOnly(allowBeforeStart: Bool = false) -> Bool {
+        guard ls != 0, allowBeforeStart || procA != nil else { return false }
         var a = CA.addr(Self.kMusicOnly)
         guard AudioObjectHasProperty(ls, &a) else {
             if !musicOnlyMissingLogged {
                 musicOnlyMissingLogged = true
                 log("virtual device has no 'LSmx' (plug-in older than 1.1.4): other apps mix into Music; update it from the menu")
             }
-            return
+            return true
         }
         let want: pid_t = musicRunning() && musicPID > 0 ? musicPID : getpid()
-        guard want != musicOnlyPID else { return }
+        guard allowBeforeStart || want != musicOnlyPID else { return true }
         let st = CA.setCFNumber(ls, Self.kMusicOnly, NSNumber(value: want))
-        log("music only: 'LSmx' = \(want) (\(want == getpid() ? "Music isn't running: every app goes to the other-apps path" : "Music"); was \(musicOnlyPID)): \(st)")
-        if st == noErr { musicOnlyPID = want }
+        var readback = CA.cfNumberInt32(ls, Self.kMusicOnly)
+        // the HAL may hand the write to coreaudiod after the call returns: allow up to 100 ms
+        for _ in 0..<10 where st == noErr && readback != nil && readback != want {
+            Thread.sleep(forTimeInterval: 0.01)
+            readback = CA.cfNumberInt32(ls, Self.kMusicOnly)
+        }
+        log("music only: 'LSmx' = \(want) (\(want == getpid() ? "Music isn't running: every app goes to the other-apps path" : "Music"); was \(musicOnlyPID)): \(st), reads \(readback.map(String.init) ?? "nothing")")
+        guard st == noErr, readback == nil || readback == want else { return false }
+        musicOnlyPID = want
+        return true
     }
 
     private func clearMusicOnly() {
@@ -2655,6 +2672,7 @@ final class VirtualDeviceEngine {
         if let p = picked { defaultBefore = p; log("default output was set to \(CA.string(p, kAudioObjectPropertyName)) while stepped aside") }
         let dacOK = dac != 0 && CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID
         guard let d = selectedDAC() ?? picked ?? (dacOK ? dac : chooseDAC()) else { log("no output device to play to"); return false }
+        _ = syncMusicOnly()
         reclaimDefault()
         // other apps were on the DAC while idle: off it before it's taken (setUpDAC refuses a DAC
         // another client still plays to); setUpDAC puts them back where Other apps and alerts says
