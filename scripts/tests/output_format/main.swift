@@ -808,5 +808,74 @@ do {
     checkTrue("silence: one nonzero sample keeps the buffer dithered", t16.dropLast().contains { $0 != 0 })
 }
 
+// clock readiness: polls every 10 ms, as waitUntilReady does
+do {
+    typealias P = ClockReadinessPolicy
+    let nominal = 96000.0
+    /// The first ready verdict within `seconds` of steady running, and when it came.
+    func firstReady(_ seconds: Double, _ actual: (Double) -> Double?) -> (at: Double, reason: P.Reason)? {
+        var p = P()
+        for i in 0...Int((seconds * 100).rounded()) {
+            let t = Double(i) / 100
+            if case .ready(let r) = p.evaluate(actual: actual(t), nominal: nominal, steadyFor: t) { return (t, r) }
+        }
+        return nil
+    }
+    let none = firstReady(3) { _ in nil }
+    check("clock: no measurement is ready at 2 s", none?.at, 2.0)
+    check("clock: no measurement reason", none?.reason, .unmeasured)
+    let exact = firstReady(3) { _ in nominal }
+    check("clock: nominal-only is ready at 2 s", exact?.at, 2.0)
+    check("clock: nominal-only reason", exact?.reason, .nominalOnly)
+    let good = firstReady(3) { _ in nominal * 1.0002 }
+    check("clock: a good measurement is ready at 0.5 s", good?.at, 0.5)
+    check("clock: a good measurement reason", good?.reason, .measured(deviationPPM: 200))
+    check("clock: in tolerance from 0.7 s settles 0.1 s more", firstReady(3) { $0 < 0.695 ? nominal * 1.02 : nominal * 1.0002 }?.at, 0.8)
+    for (name, factor) in [("+6%", 1.06), ("+1%", 1.01)] {
+        check("clock: \(name) is never ready in 2 s", firstReady(2) { _ in nominal * factor }?.at, nil)
+        check("clock: \(name) is never ready in 5 s", firstReady(5) { _ in nominal * factor }?.at, nil)
+    }
+    // -6% closing linearly on +200 ppm over 3 s
+    let converging = firstReady(6) { t in nominal * (t < 3 ? 0.94 + (0.0602 * t / 3) : 1.0002) }
+    checkTrue("clock: a converging clock is ready only once in tolerance", converging.map { $0.at > 2.7 && $0.at < 3.2 } ?? false)
+    var p = P()
+    _ = p.evaluate(actual: nominal * 1.01, nominal: nominal, steadyFor: 1)
+    check("clock: a reading that goes away stays deviant", p.evaluate(actual: nil, nominal: nominal, steadyFor: 5), .deviant(deviationPPM: 10000))
+
+    let off = P.Verdict.deviant(deviationPPM: 10000)
+    check("off-rate: steady, not before 12 s", P.continuesOffRate(off, steadyFor: 11.9, elapsed: 11.9, timeout: 12), false)
+    check("off-rate: steady, continues at the first 12 s timeout", P.continuesOffRate(off, steadyFor: 11.9, elapsed: 12, timeout: 12), true)
+    check("off-rate: a shorter timeout continues at its end", P.continuesOffRate(off, steadyFor: 7, elapsed: 8, timeout: 8), true)
+    check("off-rate: in the 90 s wait, continues once steady and 12 s in", P.continuesOffRate(off, steadyFor: 2, elapsed: 12, timeout: 90), true)
+    check("off-rate: a DAC that keeps stopping goes on waiting", P.continuesOffRate(off, steadyFor: 1.2, elapsed: 12, timeout: 12), false)
+    check("off-rate: waiting is not off-rate", P.continuesOffRate(.waiting, steadyFor: 12, elapsed: 12, timeout: 12), false)
+}
+
+// retired IOProcs: nothing else may write while one is left
+do {
+    typealias R = RetiredIOProcs<Int>
+    check("retire: stopped is removed", R.isRemoved(stop: noErr, destroy: -1, stillOurDevice: true), true)
+    check("retire: destroyed is removed", R.isRemoved(stop: -1, destroy: noErr, stillOurDevice: true), true)
+    check("retire: a device that is gone is removed", R.isRemoved(stop: -1, destroy: -1, stillOurDevice: false), true)
+    check("retire: both failed on our device stays", R.isRemoved(stop: -1, destroy: -1, stillOurDevice: true), false)
+    var r = R()
+    check("retire: a failure is kept", r.retire(1) { _ in false }, false)
+    check("retire: a second one joins it", r.retire(2) { $0 == 2 }, false)
+    check("retire: only the stuck one is left", r.pending, [1])
+    check("retire: the retry clears it", r.retry { _ in true }, true)
+    _ = r.retire(3) { _ in false }
+    r.clear()
+    check("retire: a coreaudiod restart clears", r.isClear, true)
+}
+
+// clock steering
+check("LSrs: unchanged is not pushed", ClockScalarPolicy.shouldPush(1.0001, current: 1.0001), false)
+check("LSrs: under 0.1 ppm is not pushed", ClockScalarPolicy.shouldPush(1.00000005, current: 1), false)
+check("LSrs: 0.2 ppm is pushed", ClockScalarPolicy.shouldPush(1.0000002, current: 1), true)
+check("stamps: first is not a jump", ClockScalarPolicy.wentBackward(from: nil, to: 0, host: 0), false)
+check("stamps: forward or equal is fine", ClockScalarPolicy.wentBackward(from: (100, 100), to: 100, host: 101), false)
+check("stamps: sample time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 99, host: 101), true)
+check("stamps: host time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 101, host: 99), true)
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

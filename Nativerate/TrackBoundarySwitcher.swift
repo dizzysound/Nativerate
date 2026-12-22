@@ -323,9 +323,6 @@ enum DeviceFormat {
     // Measured on a Neumann MT 48 (track-boundary-switch/log.md in the private Nativerate-research repo): nominal rate and physical
     // format change ~60 ms after the switch, but the device stops, restarts (sometimes several
     // times) 1.1-1.7 s later, and the measured clock can start 6% off and converge over seconds.
-    static let steadyRunning: TimeInterval = 0.5
-    static let clockTolerance = 0.005 // measured rate within 0.5% of nominal
-    static let unmeasuredFallback: TimeInterval = 2 // accept steady running if the HAL never reports a measurement
     static let stallAfter: TimeInterval = 2.5
     static let stallStopped: TimeInterval = 0.25
     static let stallRestartInterval: TimeInterval = 1.5
@@ -343,16 +340,24 @@ enum DeviceFormat {
         return false
     }
 
+    private static func continueOffRate(_ ppm: Int?, after elapsed: TimeInterval, note: (String) -> Void) -> Bool {
+        note("[TrackBoundary] clock steady but off-rate (\(ppm.map { String($0) } ?? "?") ppm) after \(String(format: "%.1f", elapsed)) s; continuing")
+        return true
+    }
+
     /// Needs the device running (see SilentOutput) to ever return true.
     static func waitUntilReady(_ device: AudioObjectID, format: AudioStreamBasicDescription, checkBitDepth: Bool,
                                timeout: TimeInterval = TrackBoundarySwitcher.readyTimeout,
                                cancelled: () -> Bool = { false },
-                               stalled: () -> Void = {}) -> Bool {
+                               stalled: () -> Void = {},
+                               note: (String) -> Void = { print($0) }) -> Bool {
         let start = MonotonicInstant.now
         let deadline = start.addingTimeInterval(timeout)
         var runningSince: MonotonicInstant?
         var stoppedSince: MonotonicInstant?
-        var measured = false
+        var clock = ClockReadinessPolicy()
+        var verdict = ClockReadinessPolicy.Verdict.waiting
+        var lastDeviantPPM: Int?
         var starts = 0, restarts = 0
         var lastRestart = start
         var wasRunning = true // the device is usually running (our silent output) when the switch begins
@@ -376,31 +381,30 @@ enum DeviceFormat {
                 let since = runningSince ?? now
                 runningSince = since
                 let steadyFor = now.timeIntervalSince(since)
-                if let actual = actualSampleRate(device) {
-                    // right after a restart the HAL reports the nominal rate exactly, before measuring
-                    if actual != format.mSampleRate { measured = true }
-                    let deviation = abs(actual / format.mSampleRate - 1)
-                    if steadyFor >= steadyRunning,
-                       (measured && deviation <= clockTolerance) || steadyFor >= unmeasuredFallback {
-                        if restarts > 0 || starts > 3 {
-                            print("[TrackBoundary] ready after \(starts) starts, \(restarts) keep-alive restarts")
-                        }
-                        return true
-                    }
-                } else if steadyFor >= unmeasuredFallback {
-                    // Device does not report ActualSampleRate (or reports 0): accept steady running after fallback.
+                verdict = clock.evaluate(actual: actualSampleRate(device), nominal: format.mSampleRate, steadyFor: steadyFor)
+                if case .deviant(let ppm) = verdict { lastDeviantPPM = ppm }
+                if case .ready(let reason) = verdict {
                     if restarts > 0 || starts > 3 {
-                        print("[TrackBoundary] ready (unmeasured) after \(starts) starts, \(restarts) keep-alive restarts")
+                        print("[TrackBoundary] ready (\(reason)) after \(starts) starts, \(restarts) keep-alive restarts")
                     }
                     return true
                 }
+                if ClockReadinessPolicy.continuesOffRate(verdict, steadyFor: steadyFor, elapsed: now.timeIntervalSince(start), timeout: timeout) {
+                    return continueOffRate(lastDeviantPPM, after: now.timeIntervalSince(start), note: note)
+                }
             } else {
                 runningSince = nil
-                measured = false
+                clock = ClockReadinessPolicy()
+                verdict = .waiting
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
-        print("[TrackBoundary] not ready: matches=\(matches(device, format: format, checkBitDepth: checkBitDepth)) running=\(isRunning(device)) nominal=\(nominalSampleRate(device) ?? 0) actual=\(actualSampleRate(device) ?? 0) measured=\(measured) starts=\(starts) restarts=\(restarts) steadyFor=\(runningSince.map { String(format: "%.2f s", MonotonicInstant.now.timeIntervalSince($0)) } ?? "not running")")
+        // the deadline itself: a timeout under `offRateWait` ends here, not in the loop
+        if !cancelled(), let runningSince, isRunning(device),
+           ClockReadinessPolicy.continuesOffRate(verdict, steadyFor: MonotonicInstant.now.timeIntervalSince(runningSince), elapsed: timeout, timeout: timeout) {
+            return continueOffRate(lastDeviantPPM, after: MonotonicInstant.now.timeIntervalSince(start), note: note)
+        }
+        note("[TrackBoundary] not ready: matches=\(matches(device, format: format, checkBitDepth: checkBitDepth)) running=\(isRunning(device)) nominal=\(nominalSampleRate(device) ?? 0) actual=\(actualSampleRate(device) ?? 0) lastDeviantPPM=\(lastDeviantPPM.map { String($0) } ?? "none") starts=\(starts) restarts=\(restarts) steadyFor=\(runningSince.map { String(format: "%.2f s", MonotonicInstant.now.timeIntervalSince($0)) } ?? "not running")")
         return false
     }
 }

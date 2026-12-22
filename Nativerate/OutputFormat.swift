@@ -837,7 +837,97 @@ enum DACRateSync {
     }
 }
 
+/// When a DAC counts as ready after a format change, from how long it has been running at the target format
+/// and what the HAL says its clock does. One value per running stretch: a stop starts a new one.
+struct ClockReadinessPolicy {
+    static let steadyRunning: TimeInterval = 0.5
+    static let clockTolerance = 0.005 // measured rate within 0.5% of nominal
+    static let unmeasuredFallback: TimeInterval = 2 // accept steady running if the HAL never reports a measurement
+    static let inToleranceSettle: TimeInterval = 0.1
+    /// A steady clock that stays off-rate is waited for no longer than this: the longer waits are for a DAC
+    /// that keeps stopping.
+    static let offRateWait: TimeInterval = 12
+
+    enum Reason: Equatable { case measured(deviationPPM: Int), nominalOnly, unmeasured }
+    enum Verdict: Equatable { case waiting, deviant(deviationPPM: Int), ready(Reason) }
+
+    private var measured = false
+    private var deviantPPM: Int? // the last measurement was outside the tolerance
+    private var inToleranceSince: TimeInterval?
+
+    /// `actual`: the HAL's measured rate (nil: none). `steadyFor`: how long the device has been running.
+    mutating func evaluate(actual: Double?, nominal: Double, steadyFor: TimeInterval) -> Verdict {
+        // right after a restart the HAL reports the nominal rate exactly, before measuring
+        if let actual, actual != nominal { measured = true }
+        if let actual, measured {
+            let deviation = actual / nominal - 1
+            let ppm = Int((deviation * 1e6).rounded())
+            guard abs(deviation) <= Self.clockTolerance else {
+                deviantPPM = ppm
+                inToleranceSince = nil
+                return .deviant(deviationPPM: ppm)
+            }
+            deviantPPM = nil
+            let since = inToleranceSince ?? steadyFor
+            inToleranceSince = since
+            // the 1e-9 keeps a sum of poll intervals from falling just short
+            guard steadyFor >= Self.steadyRunning - 1e-9, steadyFor - since >= Self.inToleranceSettle - 1e-9 else { return .waiting }
+            return .ready(.measured(deviationPPM: ppm))
+        }
+        inToleranceSince = nil
+        // a reading that goes away does not clear a deviant one
+        if let deviantPPM { return .deviant(deviationPPM: deviantPPM) }
+        guard steadyFor >= Self.unmeasuredFallback - 1e-9 else { return .waiting }
+        return .ready(actual == nil ? .unmeasured : .nominalOnly)
+    }
+
+    /// Whether to stop waiting for a clock that runs steadily at the wrong rate and play anyway.
+    static func continuesOffRate(_ verdict: Verdict, steadyFor: TimeInterval, elapsed: TimeInterval, timeout: TimeInterval) -> Bool {
+        guard case .deviant = verdict else { return false }
+        return elapsed >= min(timeout, offRateWait) && steadyFor >= unmeasuredFallback
+    }
+}
+
+/// Old IOProcs that must be gone before another one may write to the ring: one that CoreAudio would not
+/// stop or destroy is kept and tried again.
+struct RetiredIOProcs<Handle> {
+    private(set) var pending: [Handle] = []
+    var isClear: Bool { pending.isEmpty }
+
+    /// Stopped, destroyed, or left on a device that is no longer the one it was registered on.
+    static func isRemoved(stop: OSStatus, destroy: OSStatus, stillOurDevice: Bool) -> Bool {
+        stop == noErr || destroy == noErr || !stillOurDevice
+    }
+
+    /// Adds `handle` and tries every pending one; true when none is left.
+    mutating func retire(_ handle: Handle, remove: (Handle) -> Bool) -> Bool {
+        pending.append(handle)
+        return retry(remove: remove)
+    }
+
+    mutating func retry(remove: (Handle) -> Bool) -> Bool {
+        pending.removeAll(where: remove)
+        return isClear
+    }
+
+    /// A restarted coreaudiod holds none of them.
+    mutating func clear() { pending = [] }
+}
+
 enum ClockScalarPolicy {
+    /// `'LSrs'` is written only when it moves by at least this (0.1 ppm).
+    static let minPushStep = 1e-7
+
+    static func shouldPush(_ next: Double, current: Double) -> Bool {
+        abs(next - current) >= minPushStep
+    }
+
+    /// A device's sample time or host time went backwards: its clock restarted.
+    static func wentBackward(from last: (sample: Double, host: Double)?, to sample: Double, host: Double) -> Bool {
+        guard let last else { return false }
+        return sample < last.sample || host < last.host
+    }
+
     /// `mRateScalar` stand-in for a DAC that reports none: host ticks per frame over the nominal
     /// ticks per frame (the definition LSOutput.c and the PLL phase extrapolation use). A clock
     /// that delivered more frames than nominal in `seconds` therefore reads below 1.0.
