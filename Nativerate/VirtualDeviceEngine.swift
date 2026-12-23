@@ -73,24 +73,32 @@ final class VirtualDeviceEngine {
     /// UIDs of DACs a teardown left non-mixable or hogged. Kept apart from `ownsOutputKey`: repairing
     /// one writes only that DAC and never moves the default output.
     private static let unrestoredDACsKey = "RendererUnrestoredDACs"
-    private static var unrestoredDACs: [String] {
-        get { UserDefaults.standard.stringArray(forKey: unrestoredDACsKey) ?? [] }
+    private static var unrestoredDACs: [UnrestoredDACs.Record] {
+        get {
+            UserDefaults.standard.data(forKey: unrestoredDACsKey)
+                .flatMap { try? JSONDecoder().decode([UnrestoredDACs.Record].self, from: $0) } ?? []
+        }
         set {
             if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: unrestoredDACsKey) }
-            else { UserDefaults.standard.set(newValue, forKey: unrestoredDACsKey) }
+            else { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: unrestoredDACsKey) }
         }
     }
 
-    private static func device(uid: String) -> AudioObjectID? {
-        UnrestoredDACs.device(uid: uid, listed: CA.devices(), uidOf: { CA.string($0, kAudioDevicePropertyDeviceUID) })
+    private static func lookup(uid: String) -> UnrestoredDACs.Lookup {
+        UnrestoredDACs.lookup(uid: uid, listed: CA.devices(), uidOf: { CA.string($0, kAudioDevicePropertyDeviceUID) })
     }
 
-    /// Nil when nothing is on record. A DAC that is no longer listed is dropped.
+    private static func device(uid: String) -> AudioObjectID? {
+        if case .found(let d) = lookup(uid: uid) { d } else { nil }
+    }
+
+    /// Nil when nothing is on record. A DAC that is gone is dropped.
     private static func repairUnrestoredDACs() -> String? {
         let before = unrestoredDACs
         guard !before.isEmpty else { return nil }
-        let left = UnrestoredDACs.repair(before, myPID: getpid(), device: { device(uid: $0) }, hogOwner: CA.hogOwner,
-                                         releaseHog: CA.releaseHog, setMixable: CA.setMixable)
+        let left = UnrestoredDACs.repair(before, myPID: getpid(), lookup: { lookup(uid: $0) }, hogOwner: CA.hogOwner,
+                                         releaseHog: CA.releaseHog, streams: { CA.streams($0, kAudioObjectPropertyScopeOutput) },
+                                         setMixable: { CA.setStreamMixable($0, preferredFormat: $1) })
         unrestoredDACs = left
         return "DAC left unrestored by an earlier stop: \(before.count - left.count) cleared, \(left.count) still to repair"
     }
@@ -263,6 +271,7 @@ final class VirtualDeviceEngine {
     private var dacUID = ""
     private var defaultBefore = AudioObjectID(0) // the default output before the engine took it; restored on stop
     private var dacOut = AudioStreamID(0)
+    private var dacOutIndex = 0 // of `dacOut` among the DAC's output streams; stream ids don't outlive a launch
     private var dacStreamStart = 0
     private var dacStreamChCount = 0
     private var dacStereo = (0, 1)
@@ -1333,6 +1342,7 @@ final class VirtualDeviceEngine {
         UserDefaults.standard.set(dacUID, forKey: Self.dacUIDKey)
         guard let selected = CA.selectPreferredOutputStream(d) else { log("DAC has no output stream"); return false }
         dacOut = selected.stream
+        dacOutIndex = CA.streams(d, kAudioObjectPropertyScopeOutput).firstIndex(of: dacOut) ?? 0
         dacStreamStart = selected.startChannel
         dacStreamChCount = selected.channelCount
         dacStereo = (selected.left, selected.right)
@@ -1868,17 +1878,20 @@ final class VirtualDeviceEngine {
         }
         // The owner now, not at set-up: another process can have taken the DAC since.
         var restored = true
+        var leftNonMixable = false
+        let prior = priorPhysicalFormat.flatMap { $0.stream == dacOut ? $0.format : nil }
         if nonMixable || hogged {
             let liveHog = CA.hogStatus(dac)
             let ownHog = liveHog == .owned(getpid())
             if nonMixable {
                 if ownHog || liveHog.isFreeOrUnsupported {
-                    let prior = priorPhysicalFormat.flatMap { $0.stream == dacOut ? $0.format : nil }
                     let st = CA.setStreamMixable(dacOut, preferredFormat: prior)
                     log("DAC mixable again: \(st)")
                     restored = st == noErr
+                    leftNonMixable = !restored
                 } else {
                     restored = false
+                    leftNonMixable = true
                     log("DAC left non-mixable: hog \(liveHog)")
                 }
             }
@@ -1892,9 +1905,10 @@ final class VirtualDeviceEngine {
         }
         // a later call has nothing left to restore: the record, not the flags, says it is still broken
         let uid = dacUID
-        let readsRestored = restored && Self.unrestoredDACs.contains(uid) && dacReadsRestored()
-        Self.unrestoredDACs = UnrestoredDACs.noted(Self.unrestoredDACs, uid: uid, restored: restored, readsRestored: readsRestored)
-        restored = restored && !Self.unrestoredDACs.contains(uid)
+        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, stream: leftNonMixable ? dacOutIndex : nil,
+                                                            prior: leftNonMixable ? prior.map(UnrestoredDACs.Format.init) : nil)
+        Self.unrestoredDACs = UnrestoredDACs.noted(Self.unrestoredDACs, uid: uid, failed: failed, reads: dacReadsRestored)
+        restored = restored && !Self.unrestoredDACs.contains { $0.uid == uid }
         nonMixable = false
         hogged = false
         priorPhysicalFormat = nil
@@ -1905,13 +1919,13 @@ final class VirtualDeviceEngine {
         return restored
     }
 
-    /// The DAC is still the one in `dacUID`, every output stream reads mixable and we don't hold it.
-    private func dacReadsRestored() -> Bool {
-        guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID, CA.hogOwner(dac) != getpid() else { return false }
+    /// The DAC is still the one in `dacUID`, we don't hold it, and the record's stream reads mixable.
+    private func dacReadsRestored(_ record: UnrestoredDACs.Record) -> Bool {
+        guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == record.uid, CA.hogOwner(dac) != getpid() else { return false }
+        guard let index = record.stream else { return true }
         let streams = CA.streams(dac, kAudioObjectPropertyScopeOutput)
-        return !streams.isEmpty && streams.allSatisfy {
-            CA.physicalFormat($0).map { $0.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 } ?? false
-        }
+        guard streams.indices.contains(index), let format = CA.physicalFormat(streams[index]) else { return false }
+        return format.mFormatFlags & kAudioFormatFlagIsNonMixable == 0
     }
 
     /// Every exit path: IO stopped, DAC mixable and released, scalar reset, default output restored.
@@ -1939,8 +1953,9 @@ final class VirtualDeviceEngine {
         func target() -> AudioObjectID? {
             let usual = Self.restoreTarget(before: defaultBefore, dac: dac, dacUID: dacUID, ls: ls, listed: CA.devices(), hasOutput: CA.hasOutput,
                                            uid: { CA.string($0, kAudioDevicePropertyDeviceUID) }, fallback: { Self.fallbackOutput(excluding: self.ls) })
-            let chosen = OutputRecovery.avoiding(dac: dac, dacRestored: dacRestored, target: usual,
-                                                 other: { Self.fallbackOutput(excluding: self.ls, and: self.dac) })
+            let chosen = OutputRecovery.avoiding(dac: dac, dacUID: dacUID, dacRestored: dacRestored, target: usual,
+                                                 uidOf: { CA.string($0, kAudioDevicePropertyDeviceUID) },
+                                                 other: { Self.fallbackOutput(excluding: self.ls, and: $0) })
             if chosen != usual { avoidedDAC = true }
             return chosen
         }
@@ -1991,7 +2006,7 @@ final class VirtualDeviceEngine {
             if ls != 0 { _ = waitPlain(isQuickQuit ? 0.5 : 2) { CA.defaultOutput() != self.ls } }
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden
             let now = CA.defaultOutput()
-            let outcome = FailedTakeBack.afterTeardown(myPID: getpid(), currentDefault: now, ls: ls, dac: dac, dacRestored: dacRestored,
+            let outcome = FailedTakeBack.afterTeardown(myPID: getpid(), currentDefault: now, ls: ls, dac: Self.device(uid: dacUID) ?? dac, dacRestored: dacRestored,
                                                        avoidedDAC: avoidedDAC, hogOwner: now != 0 ? CA.hogOwner(now) : -1)
             if outcome != .resume {
                 log("Music stays paused: no usable output after the teardown (\(outcome))")

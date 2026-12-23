@@ -733,10 +733,11 @@ enum OutputRecovery {
 
     /// Where a teardown puts the default output: not on a DAC it could not restore while there is
     /// another output.
-    static func avoiding(dac: AudioObjectID, dacRestored: Bool, target: AudioObjectID?,
-                         other: () -> AudioObjectID?) -> AudioObjectID? {
-        guard !dacRestored, target == dac else { return target }
-        return other() ?? target
+    /// The DAC is matched by UID too: it can come back under a new object id.
+    static func avoiding(dac: AudioObjectID, dacUID: String, dacRestored: Bool, target: AudioObjectID?,
+                         uidOf: (AudioObjectID) -> String, other: (AudioObjectID) -> AudioObjectID?) -> AudioObjectID? {
+        guard !dacRestored, let target, target == dac || (!dacUID.isEmpty && uidOf(target) == dacUID) else { return target }
+        return other(target) ?? target
     }
 
     /// The default output did not move in the last stop: move it, and write
@@ -1192,30 +1193,75 @@ struct PhysicalFormatSignature: Equatable {
 
 /// DACs a teardown left non-mixable or hogged, by device UID, until one reads right again.
 enum UnrestoredDACs {
-    /// The list after a teardown of `uid`. `readsRestored`: the device itself now reads mixable and not ours.
-    static func noted(_ list: [String], uid: String, restored: Bool, readsRestored: Bool) -> [String] {
+    struct Record: Codable, Equatable {
+        let uid: String
+        /// Index of the output stream to make mixable again. Nil: only the hog was left, write no format.
+        let stream: Int?
+        /// That stream's format from before the engine wrote one.
+        var prior: Format?
+    }
+
+    struct Format: Codable, Equatable {
+        let rate: Double
+        let formatID, flags, bytesPerPacket, framesPerPacket, bytesPerFrame, channels, bits: UInt32
+
+        init(_ f: AudioStreamBasicDescription) {
+            (rate, formatID, flags, bytesPerPacket) = (f.mSampleRate, f.mFormatID, f.mFormatFlags, f.mBytesPerPacket)
+            (framesPerPacket, bytesPerFrame, channels, bits) = (f.mFramesPerPacket, f.mBytesPerFrame, f.mChannelsPerFrame, f.mBitsPerChannel)
+        }
+
+        var description: AudioStreamBasicDescription {
+            AudioStreamBasicDescription(mSampleRate: rate, mFormatID: formatID, mFormatFlags: flags, mBytesPerPacket: bytesPerPacket,
+                                        mFramesPerPacket: framesPerPacket, mBytesPerFrame: bytesPerFrame,
+                                        mChannelsPerFrame: channels, mBitsPerChannel: bits, mReserved: 0)
+        }
+    }
+
+    enum Lookup: Equatable { case found(AudioObjectID), absent, unknown }
+
+    /// The list after a teardown of `uid`. `failed`: what this teardown could not restore; an earlier record
+    /// of the same stream stays, it has the older format. `reads`: the device itself now reads right.
+    static func noted(_ list: [Record], uid: String, failed: Record?, reads: (Record) -> Bool) -> [Record] {
         guard !uid.isEmpty else { return list }
-        if !restored { return list.contains(uid) ? list : list + [uid] }
-        return readsRestored ? list.filter { $0 != uid } : list
+        if let failed { return list.contains { $0.uid == uid && $0.stream == failed.stream } ? list : list + [failed] }
+        return list.filter { $0.uid != uid || !reads($0) }
     }
 
-    /// An empty UID matches nothing: a failed UID read is "" too.
-    static func device(uid: String, listed: [AudioObjectID], uidOf: (AudioObjectID) -> String) -> AudioObjectID? {
-        uid.isEmpty ? nil : listed.first { uidOf($0) == uid }
+    /// An empty UID matches nothing: a failed UID read is "" too. A failed device list is empty, so
+    /// that, or a device whose UID can't be read, does not show that `uid` is gone.
+    static func lookup(uid: String, listed: [AudioObjectID], uidOf: (AudioObjectID) -> String) -> Lookup {
+        guard !uid.isEmpty, !listed.isEmpty else { return .unknown }
+        var unread = false
+        for d in listed {
+            let u = uidOf(d)
+            if u == uid { return .found(d) }
+            unread = unread || u.isEmpty
+        }
+        return unread ? .unknown : .absent
     }
 
-    /// At launch: makes each listed DAC mixable and returns the ones still to repair. One that is gone is
-    /// dropped; one that another process holds, or whose owner can't be read, waits.
-    static func repair(_ list: [String], myPID: pid_t, device: (String) -> AudioObjectID?, hogOwner: (AudioObjectID) -> pid_t,
-                       releaseHog: (AudioObjectID) -> OSStatus, setMixable: (AudioObjectID) -> OSStatus) -> [String] {
-        list.filter { uid in
-            guard let d = device(uid) else { return false }
+    /// At launch: repairs each record and returns the ones still to repair. One whose DAC is gone is
+    /// dropped; one that can't be looked up, that another process holds, or whose owner can't be read, waits.
+    static func repair(_ list: [Record], myPID: pid_t, lookup: (String) -> Lookup, hogOwner: (AudioObjectID) -> pid_t,
+                       releaseHog: (AudioObjectID) -> OSStatus, streams: (AudioObjectID) -> [AudioStreamID],
+                       setMixable: (AudioStreamID, AudioStreamBasicDescription?) -> OSStatus) -> [Record] {
+        list.filter { record in
+            let d: AudioObjectID
+            switch lookup(record.uid) {
+            case .found(let id): d = id
+            case .absent: return false
+            case .unknown: return true
+            }
             var owner = hogOwner(d)
             if owner == myPID {
                 _ = releaseHog(d)
                 owner = hogOwner(d)
             }
-            return owner != -1 || setMixable(d) != noErr
+            if owner != -1 { return true }
+            guard let index = record.stream else { return false }
+            let all = streams(d)
+            if all.isEmpty { return true } // a failed read
+            return all.indices.contains(index) && setMixable(all[index], record.prior?.description) != noErr
         }
     }
 }
