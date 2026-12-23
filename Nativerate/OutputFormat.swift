@@ -704,16 +704,18 @@ enum PausedPlay {
 
 /// A Playing notice that waits to take the DAC back after a step-aside. Between willSleep and didWake it is
 /// held: a take-back then leaves the DAC's IO running into sleep, and it fails from then on. A notice held
-/// through a sleep may be old by the wake, so Music's live state decides whether it is still a Play.
+/// through a sleep may be old by the wake, so Music's live state decides whether it is still a Play, unless
+/// the engine paused Music itself (sleep arrived during the take-back).
 enum HeldPlay: Equatable {
     case take, hold, drop
 
-    static func crossedSleep<T: Comparable>(noticeAt: T, lastWakeAt: T?) -> Bool { false }
+    /// A notice from before the last wake, also one the engine reads only after it.
+    static func crossedSleep<T: Comparable>(noticeAt: T, lastWakeAt: T?) -> Bool { lastWakeAt.map { noticeAt <= $0 } ?? false }
 
     static func decide(asleep: Bool, heldForSleep: Bool, pausedByEngine: Bool,
                        liveState: @autoclosure () -> String?) -> HeldPlay {
         if asleep { return .hold }
-        return heldForSleep && !PausedPlay.isReal(liveState: liveState()) ? .drop : .take
+        return heldForSleep && !pausedByEngine && !PausedPlay.isReal(liveState: liveState()) ? .drop : .take
     }
 }
 
