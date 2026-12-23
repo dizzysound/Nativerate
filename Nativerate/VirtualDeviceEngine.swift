@@ -66,7 +66,8 @@ final class VirtualDeviceEngine {
     private static let ownsOutputKey = "RendererEngineOwnsOutput"
     private static let recoveryNoteKey = "RendererRecoveryNote"
     /// Set with `ownsOutputKey` when the DAC was restored and only the default output did not move: the
-    /// UID of the device it belongs on. Recovery then moves the default and writes no device format.
+    /// UID of the device it belongs on (empty: none was left). Recovery then moves the default and
+    /// writes no device format.
     private static let pendingDefaultKey = "RendererPendingDefault"
 
     /// After a crash or a kill: the HAL releases the hog, but the DAC stays in its non-mixable format
@@ -1855,9 +1856,9 @@ final class VirtualDeviceEngine {
             let stranded = ls != 0 && CA.defaultOutput() == ls
             attach(false)
             if stranded {
-                // with no DAC in this run, an earlier run's recovery state stays as it is
-                if dacRestored, dac != 0, let back = target() {
-                    UserDefaults.standard.set(CA.string(back, kAudioDevicePropertyDeviceUID), forKey: Self.pendingDefaultKey)
+                if let uid = OutputRecovery.pendingDefault(dacRestored: dacRestored, hasDAC: dac != 0,
+                                                          targetUID: target().map { CA.string($0, kAudioDevicePropertyDeviceUID) }) {
+                    UserDefaults.standard.set(uid, forKey: Self.pendingDefaultKey)
                 }
                 log("default output was not restored; keeping \(Self.ownsOutputKey) for recovery")
             } else {

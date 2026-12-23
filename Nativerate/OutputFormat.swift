@@ -683,6 +683,14 @@ enum OutputRecovery {
         let shouldClearOwnsOutput: Bool
     }
 
+    /// What a stop saves when the default output stayed on the virtual device. Nil: the next launch
+    /// needs the full recovery, or an earlier run's state stays (no DAC in this run). Empty: no output
+    /// was left to name, so the retry picks one.
+    static func pendingDefault(dacRestored: Bool, hasDAC: Bool, targetUID: @autoclosure () -> String?) -> String? {
+        guard dacRestored, hasDAC else { return nil }
+        return targetUID() ?? ""
+    }
+
     /// The last stop restored the DAC and only the default output did not move: move it, and write
     /// nothing to a device. A target that another process hogs waits for a later retry.
     static func retryDefault(
