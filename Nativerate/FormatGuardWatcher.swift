@@ -22,6 +22,9 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
         let dac: AudioObjectID
         let rate: Double
         let expectsHog: Bool
+        /// What was reported, and the state it was reported against: the engine checks both again.
+        let notice: FormatGuardNotice
+        let watched: FormatGuard
     }
 
     private var guardState = FormatGuard(ownPid: getpid())
@@ -49,7 +52,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// Any thread: nothing has changed the session or the notice since `generation`.
     func isCurrent(_ generation: Int) -> Bool { currentGeneration == generation }
 
-    private static func state(dac: AudioObjectID, stream: AudioStreamID, rate: Double, hogOwner: pid_t) -> DACState {
+    static func state(dac: AudioObjectID, stream: AudioStreamID, rate: Double, hogOwner: pid_t) -> DACState {
         let f = CA.physicalFormat(stream)
         return DACState(rate: rate, hogOwner: hogOwner, physicalBits: f?.mBitsPerChannel,
                         nonMixable: f.map { $0.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 })
@@ -158,7 +161,8 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             NSLog("format guard: not restoring, DAC hog %@", String(describing: status))
             return
         }
-        handler(RestoreRequest(generation: gen, dac: dac, rate: exp.rate, expectsHog: guardState.expectsHog))
+        handler(RestoreRequest(generation: gen, dac: dac, rate: exp.rate, expectsHog: guardState.expectsHog,
+                               notice: notice, watched: guardState))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {

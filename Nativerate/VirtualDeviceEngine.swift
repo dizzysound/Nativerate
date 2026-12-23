@@ -418,8 +418,8 @@ final class VirtualDeviceEngine {
     private let inputHeld = Atomic<Int>(0)    // 1: an old IOProc A may still be registered; A touches no buffer or ring
     private let dropInput = Atomic<Int>(0)    // 1: A doesn't fill the ring (inside a switch; Music is paused)  // listener -> engine: the DAC's format changed
     private var writtenFormat = AudioStreamBasicDescription()
-    /// The DAC's physical format as last confirmed (PhysicalFormatSignature): 0 while the engine is
-    /// changing it. A depth or mixability change can leave the virtual format as it was.
+    /// The DAC's physical format as last read by updateOutFormat() (PhysicalFormatSignature): 0 while
+    /// the engine is changing it. A depth or mixability change can leave the virtual format as it was.
     private let physicalSig = Atomic<Int>(0)
     private var formatListener: AudioObjectPropertyListenerBlock?
     private var listenedStream = AudioStreamID(0)
@@ -1305,7 +1305,8 @@ final class VirtualDeviceEngine {
 
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
     /// Never lets `ls` and `dac` diverge to mismatched sample rates.
-    private func applyRate(_ requestedRate: Float64) {
+    /// `mayWriteDAC` is asked right before each DAC write; a refused one is handled like a DAC error.
+    private func applyRate(_ requestedRate: Float64, mayWriteDAC: () -> Bool = { true }) {
         FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
         physicalSig.store(0, ordering: .releasing) // our own format write: not a change to react to
         let lsRates = CA.nominalRates(ls)
@@ -1336,7 +1337,9 @@ final class VirtualDeviceEngine {
         if let f = dacFormat(rate) {
             var pf = f
             var a = CA.addr(kAudioStreamPropertyPhysicalFormat)
-            let st = AudioObjectSetPropertyData(dacOut, &a, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &pf)
+            let st = mayWriteDAC()
+                ? AudioObjectSetPropertyData(dacOut, &a, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &pf)
+                : kAudioDevicePermissionsError
             log("DAC format -> \(CA.fmt(f)): \(st)")
             if st == noErr {
                 nonMixable = f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
@@ -1354,7 +1357,7 @@ final class VirtualDeviceEngine {
                 }
             }
         } else if CA.nominal(dac) != rate {
-            let nst = CA.setNominal(dac, rate)
+            let nst = mayWriteDAC() ? CA.setNominal(dac, rate) : kAudioDevicePermissionsError
             log("DAC has no listed format at \(rate) Hz; nominal rate -> \(nst)")
             if nst == noErr {
                 runUserScript(rate, bits: nil)
@@ -1462,6 +1465,7 @@ final class VirtualDeviceEngine {
                 outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
             }
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
+            physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing) // still notice a later change
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
@@ -1480,6 +1484,7 @@ final class VirtualDeviceEngine {
         guard !f.isMuted else {
             outFormat.store(f.asMuted.packed, ordering: .releasing)
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
+            physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing)
             log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
             return
         }
@@ -1631,6 +1636,12 @@ final class VirtualDeviceEngine {
             log("format guard: restore dropped, the DAC or its state changed")
             return
         }
+        // the DAC can change between the button and here: act only on what is still there
+        let live = FormatGuardWatcher.state(dac: dac, stream: dacOut, rate: CA.nominal(dac), hogOwner: CA.hogOwner(dac))
+        guard request.watched.stillMatches(request.notice, live) else {
+            log("format guard: restore dropped, the reported change is gone or has changed")
+            return
+        }
         var status = CA.hogStatus(dac)
         guard FormatGuard.mayRestore(status, ownPid: getpid()) else {
             log("format guard: not restoring, DAC hog \(status)")
@@ -1650,7 +1661,9 @@ final class VirtualDeviceEngine {
         log("format guard: restore to \(Int(request.rate)) Hz")
         muteOutFormat()
         syncHog()
-        applyRate(request.rate)
+        // A DAC that was not hogged can be taken during the waits below: ask again before each write.
+        let mayWrite = { [unowned self] in FormatGuard.mayRestore(CA.hogStatus(self.dac), ownPid: getpid()) }
+        applyRate(request.rate, mayWriteDAC: mayWrite)
         var settled = false
         if let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
@@ -1658,7 +1671,7 @@ final class VirtualDeviceEngine {
                 self.pump()
                 return self.shouldStop
             }, stalled: { [unowned self] in
-                guard let p = self.procB else { return }
+                guard let p = self.procB, mayWrite() else { return }
                 AudioDeviceStop(self.dac, p); AudioDeviceStart(self.dac, p)
             }, note: { self.log($0) })
             log("  DAC \(settled ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
