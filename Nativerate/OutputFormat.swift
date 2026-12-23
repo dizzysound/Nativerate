@@ -702,6 +702,43 @@ enum PausedPlay {
     static func isReal(liveState: String?) -> Bool { liveState != "paused" && liveState != "stopped" }
 }
 
+/// Music posts Playing while set-up waits for a DAC another process held. No route is up, so a Play comes
+/// out of whatever the default output is (the laptop speakers): paused while the DAC is still held. Once it
+/// is free, set-up runs at once instead of waiting out its retry.
+enum WaitingPlay: Equatable {
+    case pause, setUpNow, ignore
+
+    static func decide(dacHeld: Bool, liveState: String?) -> WaitingPlay {
+        guard PausedPlay.isReal(liveState: liveState) else { return .ignore }
+        return dacHeld ? .pause : .setUpNow
+    }
+
+    /// The "Music paused" notice goes out only once Music is seen stopped. False: send the pause again.
+    static func tellIfPaused(_ paused: Bool, tell: () -> Void) -> Bool {
+        if paused { tell() }
+        return paused
+    }
+}
+
+/// A driver request made while the output recovery runs: the latest one is kept and runs after it.
+struct AfterRecovery {
+    private var running = false
+    private var held: (() -> Void)?
+
+    mutating func begin() { running = true }
+
+    /// False: no recovery runs, so nothing is kept.
+    mutating func hold(_ request: @escaping () -> Void) -> Bool {
+        if running { held = request }
+        return running
+    }
+
+    mutating func end() -> (() -> Void)? {
+        defer { running = false; held = nil }
+        return held
+    }
+}
+
 /// Which attempt a delayed notification belongs to: recovery makes the earlier ones stale.
 struct NoticeAttempt {
     private(set) var current = 0
@@ -738,6 +775,38 @@ enum OutputRecovery {
                          uidOf: (AudioObjectID) -> String, other: (AudioObjectID) -> AudioObjectID?) -> AudioObjectID? {
         guard !dacRestored, let target, target == dac || (!dacUID.isEmpty && uidOf(target) == dacUID) else { return target }
         return other(target) ?? target
+    }
+
+    private static let queue = DispatchQueue(label: "Nativerate.outputRecovery", qos: .userInitiated)
+
+    /// Recovery can poll for about 2 s (`confirmedDefault`): `work` runs on a worker, one at a time, and
+    /// `then` on the main queue after it.
+    static func offMain(_ work: @escaping () -> Void, then: @escaping () -> Void) {
+        queue.async {
+            work()
+            DispatchQueue.main.async(execute: then)
+        }
+    }
+
+    /// Quit: the process must not exit while `offMain` work still runs. Its `then` is not waited for.
+    static func waitForPending() {
+        queue.sync {}
+    }
+
+    /// coreaudiod can answer noErr and leave the default output where it was while a device is still changing
+    /// format (DragonFly Black, right after the mixable write at launch). Reads it back and asks again; an
+    /// error means it never moved.
+    static func confirmedDefault(_ target: AudioObjectID, set: (AudioObjectID) -> OSStatus,
+                                 read: () -> AudioObjectID, wait: () -> Void) -> OSStatus {
+        for _ in 0..<4 {
+            let st = set(target)
+            guard st == noErr else { return st }
+            for _ in 0..<5 {
+                if read() == target { return noErr }
+                wait()
+            }
+        }
+        return kAudioHardwareUnspecifiedError
     }
 
     /// The default output did not move in the last stop: move it, and write
