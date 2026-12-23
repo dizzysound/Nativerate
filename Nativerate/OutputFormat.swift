@@ -720,6 +720,25 @@ enum WaitingPlay: Equatable {
     }
 }
 
+/// A driver request made while the output recovery runs: the latest one is kept and runs after it.
+struct AfterRecovery {
+    private var running = false
+    private var held: (() -> Void)?
+
+    mutating func begin() { running = true }
+
+    /// False: no recovery runs, so nothing is kept.
+    mutating func hold(_ request: @escaping () -> Void) -> Bool {
+        if running { held = request }
+        return running
+    }
+
+    mutating func end() -> (() -> Void)? {
+        defer { running = false; held = nil }
+        return held
+    }
+}
+
 /// Which attempt a delayed notification belongs to: recovery makes the earlier ones stale.
 struct NoticeAttempt {
     private(set) var current = 0
@@ -767,6 +786,11 @@ enum OutputRecovery {
             work()
             DispatchQueue.main.async(execute: then)
         }
+    }
+
+    /// Quit: the process must not exit while `offMain` work still runs. Its `then` is not waited for.
+    static func waitForPending() {
+        queue.sync {}
     }
 
     /// coreaudiod can answer noErr and leave the default output where it was while a device is still changing

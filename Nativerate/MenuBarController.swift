@@ -38,6 +38,8 @@ class MenuBarController {
 
     @ObservationIgnored
     private var driverOpPending = false
+    @ObservationIgnored
+    private var afterRecovery = AfterRecovery()
 
     private init() {
         let outputDevices = OutputDevices()
@@ -64,15 +66,18 @@ class MenuBarController {
         // an earlier run that died can leave the virtual device as the default output. Exclusive Mode starts
         // once that is recovered; a driver install or removal waits too
         driverOpPending = true
+        afterRecovery.begin()
         OutputRecovery.offMain(VirtualDeviceEngine.recoverOutput) { [weak self] in
             guard let self else { return }
             self.driverOpPending = false
+            let held = self.afterRecovery.end()
             self.rendererCancellable = Defaults.shared.$userPreferRendererEngine
                 .removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] on in
                     if on { self?.startRenderer() } else { self?.stopRendererEngines() }
                 }
+            held?()
         }
         // stop the engine (it hands the DAC and default output back) when the self-test blocks switching
         NotificationCenter.default.addObserver(forName: .osSelfTestLogFailed, object: nil, queue: .main) { [weak self] _ in
@@ -133,21 +138,30 @@ class MenuBarController {
     /// Mode Driver…"). Removing the driver turns Exclusive Mode off (startRenderer finds no device).
     func changeVirtualDevice(install: Bool, enableAfter: Bool = false) {
         let plugin = VirtualOutputPlugin.shared
-        guard !plugin.busy, !driverOpPending else { return }
+        guard !plugin.busy else { return }
+        guard !driverOpPending else {
+            // the menu still offers the command during a recovery: run it afterwards
+            _ = afterRecovery.hold { [weak self] in self?.changeVirtualDevice(install: install, enableAfter: enableAfter) }
+            return
+        }
         driverOpPending = true
         let wasOn = Defaults.shared.userPreferRendererEngine
         stopRendererEngines { [weak self] in
             guard let self else { return }
             let after: (Bool) -> Void = { [weak self] ok in
+                guard let self else { return }
+                self.afterRecovery.begin()
                 OutputRecovery.offMain(VirtualDeviceEngine.recoverOutput) { [weak self] in
                     guard let self else { return }
                     self.driverOpPending = false
+                    let held = self.afterRecovery.end()
                     let nowOn = Defaults.shared.userPreferRendererEngine
                     if install, ok, enableAfter, !nowOn {
                         Defaults.shared.userPreferRendererEngine = true // the sink starts it
                     } else if nowOn || wasOn {
                         if nowOn { self.startRenderer() }
                     }
+                    held?()
                 }
             }
             if install { plugin.install(done: after) } else { plugin.remove(done: after) }
@@ -158,6 +172,8 @@ class MenuBarController {
     /// restores the default output and Music's volume.
     func stopRenderer(forTermination: Bool = true) {
         startGeneration += 1
+        // a recovery still moving the default output back finishes before the process exits
+        if forTermination { OutputRecovery.waitForPending() }
         virtualEngine.stop(forTermination: forTermination)
         mrController?.stop()
     }

@@ -1182,6 +1182,26 @@ do {
     check("waiting: pause confirmed: one notice", told, 1)
 }
 
+// MARK: - Quit and driver requests while the output recovery runs
+
+do {
+    var recovered = false
+    OutputRecovery.offMain({ Thread.sleep(forTimeInterval: 0.2); recovered = true }, then: {})
+    OutputRecovery.waitForPending()
+    check("recovery: quit waits for the one in flight", recovered, true)
+
+    var ran: [String] = []
+    var requests = AfterRecovery()
+    check("request: nothing runs: not held", requests.hold { ran.append("x") }, false)
+    requests.begin()
+    check("request: during recovery: held", requests.hold { ran.append("install") }, true)
+    _ = requests.hold { ran.append("remove") }
+    requests.end()?()
+    check("request: the latest runs after it", ran, ["remove"])
+    check("request: nothing left", requests.end() == nil, true)
+    check("request: not held afterwards", requests.hold {}, false)
+}
+
 // MARK: - Software volume gain
 
 do {
