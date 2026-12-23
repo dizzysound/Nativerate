@@ -1141,6 +1141,25 @@ do {
     check("isolation: lost at the attach fails set-up", run([true, false]).ok, false)
 }
 
+// MARK: - Play while set-up waits for a held DAC, and a default output that does not move
+
+do {
+    check("waiting: held DAC, Music playing: paused", WaitingPlay.decide(dacHeld: true, liveState: "playing"), .pause)
+    check("waiting: held DAC, unreadable state: paused", WaitingPlay.decide(dacHeld: true, liveState: nil), .pause)
+    check("waiting: late notice, Music already paused: ignored", WaitingPlay.decide(dacHeld: true, liveState: "paused"), .ignore)
+    check("waiting: DAC free again: set up now", WaitingPlay.decide(dacHeld: false, liveState: "playing"), .setUpNow)
+
+    var current = AudioObjectID(3), sets = 0, drop = 1
+    func set(_ d: AudioObjectID) -> OSStatus { sets += 1; if sets > drop { current = d }; return noErr }
+    check("default: first set ignored: asked again", OutputRecovery.confirmedDefault(7, set: set, read: { current }, wait: {}), noErr)
+    check("default: first set ignored: moved", current, 7)
+    current = 3; sets = 0; drop = 100
+    let res = OutputRecovery.recover(myPID: 100, currentDefault: 3, dac: 7, hogOwner: { -1 }, releaseHog: { noErr }, setMixable: { noErr },
+                                     setDefault: { OutputRecovery.confirmedDefault($0, set: set, read: { current }, wait: {}) })
+    check("default: never moves: recovery keeps its marker", res.shouldClearOwnsOutput, false)
+    check("default: a refused set is returned", OutputRecovery.confirmedDefault(7, set: { _ in -1 }, read: { 3 }, wait: {}), -1)
+}
+
 // MARK: - Software volume gain
 
 do {

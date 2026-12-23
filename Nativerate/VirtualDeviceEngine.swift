@@ -128,7 +128,7 @@ final class VirtualDeviceEngine {
             // gone: leave a default that is not the virtual device where it is
             let target = intended ?? (current == ls || current == 0 ? fallbackOutput(excluding: ls ?? 0) : current)
             let res = OutputRecovery.retryDefault(myPID: getpid(), currentDefault: current, target: target,
-                                                  hogOwner: CA.hogOwner, setDefault: CA.setDefaultOutput)
+                                                  hogOwner: CA.hogOwner, setDefault: setDefaultConfirmed)
             var msg = "[Exclusive Mode] retrying the default output"
             if let target { msg += " -> \(CA.string(target, kAudioObjectPropertyName))" }
             if let st = res.status { msg += " \(st)" }
@@ -152,7 +152,7 @@ final class VirtualDeviceEngine {
             hogOwner: { CA.hogOwner(dac) },
             releaseHog: { CA.releaseHog(dac) },
             setMixable: { CA.setMixable(dac) },
-            setDefault: { CA.setDefaultOutput($0) }
+            setDefault: setDefaultConfirmed
         )
         if res.releasedHog, let st = res.hogReleaseStatus {
             msg += ", hog released \(st) (owner \(res.finalHogOwner))"
@@ -182,6 +182,10 @@ final class VirtualDeviceEngine {
         if res.shouldClearOwnsOutput {
             UserDefaults.standard.removeObject(forKey: ownsOutputKey)
         }
+    }
+
+    private static func setDefaultConfirmed(_ d: AudioObjectID) -> OSStatus {
+        OutputRecovery.confirmedDefault(d, set: CA.setDefaultOutput, read: CA.defaultOutput, wait: { Thread.sleep(forTimeInterval: 0.1) })
     }
 
     /// Puts the alert-sound device back where it was before the engine moved it, if it is still where
@@ -399,6 +403,7 @@ final class VirtualDeviceEngine {
     /// B writes zeros: no DAC format is confirmed.
     private var isOutMuted: Bool { OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted }
     private var dacBusyAtSetUp = false // set when setUp gave up because another client plays to the DAC
+    private var dacHeldAtSetUp = false // set-up refused a DAC another process holds: a Play until it succeeds is checked
     private var missingDACUntil = MonotonicInstant.distantPast
     private var dacMissingLogged = false
     private var missingLSUntil = MonotonicInstant.distantPast
@@ -850,10 +855,16 @@ final class VirtualDeviceEngine {
             while !shouldStop && MonotonicInstant.now < retryAt {
                 inboxLock.lock()
                 let changed = devicesChanged; devicesChanged = false
+                let infos = infoInbox
                 infoInbox = []; lineInbox = []; feedNotes = []
                 if changed {
                     inboxLock.unlock()
                     break
+                }
+                if !infos.isEmpty {
+                    inboxLock.unlock()
+                    if infos.contains(where: { playWhileWaiting($0.1) }) { break }
+                    continue
                 }
                 let rem = max(0, retryAt.timeIntervalSince(.now))
                 inboxLock.wait(until: Date().addingTimeInterval(min(rem, 0.5)))
@@ -1134,6 +1145,7 @@ final class VirtualDeviceEngine {
     private func setUp(skipIfDACBusy: Bool = false, managePlayback: Bool = true) -> Bool {
         let prev = inRoutine
         inRoutine = true
+        dacHeldAtSetUp = false
         defer { inRoutine = prev }
         // #119: LSOutput.driver blinks offline for 2 s (LS_BlinkDevice) 3 s after a crashed prior renderer
         // exits. Wait up to 6 s for it to reappear before declaring setup failed.
@@ -1172,6 +1184,7 @@ final class VirtualDeviceEngine {
         if !mayUse(d) {
             log("DAC held by another process (\(CA.hogStatus(d))); not taking it")
             dacBusyAtSetUp = true
+            dacHeldAtSetUp = true
             dac = d; dacUID = CA.string(d, kAudioDevicePropertyDeviceUID)
             if CA.defaultOutput() == ls { giveBack(resume: true) }
             return false
@@ -1260,6 +1273,25 @@ final class VirtualDeviceEngine {
             return nil
         }
         return scripts.play()
+    }
+
+    /// A Music notice while set-up waits for a held DAC (see `WaitingPlay`). True: the DAC is free, set up now.
+    private func playWhileWaiting(_ info: [AnyHashable: Any]) -> Bool {
+        guard dacHeldAtSetUp, info["Player State"] as? String == "Playing", let d = chooseDAC() else { return false }
+        switch WaitingPlay.decide(dacHeld: !mayUse(d), liveState: scripts.playerState()) {
+        case .ignore:
+            return false
+        case .setUpNow:
+            log("playback began and the DAC is free again; setting up now")
+            dacHeldAtSetUp = false
+            FormatGuardWatcher.shared.clearMusicPaused()
+            return true
+        case .pause:
+            log("playback began while another process holds the DAC; pausing Music")
+            _ = scripts.pauseIfPlaying()
+            tellMusicPaused(CA.hogOwner(d) > 0 ? .heldByOther : .otherOutput, d)
+            return false
+        }
     }
 
     /// Play again after the engine's own pause, unless B is muted or the DAC is not ours to play to.
@@ -1383,6 +1415,7 @@ final class VirtualDeviceEngine {
         guard FormatGuard.mayRestore(hog.after, ownPid: getpid()) else {
             log("hog DAC: \(hog.status); not taking a DAC another process holds (\(hog.after)), nothing written to it")
             dacBusyAtSetUp = true
+            dacHeldAtSetUp = true
             return false
         }
         log("hog DAC: \(hog.status), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable; \(hog.after))")")
@@ -2336,6 +2369,10 @@ final class VirtualDeviceEngine {
                 else if deferredTrackNotice != nil { deferredTrackNotice = nil }
             }
             return // our own pause/play
+        }
+        if !steppedAside, procA == nil, dacHeldAtSetUp {
+            if playWhileWaiting(info) { missingLSUntil = .distantPast } // checkDevicesAndMusic sets up now
+            return
         }
         if steppedAside {
             // Music plays straight to the DAC now; the run loop takes the output back.
@@ -3891,6 +3928,7 @@ final class VirtualDeviceEngine {
         if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing || self.shouldStop } }
         tearDownDAC()
         dacBusyAtSetUp = false
+        dacHeldAtSetUp = false
         let taken = setUpDAC(d)
         var outcome = FailedTakeBack.resume
         if taken {
