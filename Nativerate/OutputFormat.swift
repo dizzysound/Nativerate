@@ -684,12 +684,13 @@ enum FailedTakeBack: Equatable {
 
     /// The same question after a teardown, about whatever is the default output now (`hogOwner` is that
     /// device's). Music is not played into the virtual device (nothing reads it now), into a device another process holds, or into our DAC when it was left
-    /// non-mixable or hogged. Any other output is fine: a normal stop or quit resumes there.
+    /// non-mixable or hogged, nor moved to another output to keep off that DAC. Any other output is fine:
+    /// a normal stop or quit resumes there.
     static func afterTeardown(myPID: pid_t, currentDefault: AudioObjectID, ls: AudioObjectID, dac: AudioObjectID,
-                              dacRestored: Bool, hogOwner: pid_t) -> FailedTakeBack {
+                              dacRestored: Bool, avoidedDAC: Bool = false, hogOwner: pid_t) -> FailedTakeBack {
         if currentDefault == 0 || currentDefault == ls { return .otherOutput }
         if hogOwner > 0 && hogOwner != myPID { return .heldByOther }
-        if hogOwner == HogMode.unknown || (currentDefault == dac && !dacRestored) { return .otherOutput }
+        if hogOwner == HogMode.unknown || avoidedDAC || (currentDefault == dac && !dacRestored) { return .otherOutput }
         return .resume
     }
 }
@@ -722,15 +723,23 @@ enum OutputRecovery {
         let shouldClearOwnsOutput: Bool
     }
 
-    /// What a stop saves when the default output stayed on the virtual device. Nil: the next launch
-    /// needs the full recovery, or an earlier run's state stays (no DAC in this run). Empty: no output
-    /// was left to name, so the retry picks one.
-    static func pendingDefault(dacRestored: Bool, hasDAC: Bool, targetUID: @autoclosure () -> String?) -> String? {
-        guard dacRestored, hasDAC else { return nil }
+    /// What a stop saves when the default output stayed on the virtual device. Nil: an earlier run's
+    /// state stays (no DAC in this run). Empty: no output was left to name, so the retry picks one. A DAC
+    /// that was not restored is repaired from `UnrestoredDACs`, so it does not change this.
+    static func pendingDefault(hasDAC: Bool, targetUID: @autoclosure () -> String?) -> String? {
+        guard hasDAC else { return nil }
         return targetUID() ?? ""
     }
 
-    /// The last stop restored the DAC and only the default output did not move: move it, and write
+    /// Where a teardown puts the default output: not on a DAC it could not restore while there is
+    /// another output.
+    static func avoiding(dac: AudioObjectID, dacRestored: Bool, target: AudioObjectID?,
+                         other: () -> AudioObjectID?) -> AudioObjectID? {
+        guard !dacRestored, target == dac else { return target }
+        return other() ?? target
+    }
+
+    /// The default output did not move in the last stop: move it, and write
     /// nothing to a device. A target that another process hogs waits for a later retry.
     static func retryDefault(
         myPID: pid_t,
@@ -1178,5 +1187,76 @@ struct PhysicalFormatSignature: Equatable {
     /// Both known and different.
     func differs(from other: PhysicalFormatSignature) -> Bool {
         isValid && other.isValid && packed != other.packed
+    }
+}
+
+/// DACs a teardown left non-mixable or hogged, by device UID, until one reads right again.
+enum UnrestoredDACs {
+    /// The list after a teardown of `uid`. `readsRestored`: the device itself now reads mixable and not ours.
+    static func noted(_ list: [String], uid: String, restored: Bool, readsRestored: Bool) -> [String] {
+        guard !uid.isEmpty else { return list }
+        if !restored { return list.contains(uid) ? list : list + [uid] }
+        return readsRestored ? list.filter { $0 != uid } : list
+    }
+
+    /// An empty UID matches nothing: a failed UID read is "" too.
+    static func device(uid: String, listed: [AudioObjectID], uidOf: (AudioObjectID) -> String) -> AudioObjectID? {
+        uid.isEmpty ? nil : listed.first { uidOf($0) == uid }
+    }
+
+    /// At launch: makes each listed DAC mixable and returns the ones still to repair. One that is gone is
+    /// dropped; one that another process holds, or whose owner can't be read, waits.
+    static func repair(_ list: [String], myPID: pid_t, device: (String) -> AudioObjectID?, hogOwner: (AudioObjectID) -> pid_t,
+                       releaseHog: (AudioObjectID) -> OSStatus, setMixable: (AudioObjectID) -> OSStatus) -> [String] {
+        list.filter { uid in
+            guard let d = device(uid) else { return false }
+            var owner = hogOwner(d)
+            if owner == myPID {
+                _ = releaseHog(d)
+                owner = hogOwner(d)
+            }
+            return owner != -1 || setMixable(d) != noErr
+        }
+    }
+}
+
+/// Set-up's order: Music is isolated before the device is attached, and isolated again after it.
+enum MusicIsolation {
+    static func attachIsolated(isolate: () -> Bool, attach: () -> Void) -> Bool {
+        guard isolate() else { return false }
+        attach()
+        return isolate()
+    }
+}
+
+/// Settings > Exclusive Mode > Software volume: for a DAC with no settable volume, B scales its
+/// output by the virtual device's volume (linear in dB, 0 to -64 dB, the slider VolumeForwarder
+/// maps), and mutes by writing silence (the mute works with the setting off too). At 0 dB nothing is
+/// multiplied, so the output stays bit-perfect; below it the samples are scaled and dithered when
+/// they're written to an integer DAC. Off by default. VolumeForwarder sets the gain (it stays 1 on a
+/// DAC with a volume); B reads it.
+final class SoftwareVolume: @unchecked Sendable {
+    static let shared = SoftwareVolume()
+    private let on = Atomic<Int>(0)
+    private let gainBits = Atomic<UInt32>(Float(1).bitPattern)
+    private let silent = Atomic<Int>(0)
+    private let fixed = Atomic<Int>(0)
+    /// The setting, and the held DAC has fixed output (no settable volume). A DAC with a volume of its own
+    /// is never scaled, whatever the setting says, so its path stays bit-perfect.
+    var isOn: Bool { on.load(ordering: .relaxed) != 0 && fixed.load(ordering: .relaxed) != 0 }
+    func set(_ value: Bool) { on.store(value ? 1 : 0, ordering: .relaxed) }
+    /// VolumeForwarder, at each DAC start: whether the DAC has fixed output.
+    func set(fixedOutput value: Bool) { fixed.store(value ? 1 : 0, ordering: .relaxed) }
+    func set(gain: Float, muted: Bool) {
+        gainBits.store(gain.bitPattern, ordering: .relaxed)
+        silent.store(muted ? 1 : 0, ordering: .relaxed)
+    }
+    /// A gain this close to 1 (within 0.009 dB) is not worth leaving the bit-perfect path for.
+    static let unityBypassThreshold: Float = 0.999
+    /// What B multiplies by: 1 is unity, 0 while muted.
+    var effectiveGain: Float {
+        if silent.load(ordering: .relaxed) != 0 { return 0 }
+        let g = Float(bitPattern: gainBits.load(ordering: .relaxed))
+        return g >= Self.unityBypassThreshold ? 1 : g
     }
 }
