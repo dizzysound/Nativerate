@@ -95,6 +95,16 @@ struct FormatGuard {
         }
     }
 
+    /// Stops and starts an IOProc on the DAC. The stop releases I/O, and another process can take a DAC that
+    /// is not hogged right then, so the owner is asked again before the start. False when refused.
+    static func restart(mayStart: () -> Bool, stop: () -> Void, start: () -> Void) -> Bool {
+        guard mayStart() else { return false }
+        stop()
+        guard mayStart() else { return false }
+        start()
+        return true
+    }
+
     /// The device a Play would be heard on: the default output, or the DAC behind the virtual device.
     static func heardOn(currentDefault: AudioObjectID, ls: AudioObjectID, dac: AudioObjectID) -> AudioObjectID {
         currentDefault == ls ? dac : currentDefault

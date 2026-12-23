@@ -907,9 +907,10 @@ final class VirtualDeviceEngine {
                             if stallCountB >= 2 {
                                 stallCountB = 0
                                 log("IOProc B stalled (cycles stuck at \(curB)); restarting B")
-                                AudioDeviceStop(dac, pB)
-                                let bst = AudioDeviceStart(dac, pB)
-                                log("IOProc B restart: \(bst)")
+                                var bst = noErr
+                                let asked = FormatGuard.restart(mayStart: { self.mayUse(self.dac) }, stop: { AudioDeviceStop(self.dac, pB) },
+                                                                start: { bst = AudioDeviceStart(self.dac, pB) })
+                                log("IOProc B restart: \(asked ? "\(bst)" : "refused, another process holds the DAC")")
                                 resetLock()
                                 if bst != noErr { follow(dac) }
                             }
@@ -1368,8 +1369,9 @@ final class VirtualDeviceEngine {
         // a DAC that is not hogged can be taken at any moment: ask again before each write and start
         let mayWrite = { [unowned self] in self.mayUse(d) }
         applyRate(rate, mayWriteDAC: mayWrite)
+        var restartRefused = false // B stays stopped then, even if the owner lets go again
         func takenByAnother() -> Bool {
-            if mayWrite() { return false }
+            if !restartRefused && mayWrite() { return false }
             log("another process took the DAC during set-up; not playing to it")
             dacBusyAtSetUp = true
             FormatGuardWatcher.shared.end()
@@ -1392,7 +1394,9 @@ final class VirtualDeviceEngine {
         var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
-            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { if mayWrite() { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) } }, note: { self.log($0) })
+            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, cancelled: { restartRefused }, stalled: {
+                if !FormatGuard.restart(mayStart: mayWrite, stop: { AudioDeviceStop(d, proc) }, start: { AudioDeviceStart(d, proc) }) { restartRefused = true }
+            }, note: { self.log($0) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
             settled = ready
         }
@@ -1798,8 +1802,8 @@ final class VirtualDeviceEngine {
                 self.pump()
                 return self.shouldStop
             }, stalled: { [unowned self] in
-                guard let p = self.procB, mayWrite() else { return }
-                AudioDeviceStop(self.dac, p); AudioDeviceStart(self.dac, p)
+                guard let p = self.procB else { return }
+                _ = FormatGuard.restart(mayStart: mayWrite, stop: { AudioDeviceStop(self.dac, p) }, start: { AudioDeviceStart(self.dac, p) })
             }, note: { self.log($0) })
             log("  DAC \(settled ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
         }
@@ -3514,7 +3518,7 @@ final class VirtualDeviceEngine {
                 }, stalled: {
                     guard let p = self.procB, mayWrite() else { return }
                     self.log("  DAC keeps stopping; restarting B")
-                    AudioDeviceStop(self.dac, p); AudioDeviceStart(self.dac, p)
+                    _ = FormatGuard.restart(mayStart: mayWrite, stop: { AudioDeviceStop(self.dac, p) }, start: { AudioDeviceStart(self.dac, p) })
                 }, note: { self.log($0) })
             }, stillWaiting: { [unowned self] in
                 self.log("  DAC NOT ready after \(self.ms(td)): \(CA.formats(self.dacOut)); Music stays paused, waiting up to \(Int(StallPolicy.dacSettleExtraWait)) s more")
@@ -3812,6 +3816,7 @@ final class VirtualDeviceEngine {
         let wasPlaying = musicPlaying()
         if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing || self.shouldStop } }
         tearDownDAC()
+        dacBusyAtSetUp = false
         let taken = setUpDAC(d)
         var outcome = FailedTakeBack.resume
         if taken {
@@ -3823,7 +3828,8 @@ final class VirtualDeviceEngine {
             log("DAC setup failed; default output stays \(CA.string(d, kAudioObjectPropertyName)): \(CA.setDefaultOutput(d))")
             _ = waitPlain(2) { CA.defaultOutput() == d }
             outcome = FailedTakeBack.decide(myPID: getpid(), currentDefault: CA.defaultOutput(), dac: d, hogOwner: CA.hogOwner(d))
-            if !mayUse(d) {
+            // the attempt's own result counts too: the owner may have let go since
+            if dacBusyAtSetUp || !mayUse(d) {
                 // nothing would try again with the route half up: take it down; set up again once the DAC is free
                 tearDown(restoreDefault: true, resumeMusic: false)
                 missingLSUntil = MonotonicInstant.now.addingTimeInterval(60)
