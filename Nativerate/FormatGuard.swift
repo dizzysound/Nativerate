@@ -34,6 +34,31 @@ struct FormatGuardNotice: Equatable {
     var mixabilityLost = false
 }
 
+/// The order of the engine's calls to the watcher. begin() and expect() finish later on the main queue,
+/// where a call made after them has to win.
+struct GuardOrder {
+    /// No detection: set from the call on, until an expect() that is still the last call is confirmed.
+    private(set) var paused = false
+    private var calls = 0
+    private var lastEnd = 0
+
+    mutating func begin() -> Int { calls += 1; paused = true; return calls }
+    mutating func suspend() { calls += 1; paused = true }
+    mutating func end() { calls += 1; paused = true; lastEnd = calls }
+    mutating func resume() { calls += 1; paused = false }
+    mutating func expect() -> Int { calls += 1; return calls }
+
+    /// True when end() came after `call`: a begin() that old must not take the DAC up again.
+    func ended(since call: Int) -> Bool { lastEnd > call }
+
+    /// Unpauses for the expect() that took `call`. False when a later call made it stale.
+    mutating func confirm(_ call: Int) -> Bool {
+        guard call == calls else { return false }
+        paused = false
+        return true
+    }
+}
+
 struct FormatGuard {
     /// Consecutive polls that must show the same deviation before it is reported. The engine's own
     /// switches set the rate, then record it; this keeps a poll in between from raising a notice.

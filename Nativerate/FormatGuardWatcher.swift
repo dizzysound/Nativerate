@@ -38,13 +38,13 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// that is already queued on main sees an engine teardown, switch or new session at once.
     private let lock = NSLock()
     private var liveDac = AudioObjectID(0)
-    private var paused = false
+    private var order = GuardOrder()
     /// Bumped on begin, end, suspend, expect and when a reported deviation clears: a notice made before that is stale.
     private var generation = 0
     private var pausedAttempt = NoticeAttempt() // under `lock`
     private func bump() { lock.lock(); generation += 1; lock.unlock() }
     private var currentGeneration: Int { lock.lock(); defer { lock.unlock() }; return generation }
-    private var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return paused }
+    private var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return order.paused }
 
     /// Any thread: the engine takes the Restore button's requests.
     func setRestoreHandler(_ handler: ((RestoreRequest) -> Void)?) {
@@ -60,14 +60,16 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
                         nonMixable: f.map { $0.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 })
     }
 
-    /// Any thread: the engine holds `dac` (hogged or not) at `rate`.
+    /// Any thread: the engine holds `dac` (hogged or not) at `rate`. Detection waits until `expect(rate:)`.
     func begin(dac: AudioObjectID, stream: AudioStreamID, name: String, rate: Double) {
         clearMusicPaused()
-        lock.lock(); liveDac = dac; paused = true; generation += 1; lock.unlock()
+        lock.lock(); liveDac = dac; let call = order.begin(); generation += 1; lock.unlock()
         DispatchQueue.main.async {
+            // a later suspend() keeps this: expect() needs the DAC, and the hog owner recorded here
+            self.lock.lock(); let ended = self.order.ended(since: call); self.lock.unlock()
+            guard !ended else { return }
             self.dac = dac; self.dacStream = stream; self.dacName = name
             self.guardState.expect(Self.state(dac: dac, stream: stream, rate: rate, hogOwner: CA.hogOwner(dac) == getpid() ? getpid() : -1))
-            self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
             guard self.timer == nil else { return }
             self.installCategory()
             let t = Timer(timeInterval: 1, repeats: true) { _ in self.poll() }
@@ -78,27 +80,34 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     /// Any thread: the engine is about to write to the DAC (rate switch). Detection waits until `expect(rate:)`.
     func suspend() {
-        lock.lock(); paused = true; generation += 1; lock.unlock()
+        lock.lock(); order.suspend(); generation += 1; lock.unlock()
     }
 
     /// Any thread: the engine switched the DAC to `rate` and it settled. Not a change by another app.
     func expect(rate: Double) {
+        lock.lock(); let call = order.expect(); lock.unlock()
         DispatchQueue.main.async {
             guard self.dac != 0 else { return }
+            // read first, then ask: a switch that starts during the read makes it stale
+            let state = Self.state(dac: self.dac, stream: self.dacStream, rate: rate, hogOwner: self.guardState.expected?.hogOwner ?? -1)
+            self.lock.lock()
+            let current = self.order.confirm(call)
+            if current { self.generation += 1 }
+            self.lock.unlock()
+            guard current else { return }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.category])
-            self.guardState.expect(Self.state(dac: self.dac, stream: self.dacStream, rate: rate, hogOwner: self.guardState.expected?.hogOwner ?? -1))
-            self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
+            self.guardState.expect(state)
         }
     }
 
     /// Any thread: the engine wrote nothing that stuck. Watch again for the state it expected before.
     func resume() {
-        lock.lock(); paused = false; generation += 1; lock.unlock()
+        lock.lock(); order.resume(); generation += 1; lock.unlock()
     }
 
     /// Any thread: the engine lets go of the DAC.
     func end() {
-        lock.lock(); liveDac = 0; paused = true; generation += 1; lock.unlock()
+        lock.lock(); liveDac = 0; order.end(); generation += 1; lock.unlock()
         DispatchQueue.main.async {
             self.timer?.invalidate(); self.timer = nil
             self.guardState.reset(); self.dac = 0; self.dacStream = 0
@@ -180,7 +189,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// The user pressed Restore: check the notice still holds, then hand the work to the engine thread.
     private func restore(generation gen: Int, notice: FormatGuardNotice) {
         lock.lock()
-        let current = gen == generation && !paused && dac != 0 && dac == liveDac
+        let current = gen == generation && !order.paused && dac != 0 && dac == liveDac
         let handler = restoreHandler
         lock.unlock()
         guard current, let handler, let exp = guardState.expected else { return }

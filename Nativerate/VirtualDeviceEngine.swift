@@ -766,6 +766,8 @@ final class VirtualDeviceEngine {
     private func run() {
         defer { othersBuild.abandon() } // every exit: a player still being built has no loop left to take it
         resetRunState()
+        // turned off, also before set-up succeeded: a "Music paused" notice from a failed take-back no longer applies
+        defer { leftPaused = false; FormatGuardWatcher.shared.clearMusicPaused() }
         FormatGuardWatcher.shared.setRestoreHandler { [weak self] request in
             guard let self else { return }
             self.inboxLock.lock(); self.restoreRequest = request; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
@@ -859,6 +861,9 @@ final class VirtualDeviceEngine {
                 retiredA.clear(); inputHeld.store(0, ordering: .releasing)
                 tearDownDAC()
                 steppedAside = false; steppedAsideForSleep = false
+                // before setUp(): a notice it posts stays
+                leftPaused = false
+                FormatGuardWatcher.shared.clearMusicPaused()
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
                 if !shouldStop, !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
