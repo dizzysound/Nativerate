@@ -1000,5 +1000,35 @@ check("stamps: forward or equal is fine", ClockScalarPolicy.wentBackward(from: (
 check("stamps: sample time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 99, host: 101), true)
 check("stamps: host time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 101, host: 99), true)
 
+// MARK: - Failed take-back: does Music play again?
+do {
+    func decide(_ def: AudioObjectID, _ dac: AudioObjectID, _ owner: pid_t) -> FailedTakeBack {
+        FailedTakeBack.decide(myPID: 100, currentDefault: def, dac: dac, hogOwner: owner)
+    }
+    check("take-back: DAC free and the default again: resume", decide(7, 7, -1), .resume)
+    check("take-back: our own hog is not another's", decide(7, 7, 100), .resume)
+    check("take-back: another process holds the DAC: stay paused", decide(7, 7, 200), .heldByOther)
+    check("take-back: held, default still on the virtual device", decide(3, 7, 200), .heldByOther)
+    check("take-back: held, default moved to the speakers", decide(9, 7, 200), .heldByOther)
+    check("take-back: default left on the virtual device", decide(3, 7, -1), .otherOutput)
+    check("take-back: default is another output", decide(9, 7, -1), .otherOutput)
+    check("take-back: no DAC", decide(0, 0, -1), .otherOutput)
+    check("take-back: hog owner unreadable", decide(7, 7, HogMode.unknown), .otherOutput)
+}
+
+// MARK: - Music left paused: a later Playing notice, and the "Music paused" notification
+do {
+    check("left paused: Music is playing: a real Play", PausedPlay.isReal(liveState: "playing"), true)
+    check("left paused: Music is paused: a late notice", PausedPlay.isReal(liveState: "paused"), false)
+    check("left paused: Music is stopped: a late notice", PausedPlay.isReal(liveState: "stopped"), false)
+    check("left paused: state unreadable: take back, don't let it play elsewhere", PausedPlay.isReal(liveState: nil), true)
+    var notice = NoticeAttempt()
+    let first = notice.current
+    check("notice: the attempt that raised it is current", notice.isCurrent(first), true)
+    notice.invalidate()
+    check("notice: stale after recovery", notice.isCurrent(first), false)
+    check("notice: the next attempt's is current", notice.isCurrent(notice.current), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

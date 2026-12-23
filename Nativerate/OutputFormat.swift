@@ -669,6 +669,34 @@ struct OutFormat: CustomStringConvertible, Equatable {
     }
 }
 
+/// What a failed take-back does with Music. It is told to play again only if it would come out of the
+/// DAC the engine was taking: the default output is that DAC and no other process holds it. Otherwise it
+/// would play into the virtual device, which nothing reads by then, or on an output nobody chose for it.
+/// An unreadable hog owner is not safe either.
+enum FailedTakeBack: Equatable {
+    case resume, heldByOther, otherOutput
+
+    static func decide(myPID: pid_t, currentDefault: AudioObjectID, dac: AudioObjectID, hogOwner: pid_t) -> FailedTakeBack {
+        if hogOwner > 0 && hogOwner != myPID { return .heldByOther }
+        guard hogOwner != HogMode.unknown, dac != 0, currentDefault == dac else { return .otherOutput }
+        return .resume
+    }
+}
+
+/// After a take-back that left Music paused, a Playing notice is either a late one from before our pause
+/// or the listener's next Play. Music's live state tells which. An unreadable state counts as a Play: a
+/// take-back pauses Music first, while a dropped Play would stay on whatever output is the default.
+enum PausedPlay {
+    static func isReal(liveState: String?) -> Bool { liveState != "paused" && liveState != "stopped" }
+}
+
+/// Which attempt a delayed notification belongs to: recovery makes the earlier ones stale.
+struct NoticeAttempt {
+    private(set) var current = 0
+    mutating func invalidate() { current += 1 }
+    func isCurrent(_ attempt: Int) -> Bool { attempt == current }
+}
+
 /// Pure output-recovery state machine used after a crash or `stop()` timeout.
 /// Releases this process's own DAC hog before restoring mixable mode and default output,
 /// and only permits clearing `ownsOutputKey` once unhogged + mixable are verified and the default

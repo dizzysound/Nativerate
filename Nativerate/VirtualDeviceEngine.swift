@@ -352,6 +352,7 @@ final class VirtualDeviceEngine {
     private var idleSince: MonotonicInstant?
     private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
     private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
+    private var leftPaused = false // a failed take-back left Music paused: a Playing notice counts only if Music is playing
     private var musicListWrong = false
     private var mutedRetryAt = MonotonicInstant.distantPast
     private var guardAwaitsFormat = false // the DAC settled but B stayed muted: rearm the guard once it is confirmed
@@ -722,7 +723,7 @@ final class VirtualDeviceEngine {
         trackRate = nil; musicRateUnverified = false; awaiting = nil
         gateMarkedAt = nil; gateWaitsForMusic = false; regateOnSilence = false
         steppedAside = false; steppedAsideForSleep = false; idleSince = nil
-        resumeInfo = nil; resumeRetryAt = nil; musicListWrong = false
+        resumeInfo = nil; resumeRetryAt = nil; leftPaused = false; musicListWrong = false
         mutedRetryAt = .distantPast; missingDACUntil = .distantPast
         guardAwaitsFormat = false
         bMutedCycles.store(0, ordering: .relaxed); loggedMutedCycles = 0; mutedLoggedAt = .distantPast
@@ -2192,6 +2193,7 @@ final class VirtualDeviceEngine {
             // Keep the latest Playing notice so rapid skips while stepped aside evaluate the landed track (#112).
             if playing {
                 if let r = resumeRetryAt, MonotonicInstant.now < r { return } // our own play after a failed take-back
+                if leftPaused, !PausedPlay.isReal(liveState: scripts.playerState()) { return } // late, from before our pause
                 resumeInfo = (info, at)
             }
             return
@@ -3020,6 +3022,8 @@ final class VirtualDeviceEngine {
         var name = activeInfo["Name"] as? String ?? "(current track)"
         log("playback began while stepped aside (\(name)); taking the output back")
         inRoutine = true
+        leftPaused = false
+        FormatGuardWatcher.shared.clearMusicPaused()
         // #123: where the listener is, read before the pause: the switch below rewinds to it. The position after
         // the take-back is no measure of it: a pause Music missed kept it playing for seconds the rewind never
         // subtracted (bench: paused 4.010, rewound to 5.613).
@@ -3042,11 +3046,23 @@ final class VirtualDeviceEngine {
         if !ok { procA = nil }
         guard ok else {
             inRoutine = false
+            steppedAside = true
+            let outcome = FailedTakeBack.decide(myPID: getpid(), currentDefault: CA.defaultOutput(), dac: dac,
+                                                hogOwner: dac != 0 ? CA.hogOwner(dac) : -1)
+            guard outcome == .resume else {
+                // Music stays paused, so there is no play of our own to loop on: the listener's next Play,
+                // however soon, tries again
+                resumeRetryAt = nil
+                leftPaused = true
+                let dacName = dac != 0 ? CA.string(dac, kAudioObjectPropertyName) : "the DAC"
+                log("setup failed (\(outcome)); staying stepped aside, Music stays paused")
+                FormatGuardWatcher.shared.postMusicPaused(outcome, dacName: dacName)
+                return
+            }
             // Music plays to the DAC directly. Its Playing must not start another take-back: on the
             // coffee bench that looped every 11 s (and Music's pause didn't stop it, the play did).
             resumeRetryAt = MonotonicInstant.now.addingTimeInterval(30)
             log("setup failed; staying stepped aside, Music plays to the DAC directly; no take-back for 30 s")
-            steppedAside = true
             _ = scripts.play()
             return
         }
