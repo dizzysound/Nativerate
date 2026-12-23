@@ -2,9 +2,10 @@
 //  FormatGuardWatcher.swift
 //  Nativerate
 //
-//  Exclusive Mode: while the engine holds the DAC, polls its nominal rate and hog owner once a second.
-//  When another app changes either, shows one notification with a Restore button. It never restores
-//  by itself and never repeats a notice for the same change (see FormatGuard).
+//  Exclusive Mode: while the engine holds the DAC, polls its nominal rate, physical format and hog
+//  owner once a second. When another app changes one, shows one notification with a Restore button. It
+//  never restores by itself and never repeats a notice for the same change (see FormatGuard). Restore
+//  writes nothing here: it asks the engine thread, which owns the DAC.
 //
 
 import CoreAudio
@@ -16,7 +17,16 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     private static let category = "format-guard"
     private static let restoreAction = "format-guard-restore"
 
+    struct RestoreRequest {
+        let generation: Int
+        let dac: AudioObjectID
+        let rate: Double
+        let expectsHog: Bool
+    }
+
     private var guardState = FormatGuard(ownPid: getpid())
+    private var dacStream = AudioStreamID(0)
+    private var restoreHandler: ((RestoreRequest) -> Void)? // under `lock`
     private var dac = AudioObjectID(0)
     private var dacName = ""
     private var timer: Timer?
@@ -31,12 +41,26 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     private var currentGeneration: Int { lock.lock(); defer { lock.unlock() }; return generation }
     private var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return paused }
 
+    /// Any thread: the engine takes the Restore button's requests.
+    func setRestoreHandler(_ handler: ((RestoreRequest) -> Void)?) {
+        lock.lock(); restoreHandler = handler; lock.unlock()
+    }
+
+    /// Any thread: nothing has changed the session or the notice since `generation`.
+    func isCurrent(_ generation: Int) -> Bool { currentGeneration == generation }
+
+    private static func state(dac: AudioObjectID, stream: AudioStreamID, rate: Double, hogOwner: pid_t) -> DACState {
+        let f = CA.physicalFormat(stream)
+        return DACState(rate: rate, hogOwner: hogOwner, physicalBits: f?.mBitsPerChannel,
+                        nonMixable: f.map { $0.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 })
+    }
+
     /// Any thread: the engine holds `dac` (hogged or not) at `rate`.
-    func begin(dac: AudioObjectID, name: String, rate: Double) {
+    func begin(dac: AudioObjectID, stream: AudioStreamID, name: String, rate: Double) {
         lock.lock(); liveDac = dac; paused = true; generation += 1; lock.unlock()
         DispatchQueue.main.async {
-            self.dac = dac; self.dacName = name
-            self.guardState.expect(DACState(rate: rate, hogOwner: CA.hogOwner(dac) == getpid() ? getpid() : -1))
+            self.dac = dac; self.dacStream = stream; self.dacName = name
+            self.guardState.expect(Self.state(dac: dac, stream: stream, rate: rate, hogOwner: CA.hogOwner(dac) == getpid() ? getpid() : -1))
             self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
             guard self.timer == nil else { return }
             self.installCategory()
@@ -56,9 +80,14 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
         DispatchQueue.main.async {
             guard self.dac != 0 else { return }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.category])
-            self.guardState.expect(DACState(rate: rate, hogOwner: self.guardState.expected?.hogOwner ?? -1))
+            self.guardState.expect(Self.state(dac: self.dac, stream: self.dacStream, rate: rate, hogOwner: self.guardState.expected?.hogOwner ?? -1))
             self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
         }
+    }
+
+    /// Any thread: the engine wrote nothing that stuck. Watch again for the state it expected before.
+    func resume() {
+        lock.lock(); paused = false; generation += 1; lock.unlock()
     }
 
     /// Any thread: the engine lets go of the DAC.
@@ -66,7 +95,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
         lock.lock(); liveDac = 0; paused = true; generation += 1; lock.unlock()
         DispatchQueue.main.async {
             self.timer?.invalidate(); self.timer = nil
-            self.guardState.reset(); self.dac = 0
+            self.guardState.reset(); self.dac = 0; self.dacStream = 0
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.category])
         }
     }
@@ -74,7 +103,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     private func poll() {
         let gen = currentGeneration // read before the DAC: a switch that starts after this makes the notice stale
         guard dac != 0, !isPaused else { return }
-        let state = CA.nominalSampleRate(dac).map { DACState(rate: $0, hogOwner: CA.hogOwner(dac)) }
+        let state = CA.nominalSampleRate(dac).map { Self.state(dac: dac, stream: dacStream, rate: $0, hogOwner: CA.hogOwner(dac)) }
         guard let notice = guardState.observe(state) else {
             if !guardState.deviates(state) { bumpIfUnchanged(gen) } // the reported deviation cleared: its notice is stale
             return
@@ -105,41 +134,47 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             c.title = "Nativerate: DAC changed"
             c.body = text
             c.categoryIdentifier = Self.category
-            c.userInfo = ["generation": gen, "rate": notice.observedRate, "hogLost": notice.hogLost]
+            var info: [String: Any] = ["generation": gen, "rate": notice.observedRate, "hogLost": notice.hogLost,
+                                       "bitsChanged": notice.bitsChanged, "mixabilityLost": notice.mixabilityLost]
+            if let owner = notice.otherOwner { info["owner"] = Int(owner) }
+            if let bits = notice.physicalBits { info["bits"] = Int(bits) }
+            c.userInfo = info
             center.add(UNNotificationRequest(identifier: Self.category, content: c, trigger: nil))
         }
     }
 
-    /// The user pressed Restore: set the rate back and take the hog again if it is free.
-    private func restore(generation gen: Int, rate seenRate: Double, hogLost: Bool) {
-        // Hold the lock from the checks to the writes: end() cannot clear liveDac in between.
-        lock.lock(); defer { lock.unlock() }
-        guard gen == generation, !paused, dac != 0, dac == liveDac, let exp = guardState.expected else { return }
+    /// The user pressed Restore: check the notice still holds, then hand the work to the engine thread.
+    private func restore(generation gen: Int, notice: FormatGuardNotice) {
+        lock.lock()
+        let current = gen == generation && !paused && dac != 0 && dac == liveDac
+        let handler = restoreHandler
+        lock.unlock()
+        guard current, let handler, let exp = guardState.expected else { return }
         // Restore only the deviation the notice reported; if it changed or cleared meanwhile, do nothing.
-        let nowRate = CA.nominal(dac)
-        guard abs(nowRate - seenRate) <= FormatGuard.rateTolerance else { return }
-        let hogNow = CA.hogOwner(dac)
-        if hogLost != (guardState.expectsHog && hogNow != HogMode.unknown && hogNow != getpid()) { return }
-        var log = "format guard: restore to \(Int(exp.rate)) Hz"
-        if abs(CA.nominal(dac) - exp.rate) > FormatGuard.rateTolerance {
-            log += ", rate \(CA.setNominal(dac, exp.rate))"
+        let now = Self.state(dac: dac, stream: dacStream, rate: CA.nominal(dac), hogOwner: CA.hogOwner(dac))
+        guard guardState.stillMatches(notice, now) else { return }
+        let status = CA.hogStatus(dac)
+        guard FormatGuard.mayRestore(status, ownPid: getpid()) else {
+            NSLog("format guard: not restoring, DAC hog %@", String(describing: status))
+            return
         }
-        if guardState.expectsHog, CA.hogOwner(dac) == -1 {
-            var me = getpid()
-            var a = CA.addr(kAudioDevicePropertyHogMode)
-            log += ", hog \(AudioObjectSetPropertyData(dac, &a, 0, nil, 4, &me))"
-        }
-        NSLog("%@", log)
-        // No expect() here: a failed restore keeps the same deviation reported until the DAC changes again.
+        handler(RestoreRequest(generation: gen, dac: dac, rate: exp.rate, expectsHog: guardState.expectsHog))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.actionIdentifier == Self.restoreAction {
             let info = response.notification.request.content.userInfo
             let gen = info["generation"] as? Int ?? -1
-            let rate = info["rate"] as? Double ?? -1
-            let hogLost = info["hogLost"] as? Bool ?? false
-            DispatchQueue.main.async { self.restore(generation: gen, rate: rate, hogLost: hogLost) }
+            let notice = FormatGuardNotice(
+                rateChanged: false, // not needed to match: the observed rate is compared
+                hogLost: info["hogLost"] as? Bool ?? false,
+                otherOwner: (info["owner"] as? Int).map { pid_t($0) },
+                observedRate: info["rate"] as? Double ?? -1,
+                expectedRate: 0,
+                physicalBits: (info["bits"] as? Int).map { UInt32($0) },
+                bitsChanged: info["bitsChanged"] as? Bool ?? false,
+                mixabilityLost: info["mixabilityLost"] as? Bool ?? false)
+            DispatchQueue.main.async { self.restore(generation: gen, notice: notice) }
         }
         completionHandler()
     }

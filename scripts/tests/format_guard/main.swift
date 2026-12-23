@@ -81,5 +81,41 @@ check(g.deviates(DACState(rate: 48000, hogOwner: me)), "rate change deviates")
 check(g.deviates(DACState(rate: 96000, hogOwner: 5)), "lost hog deviates")
 check(!g.deviates(nil) && !g.deviates(DACState(rate: 96000, hogOwner: HogMode.unknown)), "unreadable state does not deviate")
 
+// physical-only drift: same rate and hog, different depth or mixability
+func exclusive() -> FormatGuard {
+    var g = FormatGuard(ownPid: me)
+    g.expect(DACState(rate: 96000, hogOwner: me, physicalBits: 24, nonMixable: true))
+    return g
+}
+func at(bits: UInt32? = 24, nonMixable: Bool? = true, owner: pid_t = me) -> DACState {
+    DACState(rate: 96000, hogOwner: owner, physicalBits: bits, nonMixable: nonMixable)
+}
+g = exclusive()
+check(twice(&g, at()) == nil, "same physical format is quiet")
+let depth = twice(&g, at(bits: 16))
+check(depth?.bitsChanged == true && depth?.rateChanged == false && depth?.hogLost == false, "depth-only change is reported")
+check(depth.map { FormatGuard.text($0, dacName: "X") } == "X: another app changed it from 24-bit to 16-bit.", "depth wording")
+g = exclusive()
+let mix = twice(&g, at(nonMixable: false))
+check(mix?.mixabilityLost == true && mix?.bitsChanged == false, "mixability loss is reported")
+check(mix.map { FormatGuard.text($0, dacName: "X") } == "X: it is no longer in the non-mixable format.", "mixability wording")
+g = exclusive()
+check(twice(&g, at(bits: nil, nonMixable: nil)) == nil && !g.deviates(at(bits: nil, nonMixable: nil)), "unread physical format is not a change")
+
+// a competing process taking over from another is stale for Restore
+g = exclusive()
+let held = twice(&g, at(owner: 555))!
+check(held.otherOwner == 555 && g.stillMatches(held, at(owner: 555)), "the reported owner still matches")
+check(!g.stillMatches(held, at(owner: 666)), "owner 555 -> 666 is stale")
+check(!g.stillMatches(held, at()), "a cleared deviation is stale")
+check(!g.stillMatches(held, at(bits: 16, owner: 555)), "a further depth change is stale")
+g = exclusive()
+let shallow = twice(&g, at(bits: 16))!
+check(g.stillMatches(shallow, at(bits: 16)) && !g.stillMatches(shallow, at(bits: 32)), "another depth is stale")
+
+check(FormatGuard.mayRestore(.free, ownPid: me) && FormatGuard.mayRestore(.owned(me), ownPid: me)
+      && FormatGuard.mayRestore(.unsupported, ownPid: me), "restore allowed when free, ours or without hog mode")
+check(!FormatGuard.mayRestore(.owned(555), ownPid: me) && !FormatGuard.mayRestore(.unreadable(-1), ownPid: me), "no restore on a foreign or unreadable owner")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")
