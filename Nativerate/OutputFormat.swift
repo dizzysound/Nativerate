@@ -343,6 +343,31 @@ enum DACFormatPolicy {
         }
     }
 
+    /// What to write, in order, to make a non-mixable stream mixable: the same format without the
+    /// flag; then `preferred` (the stream's earlier format, if it was mixable), at the current rate
+    /// when the stream offers it there; then `mixableFormat`.
+    static func mixableCandidates(
+        for current: AudioStreamBasicDescription,
+        preferred: AudioStreamBasicDescription?,
+        available: [AudioStreamRangedDescription]
+    ) -> [AudioStreamBasicDescription] {
+        var cleared = current
+        cleared.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
+        var candidates = [cleared]
+        if var p = preferred, p.mFormatFlags & kAudioFormatFlagIsNonMixable == 0 {
+            var atCurrent = p
+            atCurrent.mSampleRate = current.mSampleRate
+            if available.contains(where: { r in
+                var offered = r.mFormat
+                offered.mSampleRate = current.mSampleRate
+                return current.mSampleRate > 0 && matchesRate(r, rate: current.mSampleRate) && same(offered, atCurrent)
+            }) { p = atCurrent }
+            candidates.append(p)
+        }
+        if let fallback = mixableFormat(for: current, available: available) { candidates.append(fallback) }
+        return candidates
+    }
+
     /// Picks a valid mixable linear PCM physical format from `available` to restore a stream that was
     /// left non-mixable (e.g. DACs whose mixable formats differ in bit depth or float/int from their
     /// non-mixable formats and reject simply clearing `kAudioFormatFlagIsNonMixable`).
@@ -646,7 +671,8 @@ struct OutFormat: CustomStringConvertible, Equatable {
 
 /// Pure output-recovery state machine used after a crash or `stop()` timeout.
 /// Releases this process's own DAC hog before restoring mixable mode and default output,
-/// and only permits clearing `ownsOutputKey` once unhogged + mixable are verified.
+/// and only permits clearing `ownsOutputKey` once unhogged + mixable are verified and the default
+/// output, if it had to move, did.
 enum OutputRecovery {
     struct Result: Equatable {
         let releasedHog: Bool
@@ -683,13 +709,14 @@ enum OutputRecovery {
         if usable, currentDefault != dac {
             defStatus = setDefault(dac)
         }
+        let defaultOK = defStatus == nil || defStatus == noErr
         return Result(
             releasedHog: releasedHog,
             hogReleaseStatus: hogStatus,
             finalHogOwner: owner,
             mixableStatus: mixStatus,
             defaultStatus: defStatus,
-            shouldClearOwnsOutput: usable
+            shouldClearOwnsOutput: usable && defaultOK
         )
     }
 }
@@ -1046,6 +1073,9 @@ enum HogMode {
         case owned(pid_t)
         case unsupported
         case unreadable(OSStatus)
+
+        /// No owner: nobody's device is being written to.
+        var isFreeOrUnsupported: Bool { self == .free || self == .unsupported }
     }
 
     static func status(status: OSStatus, value: pid_t) -> Status {

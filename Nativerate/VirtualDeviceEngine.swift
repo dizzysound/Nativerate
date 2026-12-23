@@ -220,6 +220,8 @@ final class VirtualDeviceEngine {
     private var procB: AudioDeviceIOProcID?
     private var hogged = false
     private var nonMixable = false
+    /// `dacOut`'s format before the engine first wrote one, for the teardown.
+    private var priorPhysicalFormat: (stream: AudioStreamID, format: AudioStreamBasicDescription)?
     private var curRate: Float64 = 0 {
         didSet { curRateA.store(max(Int(curRate.rounded()), 44100), ordering: .relaxed) }
     }
@@ -676,7 +678,7 @@ final class VirtualDeviceEngine {
     private func resetRunState() {
         ls = 0; dac = 0; dacUID = ""; defaultBefore = 0; dacOut = 0
         dacStreamStart = 0; dacStreamChCount = 0; dacStereo = (0, 1)
-        procA = nil; procB = nil; hogged = false; nonMixable = false
+        procA = nil; procB = nil; hogged = false; nonMixable = false; priorPhysicalFormat = nil
         curRate = 0; playing = false; lastTrackID = nil
         decoderRates = []; preRollLines = []
         lossyTrackAt = nil; lossyStartAt = nil; pendingUpgrade = nil
@@ -1284,6 +1286,7 @@ final class VirtualDeviceEngine {
             FormatGuardWatcher.shared.end()
             return false
         }
+        priorPhysicalFormat = CA.physicalFormat(dacOut).map { (dacOut, $0) }
         applyRate(rate)
         var proc: AudioDeviceIOProcID?
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
@@ -1734,15 +1737,28 @@ final class VirtualDeviceEngine {
             AudioDeviceDestroyIOProcID(dac, p)
             procB = nil
         }
-        if nonMixable {
-            log("DAC mixable again: \(CA.setMixable(dac))")
-            nonMixable = false
+        // The owner now, not at set-up: another process can have taken the DAC since.
+        if nonMixable || hogged {
+            let liveHog = CA.hogStatus(dac)
+            let ownHog = liveHog == .owned(getpid())
+            if nonMixable {
+                if ownHog || liveHog.isFreeOrUnsupported {
+                    let prior = priorPhysicalFormat.flatMap { $0.stream == dacOut ? $0.format : nil }
+                    log("DAC mixable again: \(CA.setStreamMixable(dacOut, preferredFormat: prior))")
+                } else {
+                    log("DAC left non-mixable: hog \(liveHog)")
+                }
+            }
+            if ownHog {
+                let st = CA.releaseHog(dac)
+                log("hog released: \(st), owner \(CA.hogOwner(dac))")
+            } else if hogged {
+                log("hog not released, it is not ours: \(liveHog)")
+            }
         }
-        if hogged {
-            let st = CA.releaseHog(dac)
-            log("hog released: \(st), owner \(CA.hogOwner(dac))")
-            hogged = false
-        }
+        nonMixable = false
+        hogged = false
+        priorPhysicalFormat = nil
         RendererOutput.shared.set(dacName: nil, id: nil)
         RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
         RendererOutput.shared.set(resampledFrom: nil)
@@ -1800,8 +1816,14 @@ final class VirtualDeviceEngine {
         }
         if restoreDefault {
             if let note = Self.restoreAlerts() { log(note) }
+            // read before the detach, which moves the default off the virtual device by itself
+            let stranded = ls != 0 && CA.defaultOutput() == ls
             attach(false)
-            UserDefaults.standard.removeObject(forKey: Self.ownsOutputKey)
+            if stranded {
+                log("default output was not restored; keeping \(Self.ownsOutputKey) for recovery")
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.ownsOutputKey)
+            }
         }
         if wasPlaying {
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden

@@ -331,30 +331,31 @@ enum CA {
         DACFormatPolicy.same(a, b)
     }
 
-    /// Restores each non-mixable output stream to a valid mixable format: tries clearing
-    /// `kAudioFormatFlagIsNonMixable` first, then falls back to selecting a valid mixable format from
-    /// `availablePhysicalFormats` for DACs without an identical mixable twin.
+    /// Gives one stream a mixable format again; does nothing to a stream that is mixable. The
+    /// formats tried, in order, are `DACFormatPolicy.mixableCandidates`.
+    static func setStreamMixable(_ s: AudioStreamID, preferredFormat: AudioStreamBasicDescription? = nil) -> OSStatus {
+        var f = AudioStreamBasicDescription()
+        var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var a = addr(kAudioStreamPropertyPhysicalFormat)
+        let gst = AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f)
+        guard gst == noErr else { return gst }
+        guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { return noErr }
+        var st = OSStatus(kAudioHardwareUnsupportedOperationError)
+        for var candidate in DACFormatPolicy.mixableCandidates(for: f, preferred: preferredFormat, available: availablePhysicalFormats(s)) {
+            st = AudioObjectSetPropertyData(s, &a, 0, nil, z, &candidate)
+            if st == noErr { break }
+        }
+        return st
+    }
+
+    /// Every output stream of `d`, for crash recovery, which does not know the stream that was changed.
     static func setMixable(_ d: AudioObjectID) -> OSStatus {
         let outStreams = streams(d, kAudioObjectPropertyScopeOutput)
         guard !outStreams.isEmpty else { return -1 }
         var firstErr: OSStatus = noErr
         for s in outStreams {
-            var f = AudioStreamBasicDescription()
-            var z = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-            var a = addr(kAudioStreamPropertyPhysicalFormat)
-            let gst = AudioObjectGetPropertyData(s, &a, 0, nil, &z, &f)
-            if gst != noErr {
-                if firstErr == noErr { firstErr = gst }
-                continue
-            }
-            guard f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 else { continue }
-            var candidate = f
-            candidate.mFormatFlags &= ~kAudioFormatFlagIsNonMixable
-            var sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &candidate)
-            if sst != noErr, var fallback = DACFormatPolicy.mixableFormat(for: f, available: availablePhysicalFormats(s)) {
-                sst = AudioObjectSetPropertyData(s, &a, 0, nil, z, &fallback)
-            }
-            if sst != noErr, firstErr == noErr { firstErr = sst }
+            let st = setStreamMixable(s)
+            if st != noErr, firstErr == noErr { firstErr = st }
         }
         return firstErr
     }

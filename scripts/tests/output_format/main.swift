@@ -145,6 +145,26 @@ do {
     check("#140 unknown hog owner: keeps ownsOutputKey", res.shouldClearOwnsOutput, false)
 }
 
+do {
+    // 7. setDefault fails -> keeps ownsOutputKey for the next try
+    let res = OutputRecovery.recover(
+        myPID: 4242,
+        currentDefault: 99,
+        dac: 10,
+        hogOwner: { -1 },
+        releaseHog: { noErr },
+        setMixable: { noErr },
+        setDefault: { _ in -50 }
+    )
+    check("teardown: setDefault failure is reported", res.defaultStatus, -50)
+    check("teardown: setDefault failure keeps ownsOutputKey", res.shouldClearOwnsOutput, false)
+}
+
+do {
+    check("teardown: free and unsupported have no owner",
+          [HogMode.Status.free, .unsupported, .owned(7), .unreadable(-50)].map(\.isFreeOrUnsupported), [true, true, false, false])
+}
+
 // MARK: - #85 DACFormatPolicy tests
 
 do {
@@ -566,6 +586,31 @@ do {
 
     // Only non-mixable available -> nil
     checkTrue("#93 mixableFormat returns nil if no mixable formats exist", DACFormatPolicy.mixableFormat(for: currentNM, available: [makeRanged(currentNM)]) == nil)
+}
+
+do {
+    // order of the writes that make a non-mixable stream mixable again
+    func asbd(_ rate: Float64, bits: UInt32, flags: AudioFormatFlags) -> AudioStreamBasicDescription {
+        AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: flags,
+                                    mBytesPerPacket: bits / 4, mFramesPerPacket: 1, mBytesPerFrame: bits / 4,
+                                    mChannelsPerFrame: 2, mBitsPerChannel: bits, mReserved: 0)
+    }
+    func ranged(_ f: AudioStreamBasicDescription) -> AudioStreamRangedDescription {
+        AudioStreamRangedDescription(mFormat: f, mSampleRateRange: AudioValueRange(mMinimum: f.mSampleRate, mMaximum: f.mSampleRate))
+    }
+    let int = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+    let float = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
+    let current = asbd(96000, bits: 24, flags: int | kAudioFormatFlagIsNonMixable)
+    let prior = asbd(44100, bits: 16, flags: int)
+    let both = DACFormatPolicy.mixableCandidates(for: current, preferred: prior,
+                                                 available: [ranged(asbd(96000, bits: 16, flags: int)), ranged(asbd(96000, bits: 32, flags: float))])
+    check("teardown: clear the flag, then the prior format, then any mixable", both.map(\.mBitsPerChannel), [24, 16, 32])
+    check("teardown: first write keeps rate, drops the flag", both.first?.mFormatFlags, int)
+    check("teardown: prior format at the current rate", both.map(\.mSampleRate), [96000, 96000, 96000])
+    let away = DACFormatPolicy.mixableCandidates(for: current, preferred: prior, available: [ranged(prior)])
+    check("teardown: prior format keeps its rate when not offered at the current one", away[1].mSampleRate, 44100)
+    check("teardown: a non-mixable prior format is not used",
+          DACFormatPolicy.mixableCandidates(for: current, preferred: current, available: []).count, 1)
 }
 
 // MARK: - #116 ClockScalarPolicy transient outlier rejection & slew limiting
