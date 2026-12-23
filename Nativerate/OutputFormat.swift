@@ -681,6 +681,17 @@ enum FailedTakeBack: Equatable {
         guard hogOwner != HogMode.unknown, dac != 0, currentDefault == dac else { return .otherOutput }
         return .resume
     }
+
+    /// The same question after a teardown, about whatever is the default output now (`hogOwner` is that
+    /// device's). Music is not played into the virtual device (nothing reads it now), into a device another process holds, or into our DAC when it was left
+    /// non-mixable or hogged. Any other output is fine: a normal stop or quit resumes there.
+    static func afterTeardown(myPID: pid_t, currentDefault: AudioObjectID, ls: AudioObjectID, dac: AudioObjectID,
+                              dacRestored: Bool, hogOwner: pid_t) -> FailedTakeBack {
+        if currentDefault == 0 || currentDefault == ls { return .otherOutput }
+        if hogOwner > 0 && hogOwner != myPID { return .heldByOther }
+        if hogOwner == HogMode.unknown || (currentDefault == dac && !dacRestored) { return .otherOutput }
+        return .resume
+    }
 }
 
 /// After a take-back that left Music paused, a Playing notice is either a late one from before our pause

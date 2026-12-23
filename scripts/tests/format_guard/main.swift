@@ -117,5 +117,28 @@ check(FormatGuard.mayRestore(.free, ownPid: me) && FormatGuard.mayRestore(.owned
       && FormatGuard.mayRestore(.unsupported, ownPid: me), "restore allowed when free, ours or without hog mode")
 check(!FormatGuard.mayRestore(.owned(555), ownPid: me) && !FormatGuard.mayRestore(.unreadable(-1), ownPid: me), "no restore on a foreign or unreadable owner")
 
+// set-up does not try for a DAC that is held but idle
+check(FormatGuard.isBusy(.owned(555), running: false, ownPid: me) && FormatGuard.isBusy(.unreadable(-1), running: false, ownPid: me), "an idle DAC with a foreign or unreadable owner is busy")
+check(FormatGuard.isBusy(.free, running: true, ownPid: me), "a DAC another client plays to is busy")
+check(!FormatGuard.isBusy(.free, running: false, ownPid: me) && !FormatGuard.isBusy(.owned(me), running: false, ownPid: me)
+      && !FormatGuard.isBusy(.unsupported, running: false, ownPid: me), "an idle DAC that is free, ours or without hog mode is not busy")
+
+// a restart asks who holds the DAC again between the stop and the start
+var owner = HogMode.Status.free, calls: [String] = []
+func restarted(takenByStop: Bool) -> Bool {
+    calls = []
+    return FormatGuard.restart(mayStart: { FormatGuard.mayRestore(owner, ownPid: me) },
+                               stop: { calls.append("stop"); if takenByStop { owner = .owned(555) } },
+                               start: { calls.append("start") })
+}
+check(restarted(takenByStop: false) && calls == ["stop", "start"], "a free DAC is stopped and started")
+check(!restarted(takenByStop: true) && calls == ["stop"], "a DAC taken as the stop released it is not started")
+check(!restarted(takenByStop: false) && calls.isEmpty, "a held DAC is neither stopped nor started")
+
+// a Play is checked against the device it would be heard on
+check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 7) == 7, "a Play into the virtual device is heard on the DAC behind it")
+check(FormatGuard.heardOn(currentDefault: 9, ls: 3, dac: 7) == 9 && FormatGuard.heardOn(currentDefault: 7, ls: 3, dac: 7) == 7, "else it is heard on the default output")
+check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 0) == 0, "a virtual device with no DAC behind it is heard nowhere")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")

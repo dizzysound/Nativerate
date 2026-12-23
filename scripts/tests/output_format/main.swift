@@ -1000,6 +1000,23 @@ check("stamps: forward or equal is fine", ClockScalarPolicy.wentBackward(from: (
 check("stamps: sample time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 99, host: 101), true)
 check("stamps: host time back", ClockScalarPolicy.wentBackward(from: (100, 100), to: 101, host: 99), true)
 
+// MARK: - After a teardown: does Music play again?
+do {
+    // ls = 3, our DAC = 7
+    func after(_ def: AudioObjectID, restored: Bool = true, _ owner: pid_t = -1) -> FailedTakeBack {
+        FailedTakeBack.afterTeardown(myPID: 100, currentDefault: def, ls: 3, dac: 7, dacRestored: restored, hogOwner: owner)
+    }
+    check("teardown: the DAC is restored and the default: resume", after(7), .resume)
+    check("teardown: another usable default (normal stop, quit): resume", after(9), .resume)
+    check("teardown: the DAC left non-mixable is not the default: resume", after(9, restored: false), .resume)
+    check("teardown: the DAC left non-mixable is the default: stay paused", after(7, restored: false), .otherOutput)
+    check("teardown: the detach moved a default left on the virtual device to free speakers: resume", after(9), .resume)
+    check("teardown: the default is still the virtual device: stay paused", after(3), .otherOutput)
+    check("teardown: no output left: stay paused", after(0), .otherOutput)
+    check("teardown: the default is held by another process: stay paused", after(7, 555), .heldByOther)
+    check("teardown: unreadable owner: stay paused", after(7, HogMode.unknown), .otherOutput)
+}
+
 // MARK: - Failed take-back: does Music play again?
 do {
     func decide(_ def: AudioObjectID, _ dac: AudioObjectID, _ owner: pid_t) -> FailedTakeBack {
