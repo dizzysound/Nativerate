@@ -1052,7 +1052,11 @@ final class VirtualDeviceEngine {
                 log("virtual device appeared after \(ms(tWait))")
             }
         }
-        guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
+        guard let l = foundDevice else {
+            log("virtual device not found after 6 s")
+            restoreIfStranded() // discovery reads the UID; the default can still be on the device
+            return false
+        }
         ls = l
         // no new IOProc A while an old one is left, so the output must not stay on a device nothing plays out
         guard retryRetiredA() else {
@@ -1143,6 +1147,15 @@ final class VirtualDeviceEngine {
         st = AudioDeviceStart(ls, proc)
         log("start A: \(st)")
         return st == noErr
+    }
+
+    /// Gives the output back while it is left on the virtual device with no IOProc A to play it out.
+    private func restoreIfStranded() {
+        guard RetiredIOProcs<AudioDeviceIOProcID>.isStranded(current: CA.defaultOutput(), ls: ls,
+                                                              uid: CA.string(ls, kAudioDevicePropertyDeviceUID),
+                                                              ourUID: Self.deviceUID) else { return }
+        log("the default output is left on the virtual device; giving it back")
+        tearDown(restoreDefault: true, resumeMusic: false)
     }
 
     // MARK: Retiring IOProc A
@@ -3369,6 +3382,8 @@ final class VirtualDeviceEngine {
             gateWaitsForMusic = true
             trimIdle.store(1, ordering: .releasing)
         }
+        // ahead of every backoff below: nothing plays the virtual device out without an IOProc A
+        if procA == nil { restoreIfStranded() }
         // the plug-in's device vanished (coreaudiod restarted?): start over with backoff
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
             guard MonotonicInstant.now >= missingLSUntil else { return }
@@ -3394,11 +3409,7 @@ final class VirtualDeviceEngine {
         if procA == nil {
             // A failed set-up left no callback: reclaiming the default now would route all system audio
             // to a virtual device nobody plays out. Set up again, with the same backoff.
-            if !retiredA.isClear {
-                // no new callback until the old one is gone: give the output back once, then wait
-                if CA.defaultOutput() == ls { tearDown(restoreDefault: true, resumeMusic: false) }
-                return
-            }
+            guard retiredA.isClear else { return } // no new callback until the old one is gone
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("engine not running; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)

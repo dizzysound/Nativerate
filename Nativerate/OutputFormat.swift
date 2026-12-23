@@ -911,6 +911,12 @@ struct RetiredIOProcs<Handle> {
         return !listed.isEmpty && !listed.contains(device)
     }
 
+    /// The default output is still the virtual device's id: with no IOProc A, system audio goes nowhere.
+    /// An empty `uid` is a failed read; a readable other UID means the id was reused.
+    static func isStranded(current: UInt32, ls: UInt32, uid: String, ourUID: String) -> Bool {
+        ls != 0 && current == ls && (uid.isEmpty || uid == ourUID)
+    }
+
     /// Adds `handle` and tries every pending one; true when none is left.
     mutating func retire(_ handle: Handle, remove: (Handle) -> Bool) -> Bool {
         pending.append(handle)

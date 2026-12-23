@@ -878,6 +878,14 @@ do {
     check("retire: a failed UID read on a listed device stays", removed(-1, -1, uid: "", listed: [7]), false)
     check("retire: a failed UID read and a failed list read stays", removed(-1, -1, uid: "", listed: []), false)
     check("retire: both failed on our device stays", removed(-1, -1, uid: "ours", listed: [7]), false)
+    func stranded(_ current: UInt32, ls: UInt32 = 7, uid: String) -> Bool {
+        R.isStranded(current: current, ls: ls, uid: uid, ourUID: "ours")
+    }
+    check("stranded: the default is on our device", stranded(7, uid: "ours"), true)
+    check("stranded: the default is on it and its UID read fails", stranded(7, uid: ""), true)
+    check("stranded: the id now names another device", stranded(7, uid: "other"), false)
+    check("stranded: the default is elsewhere", stranded(8, uid: "ours"), false)
+    check("stranded: no device yet", stranded(0, ls: 0, uid: ""), false)
     var r = R()
     check("retire: a failure is kept", r.retire(1) { _ in false }, false)
     check("retire: a second one joins it", r.retire(2) { $0 == 2 }, false)
