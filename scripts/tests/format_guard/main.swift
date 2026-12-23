@@ -99,6 +99,13 @@ g = exclusive()
 let mix = twice(&g, at(nonMixable: false))
 check(mix?.mixabilityLost == true && mix?.bitsChanged == false, "mixability loss is reported")
 check(mix.map { FormatGuard.text($0, dacName: "X") } == "X: it is no longer in the non-mixable format.", "mixability wording")
+if let mix {
+    check(g.stillMatches(mix, at(nonMixable: false)), "the reported mixability loss still matches")
+    check(!g.stillMatches(mix, at()), "a cleared mixability loss is stale")
+    var other = at(nonMixable: false)
+    other.rate += 48000
+    check(!g.stillMatches(mix, other), "a rate change makes it stale")
+}
 g = exclusive()
 check(twice(&g, at(bits: nil, nonMixable: nil)) == nil && !g.deviates(at(bits: nil, nonMixable: nil)), "unread physical format is not a change")
 

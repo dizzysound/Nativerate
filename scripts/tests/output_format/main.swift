@@ -58,10 +58,9 @@ do {
     check("default retry: foreign hog is retried", busy.1, false)
     check("default retry: no device is retried", retry(current: 99, target: nil).1, false)
     check("default retry: an absent default is not a target", retry(current: 0, target: 0).1, false)
-    check("pending default: saves the target", OutputRecovery.pendingDefault(dacRestored: true, hasDAC: true, targetUID: "dac"), "dac")
-    check("pending default: kept with no output left", OutputRecovery.pendingDefault(dacRestored: true, hasDAC: true, targetUID: nil), "")
-    check("pending default: DAC not restored", OutputRecovery.pendingDefault(dacRestored: false, hasDAC: true, targetUID: "dac"), nil)
-    check("pending default: no DAC in this run", OutputRecovery.pendingDefault(dacRestored: true, hasDAC: false, targetUID: "dac"), nil)
+    check("pending default: saves the target", OutputRecovery.pendingDefault(hasDAC: true, targetUID: "dac"), "dac")
+    check("pending default: kept with no output left", OutputRecovery.pendingDefault(hasDAC: true, targetUID: nil), "")
+    check("pending default: no DAC in this run", OutputRecovery.pendingDefault(hasDAC: false, targetUID: "dac"), nil)
 }
 
 // MARK: - #83 OutputRecovery tests
@@ -883,7 +882,7 @@ do {
     var rng: UInt32 = 0x1234_5678
 
     // negative zero and non-finite samples count as silence too
-    for (name, fill) in [("zeros", Float(0)), ("negative zeros", -0.0), ("non-finite", .nan)] {
+    for (name, fill) in [("zeros", Float(0)), ("negative zeros", -0.0), ("NaN", .nan), ("infinity", .infinity), ("negative infinity", -.infinity)] {
         let silence = [Float](repeating: fill, count: frames * 2)
         let o16 = render(fmt16, silence, Int16.self, frames * 2, &rng)
         checkTrue("silence: Int16 \(name) stays exact zeros with overshoot + dither", o16.allSatisfy { $0 == 0 })
@@ -1045,6 +1044,112 @@ do {
     notice.invalidate()
     check("notice: stale after recovery", notice.isCurrent(first), false)
     check("notice: the next attempt's is current", notice.isCurrent(notice.current), true)
+}
+
+// MARK: - DACs a teardown could not restore
+
+do {
+    typealias Record = UnrestoredDACs.Record
+    let prior = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger, bytesPerFrame: 8, bitsPerChannel: 24)
+    let a = Record(uid: "a", startChannel: 2, prior: UnrestoredDACs.Format(prior))
+    check("unrestored: the format survives a save", try? JSONDecoder().decode(Record.self, from: JSONEncoder().encode(a)), a)
+    check("unrestored: the format reads back", a.prior?.description.mSampleRate, 96000)
+    var list = UnrestoredDACs.noted([], uid: "a", failed: a, reads: { _ in false })
+    check("unrestored: recorded", list, [a])
+    // a second teardown has nothing left to restore, and the device still reads wrong
+    list = UnrestoredDACs.noted(list, uid: "a", failed: nil, reads: { _ in false })
+    check("unrestored: survives a second teardown", list, [a])
+    check("unrestored: the first format is kept",
+          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", startChannel: 2), reads: { _ in false }), [a])
+    check("unrestored: another stream is recorded too",
+          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", startChannel: 0), reads: { _ in false }).count, 2)
+    check("unrestored: another DAC's teardown keeps it", UnrestoredDACs.noted(list, uid: "b", failed: nil, reads: { _ in true }), [a])
+    check("unrestored: cleared once it reads right", UnrestoredDACs.noted(list, uid: "a", failed: nil, reads: { _ in true }), [])
+    check("unrestored: no UID, no record", UnrestoredDACs.noted([], uid: "", failed: a, reads: { _ in false }), [])
+
+    let uids: [AudioObjectID: String] = [5: "", 7: "a", 8: "c"]
+    func lookup(_ uid: String, _ listed: [AudioObjectID]) -> UnrestoredDACs.Lookup {
+        UnrestoredDACs.lookup(uid: uid, listed: listed, uidOf: { uids[$0]! })
+    }
+    check("saved device: found by UID", lookup("a", [5, 7]), .found(7))
+    check("saved device: an empty UID matches nothing", lookup("", [5, 7]), .unknown)
+    check("saved device: absent from a readable list", lookup("b", [7, 8]), .absent)
+    check("saved device: a failed device list proves nothing", lookup("a", []), .unknown)
+    check("saved device: a failed UID read proves nothing", lookup("b", [5, 7]), .unknown)
+
+    func repair(owner: pid_t, released: pid_t = -1, mixable: OSStatus = noErr, record: Record = a,
+                found: UnrestoredDACs.Lookup = .found(7), streams: [AudioStreamID] = [20, 21],
+                starts: [AudioStreamID: UInt32] = [20: 1, 21: 3])
+        -> (left: [Record], writes: [AudioStreamID]) {
+        var live = owner, writes: [AudioStreamID] = []
+        let left = UnrestoredDACs.repair([record], myPID: 100, lookup: { _ in found }, hogOwner: { _ in live },
+                                         releaseHog: { _ in live = released; return noErr }, streams: { _ in streams },
+                                         startingChannel: { starts[$0] ?? 0 },
+                                         setMixable: { s, _ in writes.append(s); return mixable })
+        return (left, writes)
+    }
+    check("repair: free DAC made mixable and dropped", repair(owner: -1).left, [])
+    check("repair: only the recorded stream is written", repair(owner: -1).writes, [21])
+    check("repair: our own hog released first", repair(owner: 100).left, [])
+    check("repair: held by another waits", repair(owner: 555).left, [a])
+    check("repair: held by another is not written", repair(owner: 555).writes, [])
+    check("repair: unreadable owner waits", repair(owner: HogMode.unknown).left, [a])
+    check("repair: hog that stays waits", repair(owner: 100, released: 100).left, [a])
+    check("repair: a failed write is retried", repair(owner: -1, mixable: -50).left, [a])
+    check("repair: a DAC that is gone is dropped", repair(owner: -1, found: .absent).left, [])
+    check("repair: a failed lookup waits", repair(owner: -1, found: .unknown).left, [a])
+    check("repair: a failed stream read waits", repair(owner: -1, streams: []).left, [a])
+    check("repair: the stream is matched by channel, not position", repair(owner: -1, streams: [21, 20]).writes, [21])
+    check("repair: no stream at the channel waits", repair(owner: -1, streams: [20]).left, [a])
+    check("repair: no stream at the channel writes nothing", repair(owner: -1, streams: [20]).writes, [])
+    check("repair: failed channel reads wait", repair(owner: -1, starts: [:]).left, [a])
+    check("repair: failed channel reads write nothing", repair(owner: -1, starts: [:]).writes, [])
+    check("channel: the read at the stop", UnrestoredDACs.channel(now: 3, atSetUp: 1), 2)
+    check("channel: else the read at set-up", UnrestoredDACs.channel(now: 0, atSetUp: 3), 2)
+    check("channel: both reads failed is unknown", UnrestoredDACs.channel(now: 0, atSetUp: 0), -1)
+    let unread = Record(uid: "a", startChannel: -1)
+    check("repair: unknown channel writes a sole stream", repair(owner: -1, record: unread, streams: [21]).writes, [21])
+    check("repair: unknown channel writes nothing among several", repair(owner: -1, record: unread).writes, [])
+    check("repair: unknown channel among several waits", repair(owner: -1, record: unread).left, [unread])
+    let hogOnly = Record(uid: "a", startChannel: nil)
+    check("repair: a hog alone writes no format", repair(owner: 100, record: hogOnly).writes, [])
+    check("repair: a hog alone is cleared", repair(owner: 100, record: hogOnly).left, [])
+
+    func avoid(restored: Bool = false, target: AudioObjectID, other: AudioObjectID? = 9) -> AudioObjectID? {
+        OutputRecovery.avoiding(dac: 7, dacUID: "a", dacRestored: restored, target: target,
+                                uidOf: { [7: "a", 11: "a", 4: "d"][$0] ?? "" }, other: { _ in other })
+    }
+    check("default: keeps off the unrestored DAC", avoid(target: 7), 9)
+    check("default: keeps off it under a new object id", avoid(target: 11), 9)
+    check("default: the DAC when there is nothing else", avoid(target: 7, other: nil), 7)
+    check("default: a restored DAC", avoid(restored: true, target: 7), 7)
+    check("default: the user's other output stays", avoid(target: 4), 4)
+    check("teardown: no resume after keeping off the DAC",
+          FailedTakeBack.afterTeardown(myPID: 100, currentDefault: 9, ls: 3, dac: 7, dacRestored: false, avoidedDAC: true, hogOwner: -1), .otherOutput)
+}
+
+// MARK: - Set-up isolates Music around the attach
+
+do {
+    func run(_ results: [Bool]) -> (ok: Bool, order: [String]) {
+        var left = results, order: [String] = []
+        let ok = MusicIsolation.attachIsolated(isolate: { order.append("isolate"); return left.removeFirst() }, attach: { order.append("attach") })
+        return (ok, order)
+    }
+    check("isolation: before and after the attach", run([true, true]).order, ["isolate", "attach", "isolate"])
+    check("isolation: no attach when it fails first", run([false]).order, ["isolate"])
+    check("isolation: lost at the attach fails set-up", run([true, false]).ok, false)
+}
+
+// MARK: - Software volume gain
+
+do {
+    let v = SoftwareVolume()
+    func gain(_ g: Float, muted: Bool = false) -> Float { v.set(gain: g, muted: muted); return v.effectiveGain }
+    check("software gain: at the threshold is unity", gain(0.999), 1)
+    check("software gain: just above is unity", gain(0.9995), 1)
+    check("software gain: just below is applied", gain(0.9989), 0.9989)
+    check("software gain: muted", gain(1, muted: true), 0)
 }
 
 if failed > 0 { print("\(failed) failed"); exit(1) }

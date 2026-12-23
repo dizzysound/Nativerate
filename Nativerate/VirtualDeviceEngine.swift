@@ -65,17 +65,55 @@ final class VirtualDeviceEngine {
     /// cleared on a clean stop: still set at launch = the last run died.
     private static let ownsOutputKey = "RendererEngineOwnsOutput"
     private static let recoveryNoteKey = "RendererRecoveryNote"
-    /// Set with `ownsOutputKey` when the DAC was restored and only the default output did not move: the
-    /// UID of the device it belongs on (empty: none was left). Recovery then moves the default and
-    /// writes no device format.
+    /// Set with `ownsOutputKey` when a stop's default output did not move: the UID of the device it
+    /// belongs on (empty: none was left). Recovery then moves the default and writes no device format
+    /// here (a DAC the stop could not restore is in `unrestoredDACsKey`).
     private static let pendingDefaultKey = "RendererPendingDefault"
+
+    /// UIDs of DACs a teardown left non-mixable or hogged. Kept apart from `ownsOutputKey`: repairing
+    /// one writes only that DAC and never moves the default output.
+    private static let unrestoredDACsKey = "RendererUnrestoredDACs"
+    private static var unrestoredDACs: [UnrestoredDACs.Record] {
+        get {
+            UserDefaults.standard.data(forKey: unrestoredDACsKey)
+                .flatMap { try? JSONDecoder().decode([UnrestoredDACs.Record].self, from: $0) } ?? []
+        }
+        set {
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: unrestoredDACsKey) }
+            else { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: unrestoredDACsKey) }
+        }
+    }
+
+    private static func lookup(uid: String) -> UnrestoredDACs.Lookup {
+        UnrestoredDACs.lookup(uid: uid, listed: CA.devices(), uidOf: { CA.string($0, kAudioDevicePropertyDeviceUID) })
+    }
+
+    private static func device(uid: String) -> AudioObjectID? {
+        if case .found(let d) = lookup(uid: uid) { d } else { nil }
+    }
+
+    private static func startingChannel(_ s: AudioStreamID) -> UInt32 {
+        CA.uint32(s, kAudioStreamPropertyStartingChannel, kAudioObjectPropertyScopeGlobal)
+    }
+
+    /// Nil when nothing is on record. A DAC that is gone is dropped.
+    private static func repairUnrestoredDACs() -> String? {
+        let before = unrestoredDACs
+        guard !before.isEmpty else { return nil }
+        let left = UnrestoredDACs.repair(before, myPID: getpid(), lookup: { lookup(uid: $0) }, hogOwner: CA.hogOwner,
+                                         releaseHog: CA.releaseHog, streams: { CA.streams($0, kAudioObjectPropertyScopeOutput) },
+                                         startingChannel: startingChannel,
+                                         setMixable: { CA.setStreamMixable($0, preferredFormat: $1) })
+        unrestoredDACs = left
+        return "DAC left unrestored by an earlier stop: \(before.count - left.count) cleared, \(left.count) still to repair"
+    }
 
     /// After a crash or a kill: the HAL releases the hog, but the DAC stays in its non-mixable format
     /// (unusable for everything else) and the default output is the virtual device (plug-in 1.0) or
     /// whatever coreaudiod fell back to (1.1: MacBook Pro Speakers in the kill test). Give the DAC its
     /// mixable format back and make it the default again. Harmless when the engine starts next.
     static func recoverOutput() {
-        let notes = [VolumeForwarder.recover(), restoreAlerts()].compactMap { $0 }.joined(separator: "; ")
+        let notes = [VolumeForwarder.recover(), restoreAlerts(), repairUnrestoredDACs()].compactMap { $0 }.joined(separator: "; ")
         let volumeNote = notes.isEmpty ? nil : notes
         let unclean = UserDefaults.standard.bool(forKey: ownsOutputKey)
         let ls = findDevice()
@@ -84,9 +122,9 @@ final class VirtualDeviceEngine {
             if let volumeNote { UserDefaults.standard.set("[Exclusive Mode] " + volumeNote, forKey: recoveryNoteKey) }
             return
         }
-        let saved = UserDefaults.standard.string(forKey: dacUIDKey).flatMap { uid in CA.devices().first { CA.string($0, kAudioDevicePropertyDeviceUID) == uid } }
+        let saved = UserDefaults.standard.string(forKey: dacUIDKey).flatMap { device(uid: $0) }
         if unclean, let uid = UserDefaults.standard.string(forKey: pendingDefaultKey) {
-            let intended = CA.devices().first { CA.string($0, kAudioDevicePropertyDeviceUID) == uid && CA.hasOutput($0) }
+            let intended = device(uid: uid).flatMap { CA.hasOutput($0) ? $0 : nil }
             // gone: leave a default that is not the virtual device where it is
             let target = intended ?? (current == ls || current == 0 ? fallbackOutput(excluding: ls ?? 0) : current)
             let res = OutputRecovery.retryDefault(myPID: getpid(), currentDefault: current, target: target,
@@ -239,6 +277,8 @@ final class VirtualDeviceEngine {
     private var defaultBefore = AudioObjectID(0) // the default output before the engine took it; restored on stop
     private var dacOut = AudioStreamID(0)
     private var dacStreamStart = 0
+    /// The HAL's own starting channel of `dacOut` at set-up (1-based, 0: unread), for the repair record.
+    private var dacOutStartingChannel = UInt32(0)
     private var dacStreamChCount = 0
     private var dacStereo = (0, 1)
     private var procA: AudioDeviceIOProcID?
@@ -1145,10 +1185,11 @@ final class VirtualDeviceEngine {
         }
         // read before attaching: coreaudiod may move the default as soon as the device is eligible
         if CA.defaultOutput() != ls { defaultBefore = CA.defaultOutput() }
-        attach(true)
-        // before the default moves here (no other app's audio may reach Music's channels meanwhile) and
-        // before Music is touched: a failed check, retried every 5 s, leaves playback alone
-        guard syncMusicOnly(allowBeforeStart: true) else {
+        // Music is isolated before the attach makes the device eligible as the default (no other app's audio
+        // may reach Music's channels), and checked again after it: the attach cancels the plug-in's pending
+        // detach of a crashed run, which clears 'LSmx'. Before Music is touched: a failed check, retried
+        // every 5 s, leaves playback alone
+        guard MusicIsolation.attachIsolated(isolate: { syncMusicOnly(allowBeforeStart: true) }, attach: { attach(true) }) else {
             log("music only: couldn't isolate Music; not moving the default output")
             // a crash or rebuild can have left the default on the virtual device, which nothing reads now:
             // hand it back, pausing and resuming Music only in that case
@@ -1308,6 +1349,7 @@ final class VirtualDeviceEngine {
         guard let selected = CA.selectPreferredOutputStream(d) else { log("DAC has no output stream"); return false }
         dacOut = selected.stream
         dacStreamStart = selected.startChannel
+        dacOutStartingChannel = Self.startingChannel(dacOut)
         dacStreamChCount = selected.channelCount
         dacStereo = (selected.left, selected.right)
         let wgNote = CA.ioThreadWorkgroup(d) != nil ? "os_workgroup active" : "no os_workgroup"
@@ -1620,6 +1662,7 @@ final class VirtualDeviceEngine {
             return
         }
         writtenFormat = vf
+        nonMixable = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 // teardown goes by this
         physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing)
         outFormat.store(f.packed, ordering: .releasing)
         // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
@@ -1823,7 +1866,7 @@ final class VirtualDeviceEngine {
         }
     }
 
-    /// False when the DAC was left non-mixable or hogged.
+    /// False when the DAC was left non-mixable or hogged, by this call or an earlier one.
     @discardableResult
     private func tearDownDAC(keepOthers: Bool = false) -> Bool {
         if !keepOthers { stopOthers() }
@@ -1841,17 +1884,20 @@ final class VirtualDeviceEngine {
         }
         // The owner now, not at set-up: another process can have taken the DAC since.
         var restored = true
+        var leftNonMixable = false
+        let prior = priorPhysicalFormat.flatMap { $0.stream == dacOut ? $0.format : nil }
         if nonMixable || hogged {
             let liveHog = CA.hogStatus(dac)
             let ownHog = liveHog == .owned(getpid())
             if nonMixable {
                 if ownHog || liveHog.isFreeOrUnsupported {
-                    let prior = priorPhysicalFormat.flatMap { $0.stream == dacOut ? $0.format : nil }
                     let st = CA.setStreamMixable(dacOut, preferredFormat: prior)
                     log("DAC mixable again: \(st)")
                     restored = st == noErr
+                    leftNonMixable = !restored
                 } else {
                     restored = false
+                    leftNonMixable = true
                     log("DAC left non-mixable: hog \(liveHog)")
                 }
             }
@@ -1863,6 +1909,12 @@ final class VirtualDeviceEngine {
                 log("hog not released, it is not ours: \(liveHog)")
             }
         }
+        // a later call has nothing left to restore: the record, not the flags, says it is still broken
+        let uid = dacUID
+        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, startChannel: leftNonMixable ? UnrestoredDACs.channel(now: Self.startingChannel(dacOut), atSetUp: dacOutStartingChannel) : nil,
+                                                            prior: leftNonMixable ? prior.map(UnrestoredDACs.Format.init) : nil)
+        Self.unrestoredDACs = UnrestoredDACs.noted(Self.unrestoredDACs, uid: uid, failed: failed, reads: dacReadsRestored)
+        restored = restored && !Self.unrestoredDACs.contains { $0.uid == uid }
         nonMixable = false
         hogged = false
         priorPhysicalFormat = nil
@@ -1871,6 +1923,16 @@ final class VirtualDeviceEngine {
         RendererOutput.shared.set(resampledFrom: nil)
         RendererOutput.shared.set(exclusive: nil, nonMixable: nil)
         return restored
+    }
+
+    /// The DAC is still the one in `dacUID`, we don't hold it, and the record's stream reads mixable.
+    private func dacReadsRestored(_ record: UnrestoredDACs.Record) -> Bool {
+        guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == record.uid, CA.hogOwner(dac) != getpid() else { return false }
+        guard let channel = record.startChannel else { return true }
+        guard let stream = UnrestoredDACs.stream(at: channel, of: CA.streams(dac, kAudioObjectPropertyScopeOutput),
+                                                 startingChannel: Self.startingChannel),
+              let format = CA.physicalFormat(stream) else { return false }
+        return format.mFormatFlags & kAudioFormatFlagIsNonMixable == 0
     }
 
     /// Every exit path: IO stopped, DAC mixable and released, scalar reset, default output restored.
@@ -1893,9 +1955,16 @@ final class VirtualDeviceEngine {
         if ls != 0 { log("virtual device scalar reset: \(CA.setScalar(ls, 1.0, Self.kRateScalar))") }
         // the default the user had (with a Selected Device the DAC can be another device)
         // the DAC may have dropped out (USB hiccup, unplug): then another output, never a stale id
+        // a DAC we could not give back is the last choice
+        var avoidedDAC = false
         func target() -> AudioObjectID? {
-            Self.restoreTarget(before: defaultBefore, dac: dac, dacUID: dacUID, ls: ls, listed: CA.devices(), hasOutput: CA.hasOutput,
-                               uid: { CA.string($0, kAudioDevicePropertyDeviceUID) }, fallback: { Self.fallbackOutput(excluding: self.ls) })
+            let usual = Self.restoreTarget(before: defaultBefore, dac: dac, dacUID: dacUID, ls: ls, listed: CA.devices(), hasOutput: CA.hasOutput,
+                                           uid: { CA.string($0, kAudioDevicePropertyDeviceUID) }, fallback: { Self.fallbackOutput(excluding: self.ls) })
+            let chosen = OutputRecovery.avoiding(dac: dac, dacUID: dacUID, dacRestored: dacRestored, target: usual,
+                                                 uidOf: { CA.string($0, kAudioDevicePropertyDeviceUID) },
+                                                 other: { Self.fallbackOutput(excluding: self.ls, and: $0) })
+            if chosen != usual { avoidedDAC = true }
+            return chosen
         }
         let isQuickQuit: Bool = { inboxLock.lock(); defer { inboxLock.unlock() }; return quickQuit }()
         if restoreDefault, CA.defaultOutput() == ls, var back = target() {
@@ -1929,7 +1998,7 @@ final class VirtualDeviceEngine {
             stranded = ls != 0 && CA.defaultOutput() == ls
             attach(false)
             if stranded {
-                if let uid = OutputRecovery.pendingDefault(dacRestored: dacRestored, hasDAC: dac != 0,
+                if let uid = OutputRecovery.pendingDefault(hasDAC: dac != 0,
                                                           targetUID: target().map { CA.string($0, kAudioDevicePropertyDeviceUID) }) {
                     UserDefaults.standard.set(uid, forKey: Self.pendingDefaultKey)
                 }
@@ -1944,8 +2013,8 @@ final class VirtualDeviceEngine {
             if ls != 0 { _ = waitPlain(isQuickQuit ? 0.5 : 2) { CA.defaultOutput() != self.ls } }
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden
             let now = CA.defaultOutput()
-            let outcome = FailedTakeBack.afterTeardown(myPID: getpid(), currentDefault: now, ls: ls, dac: dac, dacRestored: dacRestored,
-                                                       hogOwner: now != 0 ? CA.hogOwner(now) : -1)
+            let outcome = FailedTakeBack.afterTeardown(myPID: getpid(), currentDefault: now, ls: ls, dac: Self.device(uid: dacUID) ?? dac, dacRestored: dacRestored,
+                                                       avoidedDAC: avoidedDAC, hogOwner: now != 0 ? CA.hogOwner(now) : -1)
             if outcome != .resume {
                 log("Music stays paused: no usable output after the teardown (\(outcome))")
                 if !shouldStop { tellMusicPaused(outcome, now) }
@@ -4232,39 +4301,7 @@ final class VirtualDeviceEngine {
 
 // MARK: - Output format for B
 
-/// Settings > Exclusive Mode > Software volume: for a DAC with no settable volume, B scales its
-/// output by the virtual device's volume (linear in dB, 0 to -64 dB, the slider VolumeForwarder
-/// maps), and mutes by writing silence (the mute works with the setting off too). At 0 dB nothing is
-/// multiplied, so the output stays bit-perfect; below it the samples are scaled and dithered when
-/// they're written to an integer DAC. Off by default. VolumeForwarder sets the gain (it stays 1 on a
-/// DAC with a volume); B reads it.
-final class SoftwareVolume: @unchecked Sendable {
-    static let shared = SoftwareVolume()
-    private let on = Atomic<Int>(0)
-    private let gainBits = Atomic<UInt32>(Float(1).bitPattern)
-    private let silent = Atomic<Int>(0)
-    private let fixed = Atomic<Int>(0)
-    /// The setting, and the held DAC has fixed output (no settable volume). A DAC with a volume of its own
-    /// is never scaled, whatever the setting says, so its path stays bit-perfect.
-    var isOn: Bool { on.load(ordering: .relaxed) != 0 && fixed.load(ordering: .relaxed) != 0 }
-    func set(_ value: Bool) { on.store(value ? 1 : 0, ordering: .relaxed) }
-    /// VolumeForwarder, at each DAC start: whether the DAC has fixed output.
-    func set(fixedOutput value: Bool) { fixed.store(value ? 1 : 0, ordering: .relaxed) }
-    func set(gain: Float, muted: Bool) {
-        gainBits.store(gain.bitPattern, ordering: .relaxed)
-        silent.store(muted ? 1 : 0, ordering: .relaxed)
-    }
-    /// A gain this close to 1 (within 0.009 dB) is not worth leaving the bit-perfect path for.
-    static let unityBypassThreshold: Float = 0.999
-    /// What B multiplies by: 1 is unity, 0 while muted.
-    var effectiveGain: Float {
-        if silent.load(ordering: .relaxed) != 0 { return 0 }
-        let g = Float(bitPattern: gainBits.load(ordering: .relaxed))
-        return g >= Self.unityBypassThreshold ? 1 : g
-    }
-}
-
-// OutFormat, OvershootProtection, TPDFDither, DACFormatPolicy, DACStreamSelection, and OutputRecovery
+// SoftwareVolume, OutFormat, OvershootProtection, TPDFDither, DACFormatPolicy, DACStreamSelection, and OutputRecovery
 // live in OutputFormat.swift so pure-logic tests compile them directly.
 
 // MARK: - Other apps on the built-in speakers
