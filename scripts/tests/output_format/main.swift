@@ -1160,6 +1160,28 @@ do {
     check("default: a refused set is returned", OutputRecovery.confirmedDefault(7, set: { _ in -1 }, read: { 3 }, wait: {}), -1)
 }
 
+// MARK: - Recovery off the main thread, and "Music paused" only for a pause that took
+
+do {
+    var order: [String] = [], workOnMain = true, thenOnMain = false, done = false
+    let gate = DispatchSemaphore(value: 0)
+    OutputRecovery.offMain({ workOnMain = Thread.isMainThread; gate.wait(); order.append("recover") },
+                           then: { thenOnMain = Thread.isMainThread; order.append("start"); done = true })
+    order.append("returned") // the caller is not held while the work waits
+    gate.signal()
+    let end = Date().addingTimeInterval(5)
+    while !done && Date() < end { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+    check("recovery: runs off the main thread", workOnMain, false)
+    check("recovery: continues on the main thread", thenOnMain, true)
+    check("recovery: caller returns, renderer starts after it", order, ["returned", "recover", "start"])
+
+    var told = 0
+    check("waiting: pause not confirmed: send again", WaitingPlay.tellIfPaused(false, tell: { told += 1 }), false)
+    check("waiting: pause not confirmed: no notice", told, 0)
+    check("waiting: pause confirmed", WaitingPlay.tellIfPaused(true, tell: { told += 1 }), true)
+    check("waiting: pause confirmed: one notice", told, 1)
+}
+
 // MARK: - Software volume gain
 
 do {

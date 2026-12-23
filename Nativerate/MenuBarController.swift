@@ -61,14 +61,19 @@ class MenuBarController {
         let outputDevices = self.outputDevices!
         self.mrController = MediaRemoteController(outputDevices: outputDevices)
         self.trackBoundarySwitcher = TrackBoundarySwitcher(outputDevices: outputDevices)
-        // an earlier run that died can leave the virtual device as the default output
-        VirtualDeviceEngine.recoverOutput()
-        self.rendererCancellable = Defaults.shared.$userPreferRendererEngine
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] on in
-                if on { self?.startRenderer() } else { self?.stopRendererEngines() }
-            }
+        // an earlier run that died can leave the virtual device as the default output. Exclusive Mode starts
+        // once that is recovered; a driver install or removal waits too
+        driverOpPending = true
+        OutputRecovery.offMain(VirtualDeviceEngine.recoverOutput) { [weak self] in
+            guard let self else { return }
+            self.driverOpPending = false
+            self.rendererCancellable = Defaults.shared.$userPreferRendererEngine
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] on in
+                    if on { self?.startRenderer() } else { self?.stopRendererEngines() }
+                }
+        }
         // stop the engine (it hands the DAC and default output back) when the self-test blocks switching
         NotificationCenter.default.addObserver(forName: .osSelfTestLogFailed, object: nil, queue: .main) { [weak self] _ in
             self?.stopRendererEngines()
@@ -134,14 +139,15 @@ class MenuBarController {
         stopRendererEngines { [weak self] in
             guard let self else { return }
             let after: (Bool) -> Void = { [weak self] ok in
-                guard let self else { return }
-                self.driverOpPending = false
-                VirtualDeviceEngine.recoverOutput()
-                let nowOn = Defaults.shared.userPreferRendererEngine
-                if install, ok, enableAfter, !nowOn {
-                    Defaults.shared.userPreferRendererEngine = true // the sink starts it
-                } else if nowOn || wasOn {
-                    if nowOn { self.startRenderer() }
+                OutputRecovery.offMain(VirtualDeviceEngine.recoverOutput) { [weak self] in
+                    guard let self else { return }
+                    self.driverOpPending = false
+                    let nowOn = Defaults.shared.userPreferRendererEngine
+                    if install, ok, enableAfter, !nowOn {
+                        Defaults.shared.userPreferRendererEngine = true // the sink starts it
+                    } else if nowOn || wasOn {
+                        if nowOn { self.startRenderer() }
+                    }
                 }
             }
             if install { plugin.install(done: after) } else { plugin.remove(done: after) }

@@ -404,6 +404,7 @@ final class VirtualDeviceEngine {
     private var isOutMuted: Bool { OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted }
     private var dacBusyAtSetUp = false // set when setUp gave up because another client plays to the DAC
     private var dacHeldAtSetUp = false // set-up refused a DAC another process holds: a Play until it succeeds is checked
+    private var waitingPauseRetryAt: MonotonicInstant? // that Play's pause did not take: sent again then
     private var missingDACUntil = MonotonicInstant.distantPast
     private var dacMissingLogged = false
     private var missingLSUntil = MonotonicInstant.distantPast
@@ -866,6 +867,11 @@ final class VirtualDeviceEngine {
                     if infos.contains(where: { playWhileWaiting($0.1) }) { break }
                     continue
                 }
+                if waitingPauseRetryAt.map({ MonotonicInstant.now >= $0 }) == true {
+                    inboxLock.unlock()
+                    if retryWaitingPause() { break }
+                    continue
+                }
                 let rem = max(0, retryAt.timeIntervalSince(.now))
                 inboxLock.wait(until: Date().addingTimeInterval(min(rem, 0.5)))
                 inboxLock.unlock()
@@ -1278,6 +1284,7 @@ final class VirtualDeviceEngine {
     /// A Music notice while set-up waits for a held DAC (see `WaitingPlay`). True: the DAC is free, set up now.
     private func playWhileWaiting(_ info: [AnyHashable: Any]) -> Bool {
         guard dacHeldAtSetUp, info["Player State"] as? String == "Playing", let d = chooseDAC() else { return false }
+        waitingPauseRetryAt = nil
         switch WaitingPlay.decide(dacHeld: !mayUse(d), liveState: scripts.playerState()) {
         case .ignore:
             return false
@@ -1288,10 +1295,26 @@ final class VirtualDeviceEngine {
             return true
         case .pause:
             log("playback began while another process holds the DAC; pausing Music")
-            _ = scripts.pauseIfPlaying()
-            tellMusicPaused(CA.hogOwner(d) > 0 ? .heldByOther : .otherOutput, d)
+            let sent = scripts.pauseIfPlayingStatus()
+            // not `confirmPause`: it pumps, and a queued Playing notice handled inside it sends a second pause
+            let confirmation = StallPolicy.PauseConfirmation.confirm(
+                firstStatus: sent.status ?? noErr, sentAt: MonotonicInstant.now, now: { MonotonicInstant.now },
+                sleep: { Thread.sleep(forTimeInterval: $0) }, state: { self.scripts.playerState() },
+                resend: { self.scripts.pauseStatus() }, cancelled: { self.shouldStop })
+            if !WaitingPlay.tellIfPaused(confirmation.paused, tell: { tellMusicPaused(CA.hogOwner(d) > 0 ? .heldByOther : .otherOutput, d) }) {
+                log("  pause NOT confirmed (AppleEvent status \(confirmation.statuses)); sending it again while the DAC is held")
+                waitingPauseRetryAt = MonotonicInstant.now.addingTimeInterval(5)
+            }
             return false
         }
+    }
+
+    /// Music posts no second Playing after a pause that failed: it is sent again while the DAC is held.
+    /// True: the DAC is free, set up now.
+    private func retryWaitingPause() -> Bool {
+        guard let at = waitingPauseRetryAt, MonotonicInstant.now >= at else { return false }
+        waitingPauseRetryAt = nil
+        return playWhileWaiting(["Player State": "Playing"])
     }
 
     /// Play again after the engine's own pause, unless B is muted or the DAC is not ours to play to.
@@ -3825,6 +3848,7 @@ final class VirtualDeviceEngine {
         }
         // ahead of every backoff below: nothing plays the virtual device out without an IOProc A
         if procA == nil { restoreIfStranded() }
+        if procA == nil, retryWaitingPause() { missingLSUntil = .distantPast }
         // the plug-in's device vanished (coreaudiod restarted?): start over with backoff
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
             guard MonotonicInstant.now >= missingLSUntil else { return }

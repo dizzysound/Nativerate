@@ -712,6 +712,12 @@ enum WaitingPlay: Equatable {
         guard PausedPlay.isReal(liveState: liveState) else { return .ignore }
         return dacHeld ? .pause : .setUpNow
     }
+
+    /// The "Music paused" notice goes out only once Music is seen stopped. False: send the pause again.
+    static func tellIfPaused(_ paused: Bool, tell: () -> Void) -> Bool {
+        if paused { tell() }
+        return paused
+    }
 }
 
 /// Which attempt a delayed notification belongs to: recovery makes the earlier ones stale.
@@ -750,6 +756,17 @@ enum OutputRecovery {
                          uidOf: (AudioObjectID) -> String, other: (AudioObjectID) -> AudioObjectID?) -> AudioObjectID? {
         guard !dacRestored, let target, target == dac || (!dacUID.isEmpty && uidOf(target) == dacUID) else { return target }
         return other(target) ?? target
+    }
+
+    private static let queue = DispatchQueue(label: "Nativerate.outputRecovery", qos: .userInitiated)
+
+    /// Recovery can poll for about 2 s (`confirmedDefault`): `work` runs on a worker, one at a time, and
+    /// `then` on the main queue after it.
+    static func offMain(_ work: @escaping () -> Void, then: @escaping () -> Void) {
+        queue.async {
+            work()
+            DispatchQueue.main.async(execute: then)
+        }
     }
 
     /// coreaudiod can answer noErr and leave the default output where it was while a device is still changing
