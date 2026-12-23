@@ -254,6 +254,8 @@ final class VirtualDeviceEngine {
     private var quickQuit = false         // app termination: skip long teardown holds and play retries
     private var sleepRequested = false
     private var wakeRequested = false
+    /// Under `inboxLock`. Set by the observers themselves, so it holds even before the engine loop runs.
+    private var systemAsleep = false
     private var serviceRestarted = false
     private var restoreRequest: FormatGuardWatcher.RestoreRequest?   // under inboxLock: the guard's Restore button
     private var devicesChanged = false
@@ -393,6 +395,7 @@ final class VirtualDeviceEngine {
     // idle step-aside: Music not playing for RendererIdleSeconds -> DAC and default output given back
     private var steppedAside = false
     private var steppedAsideForSleep = false
+    private var resumeHeldForSleep = false
     private var idleSince: MonotonicInstant?
     private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
     private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
@@ -552,7 +555,7 @@ final class VirtualDeviceEngine {
         print("[Exclusive Mode] virtual-device engine: start requested")
         inboxLock.lock()
         stopRequested = false; stopAbandoned = false; quickQuit = false
-        sleepRequested = false; wakeRequested = false; serviceRestarted = false; devicesChanged = false
+        sleepRequested = false; wakeRequested = false; systemAsleep = false; serviceRestarted = false; devicesChanged = false
         infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []
         inboxLock.unlock()
         RendererOutput.shared.set(soundCheck: nil)
@@ -566,11 +569,11 @@ final class VirtualDeviceEngine {
         }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.sleepRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+            self.inboxLock.lock(); self.sleepRequested = true; self.systemAsleep = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.wakeRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+            self.inboxLock.lock(); self.wakeRequested = true; self.systemAsleep = false; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         var restartAddr = CA.addr(kAudioHardwarePropertyServiceRestarted)
         let restartBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
@@ -747,6 +750,7 @@ final class VirtualDeviceEngine {
     // MARK: - Engine thread
 
     private var shouldStop: Bool { inboxLock.lock(); defer { inboxLock.unlock() }; return stopRequested }
+    private var isSystemAsleep: Bool { inboxLock.lock(); defer { inboxLock.unlock() }; return systemAsleep }
 
     /// Resets every piece of per-run engine state so a stop()/start() cycle never inherits stale state.
     private func resetRunState() {
@@ -769,7 +773,7 @@ final class VirtualDeviceEngine {
         trackRate = nil; musicRateUnverified = false; awaiting = nil
         gateMarkedAt = nil; gateWaitsForMusic = false; regateOnSilence = false
         steppedAside = false; steppedAsideForSleep = false; idleSince = nil
-        resumeInfo = nil; resumeRetryAt = nil; leftPaused = false; musicListWrong = false
+        resumeInfo = nil; resumeHeldForSleep = false; resumeRetryAt = nil; leftPaused = false; musicListWrong = false
         mutedRetryAt = .distantPast; missingDACUntil = .distantPast
         guardAwaitsFormat = false
         bMutedCycles.store(0, ordering: .relaxed); loggedMutedCycles = 0; mutedLoggedAt = .distantPast
@@ -917,6 +921,10 @@ final class VirtualDeviceEngine {
                 procA = nil; procB = nil; hogged = false; nonMixable = false
                 retiredA.clear(); inputHeld.store(0, ordering: .releasing)
                 tearDownDAC()
+                if isSystemAsleep { // no DAC set-up during sleep: the wake does it (procA is nil)
+                    steppedAside = true; steppedAsideForSleep = true
+                    continue
+                }
                 steppedAside = false; steppedAsideForSleep = false
                 // before setUp(): a notice it posts stays
                 leftPaused = false
@@ -932,9 +940,12 @@ final class VirtualDeviceEngine {
                 log("system going to sleep; stepping aside to release DAC")
                 steppedAsideForSleep = true
                 stepAside(after: 0)
+                // both pending (the engine was busy across the whole sleep): the wake is still to be handled
+                if doWake { inboxLock.lock(); wakeRequested = true; inboxLock.unlock() }
                 continue
             }
-            if doWake, !inRoutine {
+            // a wake left over from before a newer willSleep is not one
+            if doWake, !inRoutine, !isSystemAsleep {
                 log("system woke from sleep; verifying audio devices")
                 resetLock()
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
@@ -1049,7 +1060,22 @@ final class VirtualDeviceEngine {
                 softwareVolumeLogged = swv
                 volume.softwareVolumeChanged()
             }
-            if let r = resumeInfo { resumeInfo = nil; resumeFromIdle(r.info, at: r.at) }
+            if resumeHeldForSleep, !steppedAside { resumeInfo = nil; resumeHeldForSleep = false } // set up at wake
+            if let r = resumeInfo {
+                switch HeldPlay.decide(asleep: isSystemAsleep, heldForSleep: resumeHeldForSleep, liveState: scripts.playerState()) {
+                case .hold:
+                    if !resumeHeldForSleep { log("playback began while the Mac goes to sleep; the take-back waits for the wake") }
+                    resumeHeldForSleep = true
+                case .drop:
+                    log("Music is not playing after the wake; staying stepped aside")
+                    resumeInfo = nil; resumeHeldForSleep = false
+                case .take:
+                    // a held notice's time is from before the sleep
+                    let at = resumeHeldForSleep ? MonotonicInstant.now : r.at
+                    resumeInfo = nil; resumeHeldForSleep = false
+                    resumeFromIdle(r.info, at: at)
+                }
+            }
             if !steppedAside, !inRoutine, !playing, let since = idleSince, releaseWhenIdleCached {
                 if now.timeIntervalSince(since) >= idleLimitCached { stepAside(after: idleLimitCached) }
             }
@@ -1068,7 +1094,7 @@ final class VirtualDeviceEngine {
             }
             // Adaptive condition wait: wakes immediately on inbox/stop/sleep/format events without 100 Hz idle polling.
             let urgent = gatePending || awaiting != nil || armAt != nil || armedAt != nil || latchedAt != nil
-                || pendingUpgrade != nil || resumeInfo != nil || deferredTrackNotice != nil || marker.load(ordering: .relaxed) >= 0
+                || pendingUpgrade != nil || (resumeInfo != nil && !resumeHeldForSleep) || deferredTrackNotice != nil || marker.load(ordering: .relaxed) >= 0
                 || formatDirty.load(ordering: .relaxed) != 0 || recorder != nil
             let sleepInterval: TimeInterval = urgent ? 0.01 : (steppedAside || !playing ? 0.25 : 0.05)
             inboxLock.lock()

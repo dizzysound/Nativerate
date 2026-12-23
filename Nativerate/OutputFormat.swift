@@ -709,7 +709,8 @@ enum HeldPlay: Equatable {
     case take, hold, drop
 
     static func decide(asleep: Bool, heldForSleep: Bool, liveState: @autoclosure () -> String?) -> HeldPlay {
-        .take
+        if asleep { return .hold }
+        return heldForSleep && !PausedPlay.isReal(liveState: liveState()) ? .drop : .take
     }
 }
 
