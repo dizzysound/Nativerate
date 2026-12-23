@@ -39,6 +39,26 @@ func makeRanged(_ f: AudioStreamBasicDescription, min: Float64? = nil, max: Floa
     )
 }
 
+// MARK: - Default-only retry after a clean DAC restore
+
+do {
+    func retry(current: AudioObjectID, target: AudioObjectID?, owner: pid_t = -1, result: OSStatus = noErr) -> (OSStatus?, Bool, [AudioObjectID]) {
+        var moved: [AudioObjectID] = []
+        let r = OutputRecovery.retryDefault(myPID: 4242, currentDefault: current, target: target,
+                                            hogOwner: { _ in owner }, setDefault: { moved.append($0); return result })
+        return (r.status, r.done, moved)
+    }
+    let ok = retry(current: 99, target: 20)
+    check("default retry: moves to the intended device", ok.2, [20])
+    check("default retry: done", ok.1, true)
+    check("default retry: failure is retried", retry(current: 99, target: 20, result: -50).1, false)
+    check("default retry: already there", retry(current: 20, target: 20).2, [])
+    let busy = retry(current: 99, target: 20, owner: 7777)
+    check("default retry: foreign hog is not selected", busy.2, [])
+    check("default retry: foreign hog is retried", busy.1, false)
+    check("default retry: no device is retried", retry(current: 99, target: nil).1, false)
+}
+
 // MARK: - #83 OutputRecovery tests
 
 do {

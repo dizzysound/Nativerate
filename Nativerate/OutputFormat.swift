@@ -683,6 +683,23 @@ enum OutputRecovery {
         let shouldClearOwnsOutput: Bool
     }
 
+    /// The last stop restored the DAC and only the default output did not move: move it, and write
+    /// nothing to a device. A target that another process hogs waits for a later retry.
+    static func retryDefault(
+        myPID: pid_t,
+        currentDefault: AudioObjectID,
+        target: AudioObjectID?,
+        hogOwner: (AudioObjectID) -> pid_t,
+        setDefault: (AudioObjectID) -> OSStatus
+    ) -> (status: OSStatus?, done: Bool) {
+        guard let target else { return (nil, false) }
+        if target == currentDefault { return (nil, true) }
+        let owner = hogOwner(target)
+        guard owner == -1 || owner == myPID else { return (nil, false) }
+        let st = setDefault(target)
+        return (st, st == noErr)
+    }
+
     static func recover(
         myPID: pid_t,
         currentDefault: AudioObjectID,
