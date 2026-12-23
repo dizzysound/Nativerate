@@ -669,6 +669,15 @@ struct OutFormat: CustomStringConvertible, Equatable {
     }
 }
 
+/// What a failed take-back does with Music.
+enum FailedTakeBack: Equatable {
+    case resume, heldByOther, otherOutput
+
+    static func decide(myPID: pid_t, currentDefault: AudioObjectID, dac: AudioObjectID, hogOwner: pid_t) -> FailedTakeBack {
+        .resume
+    }
+}
+
 /// Pure output-recovery state machine used after a crash or `stop()` timeout.
 /// Releases this process's own DAC hog before restoring mixable mode and default output,
 /// and only permits clearing `ownsOutputKey` once unhogged + mixable are verified and the default
