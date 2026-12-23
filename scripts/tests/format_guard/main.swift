@@ -140,5 +140,28 @@ check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 7) == 7, "a Play into t
 check(FormatGuard.heardOn(currentDefault: 9, ls: 3, dac: 7) == 9 && FormatGuard.heardOn(currentDefault: 7, ls: 3, dac: 7) == 7, "else it is heard on the default output")
 check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 0) == 0, "a virtual device with no DAC behind it is heard nowhere")
 
+// the engine's calls finish later on the main queue: a call made meanwhile wins
+var order = GuardOrder()
+var began = order.begin()
+check(order.paused && !order.ended(since: began), "begin() takes the DAC and stays paused")
+order.suspend()
+check(order.paused && !order.ended(since: began), "a switch after begin() keeps the DAC and stays paused")
+var settled = order.expect()
+check(order.paused, "expect() does not unpause before it is confirmed")
+check(order.confirm(settled) && !order.paused, "expect() unpauses when nothing came after it")
+settled = order.expect()
+order.suspend()
+check(!order.confirm(settled) && order.paused, "a switch after expect() makes it stale")
+settled = order.expect()
+order.end()
+check(!order.confirm(settled) && order.paused, "letting go after expect() makes it stale")
+began = order.begin()
+order.end()
+check(order.ended(since: began), "letting go after begin() wins")
+began = order.begin()
+check(!order.ended(since: began), "an earlier end() does not stop a new begin()")
+order.resume()
+check(!order.paused, "resume() unpauses at once")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")

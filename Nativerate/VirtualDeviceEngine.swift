@@ -859,6 +859,9 @@ final class VirtualDeviceEngine {
                 retiredA.clear(); inputHeld.store(0, ordering: .releasing)
                 tearDownDAC()
                 steppedAside = false; steppedAsideForSleep = false
+                // before setUp(): a notice it posts stays
+                leftPaused = false
+                FormatGuardWatcher.shared.clearMusicPaused()
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
                 if !shouldStop, !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
@@ -1017,6 +1020,8 @@ final class VirtualDeviceEngine {
             inboxLock.unlock()
         }
         tearDown(restoreDefault: true, resumeMusic: true)
+        // turned off: a "Music paused" notice from a failed take-back no longer applies (none is posted while stopping)
+        FormatGuardWatcher.shared.clearMusicPaused()
         // Both IOProcs are stopped and destroyed by tearDown(); safe to detach and finalize recorder.
         activeRecorder.store(0, ordering: .releasing)
         MusicSettingsCheck.shared.clear()
