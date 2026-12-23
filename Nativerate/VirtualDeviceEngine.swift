@@ -186,6 +186,7 @@ final class VirtualDeviceEngine {
     private var sleepRequested = false
     private var wakeRequested = false
     private var serviceRestarted = false
+    private var restoreRequest: FormatGuardWatcher.RestoreRequest?   // under inboxLock: the guard's Restore button
     private var devicesChanged = false
     private var pausedBySwitchAtStop = false  // engine thread only: a switch left Music paused when stop() came
     private var logSubscriptionID: UUID?   // subscription to the shared MusicLogObserver
@@ -417,6 +418,9 @@ final class VirtualDeviceEngine {
     private let inputHeld = Atomic<Int>(0)    // 1: an old IOProc A may still be registered; A touches no buffer or ring
     private let dropInput = Atomic<Int>(0)    // 1: A doesn't fill the ring (inside a switch; Music is paused)  // listener -> engine: the DAC's format changed
     private var writtenFormat = AudioStreamBasicDescription()
+    /// The DAC's physical format as last read by updateOutFormat() (PhysicalFormatSignature): 0 while
+    /// the engine is changing it. A depth or mixability change can leave the virtual format as it was.
+    private let physicalSig = Atomic<Int>(0)
     private var formatListener: AudioObjectPropertyListenerBlock?
     private var listenedStream = AudioStreamID(0)
     private let listenerQueue = DispatchQueue(label: "RendererEngine.formatListener")
@@ -704,7 +708,9 @@ final class VirtualDeviceEngine {
         gate.store(0, ordering: .releasing); trimIdle.store(0, ordering: .releasing)
         refill.store(0, ordering: .releasing); trimToTarget.store(0, ordering: .releasing)
         formatDirty.store(0, ordering: .releasing)
+        physicalSig.store(0, ordering: .releasing)
         outFormat.store(0, ordering: .releasing)
+        inboxLock.lock(); restoreRequest = nil; inboxLock.unlock()
     }
 
     private func waitWhileIdleUntilStop() {
@@ -723,6 +729,11 @@ final class VirtualDeviceEngine {
     private func run() {
         defer { othersBuild.abandon() } // every exit: a player still being built has no loop left to take it
         resetRunState()
+        FormatGuardWatcher.shared.setRestoreHandler { [weak self] request in
+            guard let self else { return }
+            self.inboxLock.lock(); self.restoreRequest = request; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+        }
+        defer { FormatGuardWatcher.shared.setRestoreHandler(nil) }
         log.start()
         log("engine started (virtual device)")
         if let note = UserDefaults.standard.string(forKey: Self.recoveryNoteKey) {
@@ -802,6 +813,7 @@ final class VirtualDeviceEngine {
             let doSleep = sleepRequested; sleepRequested = false
             let doWake = wakeRequested; wakeRequested = false
             let doRestart = serviceRestarted; serviceRestarted = false
+            let restore = restoreRequest; restoreRequest = nil
             inboxLock.unlock()
             if doRestart, !inRoutine {
                 log("coreaudiod restarted; rebuilding virtual device and DAC")
@@ -844,6 +856,7 @@ final class VirtualDeviceEngine {
                     checkFormat()
                 }
             }
+            if let restore { handleFormatGuardRestore(restore) }
             recorder?.drain()
             let now = MonotonicInstant.now
             let uptime = ProcessInfo.processInfo.systemUptime
@@ -959,7 +972,7 @@ final class VirtualDeviceEngine {
             let sleepInterval: TimeInterval = urgent ? 0.01 : (steppedAside || !playing ? 0.25 : 0.05)
             inboxLock.lock()
             if !stopRequested && infoInbox.isEmpty && lineInbox.isEmpty && feedNotes.isEmpty
-                && !sleepRequested && !wakeRequested && !serviceRestarted {
+                && !sleepRequested && !wakeRequested && !serviceRestarted && restoreRequest == nil {
                 inboxLock.wait(until: Date().addingTimeInterval(sleepInterval))
             }
             inboxLock.unlock()
@@ -1228,14 +1241,12 @@ final class VirtualDeviceEngine {
                 }
             }
         }
-        var me = getpid()
-        var a = CA.addr(kAudioDevicePropertyHogMode)
-        let st = AudioObjectSetPropertyData(d, &a, 0, nil, 4, &me)
-        hogged = CA.hogOwner(d) == getpid()
-        log("hog DAC: \(st), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable)")")
+        let hog = CA.acquireHog(d, pid: getpid())
+        hogged = hog.after == .owned(getpid())
+        log("hog DAC: \(hog.status), \(hogged ? "hogged" : "NOT hogged (shared mode, mixable; \(hog.after))")")
         RendererOutput.shared.set(dacName: CA.string(d, kAudioObjectPropertyName), id: d)
         RendererOutput.shared.set(exclusive: hogged, nonMixable: nonMixable)
-        FormatGuardWatcher.shared.begin(dac: d, name: CA.string(d, kAudioObjectPropertyName), rate: CA.nominal(d))
+        FormatGuardWatcher.shared.begin(dac: d, stream: dacOut, name: CA.string(d, kAudioObjectPropertyName), rate: CA.nominal(d))
         mutedRetryAt = .distantPast
         dacMissingLogged = false
         let dacNominal = CA.nominal(d)
@@ -1294,8 +1305,10 @@ final class VirtualDeviceEngine {
 
     /// Sets both devices to `rate` (the DAC in its best format for it) without waiting for the DAC.
     /// Never lets `ls` and `dac` diverge to mismatched sample rates.
-    private func applyRate(_ requestedRate: Float64) {
+    /// `mayWriteDAC` is asked right before each DAC write; a refused one is handled like a DAC error.
+    private func applyRate(_ requestedRate: Float64, mayWriteDAC: () -> Bool = { true }) {
         FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
+        physicalSig.store(0, ordering: .releasing) // our own format write: not a change to react to
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
         if lsRates.contains(requestedRate) {
@@ -1324,7 +1337,9 @@ final class VirtualDeviceEngine {
         if let f = dacFormat(rate) {
             var pf = f
             var a = CA.addr(kAudioStreamPropertyPhysicalFormat)
-            let st = AudioObjectSetPropertyData(dacOut, &a, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &pf)
+            let st = mayWriteDAC()
+                ? AudioObjectSetPropertyData(dacOut, &a, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &pf)
+                : kAudioDevicePermissionsError
             log("DAC format -> \(CA.fmt(f)): \(st)")
             if st == noErr {
                 nonMixable = f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
@@ -1342,7 +1357,7 @@ final class VirtualDeviceEngine {
                 }
             }
         } else if CA.nominal(dac) != rate {
-            let nst = CA.setNominal(dac, rate)
+            let nst = mayWriteDAC() ? CA.setNominal(dac, rate) : kAudioDevicePermissionsError
             log("DAC has no listed format at \(rate) Hz; nominal rate -> \(nst)")
             if nst == noErr {
                 runUserScript(rate, bits: nil)
@@ -1426,11 +1441,15 @@ final class VirtualDeviceEngine {
     private func updateOutFormat() {
         muteOutFormat()
         formatDirty.store(0, ordering: .releasing)
+        // the last good read, for a confirmation that fails; 0 after applyRate(), whose write is no baseline
+        var seen = PhysicalFormatSignature(packed: physicalSig.exchange(0, ordering: .acquiringAndReleasing))
+        syncHog()
         var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription()
         let end = MonotonicInstant.now.addingTimeInterval(3)
         var confirmed = false
         while MonotonicInstant.now < end {
             (pf, vf) = CA.physicalAndVirtual(dacOut)
+            seen.note(pf)
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             confirmed = pf.mSampleRate == vf.mSampleRate
                 && pf.mSampleRate == curRate
@@ -1448,6 +1467,7 @@ final class VirtualDeviceEngine {
                 outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
             }
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
+            physicalSig.store(seen.packed, ordering: .releasing) // still notice a later change
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
@@ -1466,10 +1486,12 @@ final class VirtualDeviceEngine {
         guard !f.isMuted else {
             outFormat.store(f.asMuted.packed, ordering: .releasing)
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
+            physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing)
             log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
             return
         }
         writtenFormat = vf
+        physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing)
         outFormat.store(f.packed, ordering: .releasing)
         // the menu's DAC format comes from the confirmed stream: rate, depth and flags together
         RendererOutput.shared.set(dacFormat: pf.mSampleRate, bits: Int(pf.mBitsPerChannel),
@@ -1504,15 +1526,20 @@ final class VirtualDeviceEngine {
                 let now = OutFormat(packed: cur)
                 let (pf, vf) = CA.physicalAndVirtual(stream)
                 let fresh = OutFormat(asbd: vf, left: now.left, right: now.right, streamStart: now.streamStart, streamChCount: now.streamChCount)
+                // depth or mixability can change under an unchanged virtual format
+                let drifted = PhysicalFormatSignature(pf).differs(from: PhysicalFormatSignature(packed: self.physicalSig.load(ordering: .acquiring)))
                 if now.isMuted {
                     // Keep bytes/sample accurate even while muted if the virtual format transitions.
-                    guard fresh.bytes > 0, fresh.bytes != now.bytes else { return }
+                    guard fresh.bytes > 0, fresh.bytes != now.bytes else {
+                        if drifted { wakeEngine() }
+                        return
+                    }
                     // the format changed under a muted B: the engine thread re-confirms it
                     if OutFormat.republishMuted(self.outFormat, expected: cur, fresh: fresh) { wakeEngine(); return }
                     continue
                 }
                 // B's format still describes the buffers (and the physical side agrees): nothing to do
-                if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate { return }
+                if fresh.packed == cur && pf.mSampleRate == vf.mSampleRate && !drifted { return }
                 let mutedPacked = fresh.bytes > 0 ? fresh.asMuted.packed : now.asMuted.packed
                 if self.outFormat.compareExchange(expected: cur, desired: mutedPacked, ordering: .acquiringAndReleasing).exchanged {
                     wakeEngine(); return
@@ -1544,14 +1571,16 @@ final class VirtualDeviceEngine {
     /// including recovering when B stayed muted after an earlier `updateOutFormat()` timeout.
     private func checkFormat() {
         guard procB != nil, !inRoutine else { return }
+        syncHog()
         let curFmt = OutFormat(packed: outFormat.load(ordering: .acquiring))
-        let (_, vf) = CA.physicalAndVirtual(dacOut)
+        let (pf, vf) = CA.physicalAndVirtual(dacOut)
         let changed = formatDirty.load(ordering: .acquiring) != 0 || !CA.same(vf, writtenFormat)
+            || PhysicalFormatSignature(pf).differs(from: PhysicalFormatSignature(packed: physicalSig.load(ordering: .acquiring)))
         if !changed {
             guard curFmt.isMuted, MonotonicInstant.now >= mutedRetryAt else { return }
             log("B is still muted; re-confirming DAC format (virt \(CA.fmt(vf)))")
         } else {
-            log("DAC format changed (virt \(CA.fmt(vf))); B muted, re-confirming")
+            log("DAC format changed (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf))); B muted, re-confirming")
         }
         muteOutFormat()
         let nom = CA.nominal(dac)
@@ -1581,6 +1610,82 @@ final class VirtualDeviceEngine {
             mutedRetryAt = MonotonicInstant.now.addingTimeInterval(2)
         } else {
             mutedRetryAt = .distantPast
+        }
+    }
+
+    /// `hogged` and the menu's lock state follow the device, not what set-up saw: another process can
+    /// take or drop the hog at any time. An unreadable owner changes nothing.
+    private func syncHog() {
+        let live: Bool
+        switch CA.hogStatus(dac) {
+        case .owned(let pid): live = pid == getpid()
+        case .free, .unsupported: live = false
+        case .unreadable: return
+        }
+        guard live != hogged else { return }
+        hogged = live
+        log(live ? "DAC hog is held again" : "DAC hog is no longer held (owner \(CA.hogOwner(dac)))")
+        let pf = CA.physicalFormat(dacOut)
+        RendererOutput.shared.set(exclusive: hogged, nonMixable: pf.map { $0.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 } ?? nonMixable)
+    }
+
+    /// The guard notice's Restore button, on the engine thread: put the DAC back to the rate and format
+    /// the engine set. Nothing is written to a DAC another process holds or whose owner can't be read.
+    private func handleFormatGuardRestore(_ request: FormatGuardWatcher.RestoreRequest) {
+        guard FormatGuardWatcher.shared.isCurrent(request.generation), procB != nil, !inRoutine, !steppedAside,
+              dac == request.dac, CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID,
+              CA.streams(dac, kAudioObjectPropertyScopeOutput).contains(dacOut) else {
+            log("format guard: restore dropped, the DAC or its state changed")
+            return
+        }
+        // the DAC can change between the button and here: act only on what is still there
+        let live = FormatGuardWatcher.state(dac: dac, stream: dacOut, rate: CA.nominal(dac), hogOwner: CA.hogOwner(dac))
+        guard request.watched.stillMatches(request.notice, live) else {
+            log("format guard: restore dropped, the reported change is gone or has changed")
+            return
+        }
+        var status = CA.hogStatus(dac)
+        guard FormatGuard.mayRestore(status, ownPid: getpid()) else {
+            log("format guard: not restoring, DAC hog \(status)")
+            return
+        }
+        if request.expectsHog, status == .free {
+            let hog = CA.acquireHog(dac, pid: getpid())
+            status = hog.after
+            guard status == .owned(getpid()) else {
+                log("format guard: not restoring, hog not reacquired (\(hog.status), \(status))")
+                return
+            }
+        }
+        let prev = inRoutine
+        inRoutine = true
+        defer { inRoutine = prev }
+        log("format guard: restore to \(Int(request.rate)) Hz")
+        muteOutFormat()
+        syncHog()
+        // A DAC that was not hogged can be taken during the waits below: ask again before each write.
+        let mayWrite = { [unowned self] in FormatGuard.mayRestore(CA.hogStatus(self.dac), ownPid: getpid()) }
+        applyRate(request.rate, mayWriteDAC: mayWrite)
+        var settled = false
+        if let target = dacFormat(curRate) {
+            let t = MonotonicInstant.now
+            settled = DeviceFormat.waitUntilReady(dac, format: target, checkBitDepth: true, timeout: 12, cancelled: { [unowned self] in
+                self.pump()
+                return self.shouldStop
+            }, stalled: { [unowned self] in
+                guard let p = self.procB, mayWrite() else { return }
+                AudioDeviceStop(self.dac, p); AudioDeviceStart(self.dac, p)
+            }, note: { self.log($0) })
+            log("  DAC \(settled ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
+        }
+        if shouldStop { return }
+        updateOutFormat()
+        resetLock()
+        // A restore that did not take keeps the old expectation, so the guard does not accept the drift.
+        if settled, curRate == request.rate, !OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
+            FormatGuardWatcher.shared.expect(rate: request.rate)
+        } else {
+            FormatGuardWatcher.shared.resume()
         }
     }
 

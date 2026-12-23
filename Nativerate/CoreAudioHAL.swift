@@ -234,6 +234,25 @@ enum CA {
         return HogMode.owner(status: st, value: h)
     }
 
+    static func hogStatus(_ d: AudioObjectID) -> HogMode.Status {
+        var h = pid_t(-1)
+        var a = addr(kAudioDevicePropertyHogMode)
+        var z = UInt32(MemoryLayout<pid_t>.size)
+        let st = AudioObjectGetPropertyData(d, &a, 0, nil, &z, &h)
+        return HogMode.status(status: st, value: h)
+    }
+
+    /// Takes the hog only when the DAC reads as free: setting the property while this process already
+    /// holds it releases it. `after` is read back from the device.
+    static func acquireHog(_ d: AudioObjectID, pid: pid_t) -> (status: OSStatus, after: HogMode.Status) {
+        let before = hogStatus(d)
+        guard before == .free else { return (noErr, before) }
+        var me = pid
+        var a = addr(kAudioDevicePropertyHogMode)
+        let st = AudioObjectSetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<pid_t>.size), &me)
+        return (st, hogStatus(d))
+    }
+
     static func releaseHog(_ d: AudioObjectID) -> OSStatus {
         var none = pid_t(-1)
         var a = addr(kAudioDevicePropertyHogMode)

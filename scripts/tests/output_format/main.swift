@@ -659,6 +659,31 @@ do {
 }
 
 do {
+    check("hog status: free", HogMode.status(status: noErr, value: -1) == .free, true)
+    check("hog status: owned", HogMode.status(status: noErr, value: 4242) == .owned(4242), true)
+    check("hog status: unsupported is not free", HogMode.status(status: kAudioHardwareUnknownPropertyError, value: 0) == .unsupported, true)
+    check("hog status: read error", HogMode.status(status: kAudioHardwareIllegalOperationError, value: 0) == .unreadable(kAudioHardwareIllegalOperationError), true)
+
+    func phys(_ bits: UInt32, _ bytes: UInt32, _ flags: AudioFormatFlags, ch: UInt32 = 2) -> AudioStreamBasicDescription {
+        AudioStreamBasicDescription(mSampleRate: 96000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: flags, mBytesPerPacket: bytes * ch,
+                                    mFramesPerPacket: 1, mBytesPerFrame: bytes * ch, mChannelsPerFrame: ch, mBitsPerChannel: bits, mReserved: 0)
+    }
+    let int = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+    let base = PhysicalFormatSignature(phys(24, 3, int | kAudioFormatFlagIsNonMixable))
+    check("physical signature: same format", base.differs(from: PhysicalFormatSignature(phys(24, 3, int | kAudioFormatFlagIsNonMixable))), false)
+    check("physical signature: depth", base.differs(from: PhysicalFormatSignature(phys(16, 2, int | kAudioFormatFlagIsNonMixable))), true)
+    check("physical signature: mixability", base.differs(from: PhysicalFormatSignature(phys(24, 3, int))), true)
+    check("physical signature: container bytes", base.differs(from: PhysicalFormatSignature(phys(24, 4, int | kAudioFormatFlagIsNonMixable))), true)
+    check("physical signature: channels", base.differs(from: PhysicalFormatSignature(phys(24, 3, int | kAudioFormatFlagIsNonMixable, ch: 8))), true)
+    check("physical signature: an unread format never differs", base.differs(from: PhysicalFormatSignature(nil)), false)
+    var held = base
+    held.note(AudioStreamBasicDescription())   // a failed HAL read leaves the description zeroed
+    check("physical signature: a failed read keeps the last one", held, base)
+    held.note(phys(16, 2, int))
+    check("physical signature: a good read replaces it", held, PhysicalFormatSignature(phys(16, 2, int)))
+}
+
+do {
     // #141: the fallback estimate of mRateScalar is host time per frame over nominal, so a DAC whose
     // clock runs fast (more frames than nominal in dt) reads below 1.0
     let fast = ClockScalarPolicy.estimatedRateScalar(frames: 48_000 * 1.0004, seconds: 1, nominalRate: 48_000)

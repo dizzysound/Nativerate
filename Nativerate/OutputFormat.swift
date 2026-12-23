@@ -1039,4 +1039,50 @@ enum HogMode {
         if status == kAudioHardwareUnknownPropertyError { return -1 }
         return unknown
     }
+
+    /// What `owner` folds together: a DAC without the property is not the same as a free one.
+    enum Status: Equatable {
+        case free
+        case owned(pid_t)
+        case unsupported
+        case unreadable(OSStatus)
+    }
+
+    static func status(status: OSStatus, value: pid_t) -> Status {
+        if status == kAudioHardwareUnknownPropertyError { return .unsupported }
+        if status != noErr { return .unreadable(status) }
+        return value == -1 ? .free : .owned(value)
+    }
+}
+
+/// The parts of a stream's physical format that can change while its rate and virtual format stay the
+/// same (depth, int/float, mixability), packed into one word so the HAL listener can compare it
+/// without a lock. 0 = not known, which never counts as a change.
+struct PhysicalFormatSignature: Equatable {
+    var packed = 0
+
+    var isValid: Bool { packed & 1 != 0 }
+
+    init(packed: Int) { self.packed = packed }
+
+    init(_ f: AudioStreamBasicDescription?) {
+        guard let f, f.mBitsPerChannel > 0 else { return }
+        packed = 1
+            | (f.mFormatFlags & kAudioFormatFlagIsFloat != 0 ? 2 : 0)
+            | (f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 ? 4 : 0)
+            | (DACFormatPolicy.bytesPerSample(f) & 0xFF) << 8
+            | (Int(f.mBitsPerChannel) & 0xFF) << 16
+            | (Int(f.mChannelsPerFrame) & 0xFFFF) << 24
+    }
+
+    /// Takes `f`'s signature; a failed read (nothing to sign) keeps the one already held.
+    mutating func note(_ f: AudioStreamBasicDescription) {
+        let read = PhysicalFormatSignature(f)
+        if read.isValid { self = read }
+    }
+
+    /// Both known and different.
+    func differs(from other: PhysicalFormatSignature) -> Bool {
+        isValid && other.isValid && packed != other.packed
+    }
 }
