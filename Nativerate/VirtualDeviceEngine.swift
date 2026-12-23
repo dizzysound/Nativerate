@@ -3387,12 +3387,17 @@ final class VirtualDeviceEngine {
         if !flushed {
             // One recovery. The flush stays queued either way: B alone moves the ring's read position and clears
             // the cut, so it does both when it next runs. Clearing them here would race a B that has just started.
+            var restart = noErr
             if let p = procB {
                 log("  B did not flush within 1 s; restarting B")
                 AudioDeviceStop(dac, p)
-                log("  B restart: \(AudioDeviceStart(dac, p))")
+                // B may have run after the wait gave up and before the stop: queue the flush again, so only
+                // the restarted B can acknowledge it
+                command.store(2, ordering: .releasing)
+                restart = AudioDeviceStart(dac, p)
+                log("  B restart: \(restart)")
             }
-            flushed = wait(2) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
+            flushed = restart == noErr && wait(2) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
         }
         if !shouldStop && isOutMuted { updateOutFormat() }
         dropInput.store(0, ordering: .releasing)
