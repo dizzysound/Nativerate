@@ -1016,5 +1016,19 @@ do {
     check("take-back: hog owner unreadable", decide(7, 7, HogMode.unknown), .otherOutput)
 }
 
+// MARK: - Music left paused: a later Playing notice, and the "Music paused" notification
+do {
+    check("left paused: Music is playing: a real Play", PausedPlay.isReal(liveState: "playing"), true)
+    check("left paused: Music is paused: a late notice", PausedPlay.isReal(liveState: "paused"), false)
+    check("left paused: Music is stopped: a late notice", PausedPlay.isReal(liveState: "stopped"), false)
+    check("left paused: state unreadable: take back, don't let it play elsewhere", PausedPlay.isReal(liveState: nil), true)
+    var notice = NoticeAttempt()
+    let first = notice.current
+    check("notice: the attempt that raised it is current", notice.isCurrent(first), true)
+    notice.invalidate()
+    check("notice: stale after recovery", notice.isCurrent(first), false)
+    check("notice: the next attempt's is current", notice.isCurrent(notice.current), true)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

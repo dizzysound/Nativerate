@@ -683,6 +683,20 @@ enum FailedTakeBack: Equatable {
     }
 }
 
+/// After a take-back that left Music paused, a Playing notice is either a late one from before our pause
+/// or the listener's next Play. Music's live state tells which. An unreadable state counts as a Play: a
+/// take-back pauses Music first, while a dropped Play would stay on whatever output is the default.
+enum PausedPlay {
+    static func isReal(liveState: String?) -> Bool { liveState != "paused" && liveState != "stopped" }
+}
+
+/// Which attempt a delayed notification belongs to: recovery makes the earlier ones stale.
+struct NoticeAttempt {
+    private(set) var current = 0
+    mutating func invalidate() { current += 1 }
+    func isCurrent(_ attempt: Int) -> Bool { attempt == current }
+}
+
 /// Pure output-recovery state machine used after a crash or `stop()` timeout.
 /// Releases this process's own DAC hog before restoring mixable mode and default output,
 /// and only permits clearing `ownsOutputKey` once unhogged + mixable are verified and the default

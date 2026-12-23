@@ -16,7 +16,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     static let shared = FormatGuardWatcher()
     private static let category = "format-guard"
     private static let restoreAction = "format-guard-restore"
-    private static let pausedNotice = "take-back-paused"
+    private static let pausedNoticeID = "take-back-paused"
 
     struct RestoreRequest {
         let generation: Int
@@ -41,6 +41,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     private var paused = false
     /// Bumped on begin, end, suspend, expect and when a reported deviation clears: a notice made before that is stale.
     private var generation = 0
+    private var pausedAttempt = NoticeAttempt() // under `lock`
     private func bump() { lock.lock(); generation += 1; lock.unlock() }
     private var currentGeneration: Int { lock.lock(); defer { lock.unlock() }; return generation }
     private var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return paused }
@@ -61,6 +62,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     /// Any thread: the engine holds `dac` (hogged or not) at `rate`.
     func begin(dac: AudioObjectID, stream: AudioStreamID, name: String, rate: Double) {
+        clearMusicPaused()
         lock.lock(); liveDac = dac; paused = true; generation += 1; lock.unlock()
         DispatchQueue.main.async {
             self.dac = dac; self.dacStream = stream; self.dacName = name
@@ -68,7 +70,6 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
             guard self.timer == nil else { return }
             self.installCategory()
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.pausedNotice])
             let t = Timer(timeInterval: 1, repeats: true) { _ in self.poll() }
             RunLoop.main.add(t, forMode: .common)
             self.timer = t
@@ -123,6 +124,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// Any thread: a take-back failed and Music was left paused.
     func postMusicPaused(_ outcome: FailedTakeBack, dacName: String) {
         let center = UNUserNotificationCenter.current()
+        lock.lock(); let attempt = pausedAttempt.current; lock.unlock()
         center.requestAuthorization(options: [.alert]) { ok, _ in
             guard ok else { return }
             let c = UNMutableNotificationContent()
@@ -130,8 +132,21 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             c.body = outcome == .heldByOther
                 ? "Another app has exclusive use of \(dacName). Release it there, then press Play."
                 : "Nativerate couldn't take \(dacName) back. Music stays paused so it doesn't play on another output."
-            center.add(UNNotificationRequest(identifier: Self.pausedNotice, content: c, trigger: nil))
+            // Authorization can answer after a retry or a recovery. Checked and submitted under `lock`, so
+            // clearMusicPaused() comes either before (stale, not sent) or after (removes it).
+            self.lock.lock(); defer { self.lock.unlock() }
+            guard self.pausedAttempt.isCurrent(attempt) else { return }
+            center.add(UNNotificationRequest(identifier: Self.pausedNoticeID, content: c, trigger: nil))
         }
+    }
+
+    /// Any thread: a new take-back started or the engine has the DAC again. No "Music paused" notice stays.
+    func clearMusicPaused() {
+        lock.lock(); defer { lock.unlock() }
+        pausedAttempt.invalidate()
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [Self.pausedNoticeID])
+        center.removeDeliveredNotifications(withIdentifiers: [Self.pausedNoticeID])
     }
 
     private func installCategory() {
