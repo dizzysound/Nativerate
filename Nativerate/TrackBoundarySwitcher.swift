@@ -352,7 +352,6 @@ enum DeviceFormat {
                                stalled: () -> Void = {},
                                note: (String) -> Void = { print($0) }) -> Bool {
         let start = MonotonicInstant.now
-        let deadline = start.addingTimeInterval(timeout)
         var runningSince: MonotonicInstant?
         var stoppedSince: MonotonicInstant?
         var clock = ClockReadinessPolicy()
@@ -361,7 +360,7 @@ enum DeviceFormat {
         var starts = 0, restarts = 0
         var lastRestart = start
         var wasRunning = true // the device is usually running (our silent output) when the switch begins
-        while MonotonicInstant.now < deadline, !cancelled() {
+        while clock.keepsPolling(elapsed: MonotonicInstant.now.timeIntervalSince(start), timeout: timeout), !cancelled() {
             let now = MonotonicInstant.now
             let running = isRunning(device)
             if running, !wasRunning { starts += 1 }

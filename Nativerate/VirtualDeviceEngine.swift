@@ -832,15 +832,10 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-                        // keep the old handle running while setUp runs; retire it after, whether the rebuild worked or not
-                        // setUp() can find the device under a new id: the old callback stays registered on the old one
-                        let oldLS = ls, oldProcA = procA
-                        procA = nil
-                        if oldProcA != nil { inputHeld.store(1, ordering: .releasing) } // two writers would corrupt the ring
-                        let rebuilt = setUp()
-                        // while it can't be removed, input stays closed and checkDevicesAndMusic tries again
-                        if let oldProcA { retireA(oldProcA, on: oldLS) }
-                        if !rebuilt {
+                        // before setUp(), which can find the device under a new id: the old callback is
+                        // registered on this one. While it can't be removed, setUp() gives the output back.
+                        retireA()
+                        if !setUp() {
                             steppedAside = false // or checkDevicesAndMusic never retries
                             missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
                         }
@@ -1059,6 +1054,12 @@ final class VirtualDeviceEngine {
         }
         guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
         ls = l
+        // no new IOProc A while an old one is left, so the output must not stay on a device nothing plays out
+        guard retryRetiredA() else {
+            log("old IOProc A still registered; not moving the default output")
+            tearDown(restoreDefault: true, resumeMusic: CA.defaultOutput() == ls)
+            return false
+        }
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
         // periodic retry: the DAC may have become busy while we waited for the virtual device; check again
         // before the default output moves, so system audio keeps its working route
@@ -1149,13 +1150,9 @@ final class VirtualDeviceEngine {
     private func retireA() {
         guard let p = procA else { return }
         procA = nil
-        retireA(p, on: ls)
-    }
-
-    /// The one way an IOProc A is removed. Input stays closed until every retired one is gone.
-    private func retireA(_ proc: AudioDeviceIOProcID, on device: AudioObjectID) {
+        // the one way an IOProc A is removed: input stays closed until every retired one is gone
         inputHeld.store(1, ordering: .releasing)
-        releaseInput(if: retiredA.retire((device, proc), remove: removeIOProcA))
+        releaseInput(if: retiredA.retire((ls, p), remove: removeIOProcA))
     }
 
     /// True when no old IOProc A is left.
@@ -1174,7 +1171,8 @@ final class VirtualDeviceEngine {
     private func removeIOProcA(_ old: (device: AudioObjectID, proc: AudioDeviceIOProcID)) -> Bool {
         let stop = AudioDeviceStop(old.device, old.proc), destroy = AudioDeviceDestroyIOProcID(old.device, old.proc)
         let removed = RetiredIOProcs<AudioDeviceIOProcID>.isRemoved(stop: stop, destroy: destroy,
-                                                                    stillOurDevice: CA.string(old.device, kAudioDevicePropertyDeviceUID) == Self.deviceUID)
+                                                                    uid: CA.string(old.device, kAudioDevicePropertyDeviceUID),
+                                                                    ourUID: Self.deviceUID, device: old.device, listed: CA.devices())
         if !removed { log("old IOProc A not removed: stop \(stop), destroy \(destroy); input stays closed") }
         return removed
     }

@@ -847,6 +847,9 @@ struct ClockReadinessPolicy {
     /// A steady clock that stays off-rate is waited for no longer than this: the longer waits are for a DAC
     /// that keeps stopping.
     static let offRateWait: TimeInterval = 12
+    /// How far past a timeout a clock that has just come into tolerance may finish settling (the settle
+    /// time plus a late poll).
+    static let settleGrace: TimeInterval = inToleranceSettle + 0.05
 
     enum Reason: Equatable { case measured(deviationPPM: Int), nominalOnly, unmeasured }
     enum Verdict: Equatable { case waiting, deviant(deviationPPM: Int), ready(Reason) }
@@ -881,6 +884,11 @@ struct ClockReadinessPolicy {
         return .ready(actual == nil ? .unmeasured : .nominalOnly)
     }
 
+    /// Whether to poll again: before the timeout, or while an in-tolerance clock is still settling at it.
+    func keepsPolling(elapsed: TimeInterval, timeout: TimeInterval) -> Bool {
+        elapsed < timeout || (inToleranceSince != nil && elapsed < timeout + Self.settleGrace)
+    }
+
     /// Whether to stop waiting for a clock that runs steadily at the wrong rate and play anyway.
     static func continuesOffRate(_ verdict: Verdict, steadyFor: TimeInterval, elapsed: TimeInterval, timeout: TimeInterval) -> Bool {
         guard case .deviant = verdict else { return false }
@@ -894,9 +902,13 @@ struct RetiredIOProcs<Handle> {
     private(set) var pending: [Handle] = []
     var isClear: Bool { pending.isEmpty }
 
-    /// Stopped, destroyed, or left on a device that is no longer the one it was registered on.
-    static func isRemoved(stop: OSStatus, destroy: OSStatus, stillOurDevice: Bool) -> Bool {
-        stop == noErr || destroy == noErr || !stillOurDevice
+    /// Stopped, destroyed, or positive evidence that the device it was registered on is gone: its id names
+    /// another device, or is no longer listed. An empty `uid` or `listed` is a failed read, not evidence.
+    static func isRemoved(stop: OSStatus, destroy: OSStatus, uid: String, ourUID: String,
+                          device: UInt32, listed: [UInt32]) -> Bool {
+        if stop == noErr || destroy == noErr { return true }
+        if !uid.isEmpty { return uid != ourUID }
+        return !listed.isEmpty && !listed.contains(device)
     }
 
     /// Adds `handle` and tries every pending one; true when none is left.

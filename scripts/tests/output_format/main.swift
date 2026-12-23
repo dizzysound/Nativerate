@@ -838,6 +838,20 @@ do {
     // -6% closing linearly on +200 ppm over 3 s
     let converging = firstReady(6) { t in nominal * (t < 3 ? 0.94 + (0.0602 * t / 3) : 1.0002) }
     checkTrue("clock: a converging clock is ready only once in tolerance", converging.map { $0.at > 2.7 && $0.at < 3.2 } ?? false)
+    /// Polls as waitUntilReady does around its deadline: when it became ready and when polling ended.
+    func polled(timeout: Double, _ actual: (Double) -> Double) -> (ready: Double?, end: Double) {
+        var p = P()
+        var i = 0
+        while p.keepsPolling(elapsed: Double(i) / 100, timeout: timeout) {
+            let t = Double(i) / 100
+            if case .ready = p.evaluate(actual: actual(t), nominal: nominal, steadyFor: t) { return (t, t) }
+            i += 1
+        }
+        return (nil, Double(i) / 100)
+    }
+    check("deadline: in tolerance 50 ms before it still settles", polled(timeout: 8) { $0 < 7.945 ? nominal * 1.02 : nominal * 1.0002 }.ready, 8.05)
+    check("deadline: an off-rate clock is not waited for past it", polled(timeout: 8) { _ in nominal * 1.02 }.end, 8.0)
+    check("deadline: a clock that leaves tolerance again stops", polled(timeout: 8) { $0 < 7.945 || $0 > 8.015 ? nominal * 1.02 : nominal * 1.0002 }.end, 8.03)
     var p = P()
     _ = p.evaluate(actual: nominal * 1.01, nominal: nominal, steadyFor: 1)
     check("clock: a reading that goes away stays deviant", p.evaluate(actual: nil, nominal: nominal, steadyFor: 5), .deviant(deviationPPM: 10000))
@@ -854,10 +868,16 @@ do {
 // retired IOProcs: nothing else may write while one is left
 do {
     typealias R = RetiredIOProcs<Int>
-    check("retire: stopped is removed", R.isRemoved(stop: noErr, destroy: -1, stillOurDevice: true), true)
-    check("retire: destroyed is removed", R.isRemoved(stop: -1, destroy: noErr, stillOurDevice: true), true)
-    check("retire: a device that is gone is removed", R.isRemoved(stop: -1, destroy: -1, stillOurDevice: false), true)
-    check("retire: both failed on our device stays", R.isRemoved(stop: -1, destroy: -1, stillOurDevice: true), false)
+    func removed(_ stop: OSStatus, _ destroy: OSStatus, uid: String, listed: [UInt32]) -> Bool {
+        R.isRemoved(stop: stop, destroy: destroy, uid: uid, ourUID: "ours", device: 7, listed: listed)
+    }
+    check("retire: stopped is removed", removed(noErr, -1, uid: "ours", listed: [7]), true)
+    check("retire: destroyed is removed", removed(-1, noErr, uid: "ours", listed: [7]), true)
+    check("retire: the id now names another device", removed(-1, -1, uid: "other", listed: [7]), true)
+    check("retire: a device that is no longer listed is removed", removed(-1, -1, uid: "", listed: [8]), true)
+    check("retire: a failed UID read on a listed device stays", removed(-1, -1, uid: "", listed: [7]), false)
+    check("retire: a failed UID read and a failed list read stays", removed(-1, -1, uid: "", listed: []), false)
+    check("retire: both failed on our device stays", removed(-1, -1, uid: "ours", listed: [7]), false)
     var r = R()
     check("retire: a failure is kept", r.retire(1) { _ in false }, false)
     check("retire: a second one joins it", r.retire(2) { $0 == 2 }, false)
