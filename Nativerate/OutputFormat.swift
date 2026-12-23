@@ -719,6 +719,26 @@ enum HeldPlay: Equatable {
     }
 }
 
+/// A take-back or switch during which the Mac went to sleep: also a whole sleep and wake the engine thread
+/// only sees afterwards.
+enum SleepCross {
+    static func happened(asleep: Bool, sleeps: Int, atStart: Int) -> Bool { asleep || sleeps != atStart }
+}
+
+/// Music paused by a set-up that sleep stopped: the set-up after the wake plays it, unless it was stopped or
+/// quit since.
+struct SleepPause {
+    private var owed = false
+
+    mutating func abandoned(wasPlaying: Bool) { if wasPlaying { owed = true } }
+
+    /// Asked once by the next set-up: is Music to play when it is done?
+    mutating func playAfterSetUp(playing: Bool, liveState: @autoclosure () -> String?) -> Bool {
+        defer { owed = false }
+        return playing || (owed && liveState() == "paused")
+    }
+}
+
 /// Music posts Playing while set-up waits for a DAC another process held. No route is up, so a Play comes
 /// out of whatever the default output is (the laptop speakers): paused while the DAC is still held. Once it
 /// is free, set-up runs at once instead of waiting out its retry.

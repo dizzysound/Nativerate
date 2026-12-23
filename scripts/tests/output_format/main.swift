@@ -1221,6 +1221,25 @@ do {
     check("sleep: a notice from before the wake crossed a sleep", HeldPlay.crossedSleep(noticeAt: 5, lastWakeAt: 9), true)
     check("sleep: a notice after the wake did not", HeldPlay.crossedSleep(noticeAt: 12, lastWakeAt: 9), false)
     check("sleep: no wake yet in this run", HeldPlay.crossedSleep(noticeAt: 5, lastWakeAt: nil as Int?), false)
+
+    check("sleep: asleep now", SleepCross.happened(asleep: true, sleeps: 1, atStart: 1), true)
+    check("sleep: a whole sleep and wake during a switch", SleepCross.happened(asleep: false, sleeps: 2, atStart: 1), true)
+    check("sleep: none during the switch", SleepCross.happened(asleep: false, sleeps: 1, atStart: 1), false)
+
+    func played(afterAbandoned wasPlaying: Bool?, playing: Bool = false, live: String?) -> Bool {
+        var p = SleepPause()
+        if let w = wasPlaying { p.abandoned(wasPlaying: w) }
+        return p.playAfterSetUp(playing: playing, liveState: live)
+    }
+    check("sleep: a set-up sleep stopped plays Music after the wake", played(afterAbandoned: true, live: "paused"), true)
+    check("sleep: not when Music was stopped since", played(afterAbandoned: true, live: "stopped"), false)
+    check("sleep: not when Music quit since", played(afterAbandoned: true, live: nil), false)
+    check("sleep: not when Music wasn't playing before", played(afterAbandoned: false, live: "paused"), false)
+    check("sleep: an ordinary set-up leaves a paused Music", played(afterAbandoned: nil, live: "paused"), false)
+    var once = SleepPause()
+    once.abandoned(wasPlaying: true)
+    _ = once.playAfterSetUp(playing: false, liveState: "paused")
+    check("sleep: the pause is owed once", once.playAfterSetUp(playing: false, liveState: "paused"), false)
 }
 
 // MARK: - Software volume gain
