@@ -351,7 +351,7 @@ final class VirtualDeviceEngine {
     private var steppedAsideForSleep = false
     private var idleSince: MonotonicInstant?
     private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
-    private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
+    private var resumeRetryAt: MonotonicInstant? // after a failed take-back: no new one before this
     private var musicListWrong = false
     private var mutedRetryAt = MonotonicInstant.distantPast
     private var guardAwaitsFormat = false // the DAC settled but B stayed muted: rearm the guard once it is confirmed
@@ -2191,7 +2191,7 @@ final class VirtualDeviceEngine {
             // Music plays straight to the DAC now; the run loop takes the output back.
             // Keep the latest Playing notice so rapid skips while stepped aside evaluate the landed track (#112).
             if playing {
-                if let r = resumeRetryAt, MonotonicInstant.now < r { return } // our own play after a failed take-back
+                if let r = resumeRetryAt, MonotonicInstant.now < r { return } // our own play or pause after a failed take-back
                 resumeInfo = (info, at)
             }
             return
@@ -3042,11 +3042,22 @@ final class VirtualDeviceEngine {
         if !ok { procA = nil }
         guard ok else {
             inRoutine = false
+            steppedAside = true
+            let outcome = FailedTakeBack.decide(myPID: getpid(), currentDefault: CA.defaultOutput(), dac: dac,
+                                                hogOwner: dac != 0 ? CA.hogOwner(dac) : -1)
+            guard outcome == .resume else {
+                // Music stays paused, so there is no play of our own to loop on: only late notices to
+                // ignore, and the listener's next Play tries again
+                resumeRetryAt = MonotonicInstant.now.addingTimeInterval(3)
+                let dacName = dac != 0 ? CA.string(dac, kAudioObjectPropertyName) : "the DAC"
+                log("setup failed (\(outcome)); staying stepped aside, Music stays paused")
+                FormatGuardWatcher.shared.postMusicPaused(outcome, dacName: dacName)
+                return
+            }
             // Music plays to the DAC directly. Its Playing must not start another take-back: on the
             // coffee bench that looped every 11 s (and Music's pause didn't stop it, the play did).
             resumeRetryAt = MonotonicInstant.now.addingTimeInterval(30)
             log("setup failed; staying stepped aside, Music plays to the DAC directly; no take-back for 30 s")
-            steppedAside = true
             _ = scripts.play()
             return
         }

@@ -669,12 +669,17 @@ struct OutFormat: CustomStringConvertible, Equatable {
     }
 }
 
-/// What a failed take-back does with Music.
+/// What a failed take-back does with Music. It is told to play again only if it would come out of the
+/// DAC the engine was taking: the default output is that DAC and no other process holds it. Otherwise it
+/// would play into the virtual device, which nothing reads by then, or on an output nobody chose for it.
+/// An unreadable hog owner is not safe either.
 enum FailedTakeBack: Equatable {
     case resume, heldByOther, otherOutput
 
     static func decide(myPID: pid_t, currentDefault: AudioObjectID, dac: AudioObjectID, hogOwner: pid_t) -> FailedTakeBack {
-        .resume
+        if hogOwner > 0 && hogOwner != myPID { return .heldByOther }
+        guard hogOwner != HogMode.unknown, dac != 0, currentDefault == dac else { return .otherOutput }
+        return .resume
     }
 }
 

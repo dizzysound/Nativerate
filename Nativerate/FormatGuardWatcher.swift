@@ -16,6 +16,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
     static let shared = FormatGuardWatcher()
     private static let category = "format-guard"
     private static let restoreAction = "format-guard-restore"
+    private static let pausedNotice = "take-back-paused"
 
     struct RestoreRequest {
         let generation: Int
@@ -67,6 +68,7 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
             self.lock.lock(); self.paused = false; self.generation += 1; self.lock.unlock()
             guard self.timer == nil else { return }
             self.installCategory()
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.pausedNotice])
             let t = Timer(timeInterval: 1, repeats: true) { _ in self.poll() }
             RunLoop.main.add(t, forMode: .common)
             self.timer = t
@@ -116,6 +118,20 @@ final class FormatGuardWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     private func bumpIfUnchanged(_ gen: Int) {
         lock.lock(); if generation == gen { generation += 1 }; lock.unlock()
+    }
+
+    /// Any thread: a take-back failed and Music was left paused.
+    func postMusicPaused(_ outcome: FailedTakeBack, dacName: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert]) { ok, _ in
+            guard ok else { return }
+            let c = UNMutableNotificationContent()
+            c.title = "Nativerate: Music paused"
+            c.body = outcome == .heldByOther
+                ? "Another app has exclusive use of \(dacName). Release it there, then press Play."
+                : "Nativerate couldn't take \(dacName) back. Music stays paused so it doesn't play on another output."
+            center.add(UNNotificationRequest(identifier: Self.pausedNotice, content: c, trigger: nil))
+        }
     }
 
     private func installCategory() {

@@ -94,6 +94,9 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   under **Other apps and alerts**), so they never mix into the DAC's stream.
 - With notifications allowed, if the DAC's rate stays changed or another app takes the DAC
   Nativerate was holding, a notification says so, with a **Restore** button.
+- If Nativerate can't take the DAC back after an idle release (another app has exclusive use of it, or
+  the sound would go to another output), Music stays paused, with a notification if allowed. Release the
+  DAC in the other app, then press Play.
 - The volume keys drive the DAC's own volume and mute (4 dB per step on a DAC with decibel controls);
   the audio stays at unity.
 - **A DAC with no volume control** (many fixed-output DACs and some USB DACs; the keys then change nothing
