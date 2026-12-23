@@ -325,6 +325,9 @@ final class VirtualDeviceEngine {
     private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
     private var musicListWrong = false
     private var mutedRetryAt = MonotonicInstant.distantPast
+    private var guardAwaitsFormat = false // the DAC settled but B stayed muted: rearm the guard once it is confirmed
+    /// B writes zeros: no DAC format is confirmed.
+    private var isOutMuted: Bool { OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted }
     private var dacBusyAtSetUp = false // set when setUp gave up because another client plays to the DAC
     private var missingDACUntil = MonotonicInstant.distantPast
     private var dacMissingLogged = false
@@ -427,6 +430,8 @@ final class VirtualDeviceEngine {
     private lazy var volume = VolumeForwarder(log: { [unowned self] in self.log($0) })
     private var settingsCheckDue = true
     private let aCycles = Atomic<Int>(0), bCycles = Atomic<Int>(0)
+    private let bMutedCycles = Atomic<Int>(0) // B cycles that wrote zeros because the output was muted
+    private var loggedMutedCycles = 0, mutedLoggedAt = MonotonicInstant.distantPast
     private let inFrames = Atomic<Int>(0), outFrames = Atomic<Int>(0)
     private let outSegmentAt = Atomic<Int>(-1) // B: outFrames where a flush took effect
     // IO-thread-only
@@ -690,6 +695,8 @@ final class VirtualDeviceEngine {
         steppedAside = false; steppedAsideForSleep = false; idleSince = nil
         resumeInfo = nil; resumeRetryAt = nil; musicListWrong = false
         mutedRetryAt = .distantPast; missingDACUntil = .distantPast
+        guardAwaitsFormat = false
+        bMutedCycles.store(0, ordering: .relaxed); loggedMutedCycles = 0; mutedLoggedAt = .distantPast
         dacMissingLogged = false; missingLSUntil = .distantPast
         musicOnlyPID = 0; alertsBefore = 0; musicOnlyMissingLogged = false
         othersDevice = 0; othersChoice = nil; othersDone = nil; othersLaunched = nil
@@ -961,8 +968,9 @@ final class VirtualDeviceEngine {
                 lastStatus = now
                 // wall clock and clock-lock state: the overnight coffee log needed both
                 let dacScalar = stampB.get().map { String(format: "%.6f", $0.2) } ?? "-"
+                let mutedCount = bMutedCycles.load(ordering: .relaxed)
                 let clock = procB == nil ? "stepped aside" : phase0 != nil ? "locked" : waitingForScalar ? "waiting (DAC scalar not steady, following it)" : "not locked"
-                log("\(Int(curRate)) Hz fill \(ring.fill) scalar \(String(format: "%.9f", lsScalar)) under \(ring.underruns.load(ordering: .relaxed)) over \(ring.overruns.load(ordering: .relaxed)); clock \(clock), DAC scalar \(dacScalar); \(RendererLog.wallClock.string(from: Date()))")
+                log("\(Int(curRate)) Hz fill \(ring.fill) scalar \(String(format: "%.9f", lsScalar)) under \(ring.underruns.load(ordering: .relaxed)) over \(ring.overruns.load(ordering: .relaxed))\(mutedCount > 0 ? " muted \(mutedCount)" : ""); clock \(clock), DAC scalar \(dacScalar); \(RendererLog.wallClock.string(from: Date()))")
                 if musicOnlyPID != 0 { log("music only: \(musicOnlyStatus())") }
             }
             // Adaptive condition wait: wakes immediately on inbox/stop/sleep/format events without 100 Hz idle polling.
@@ -1114,7 +1122,13 @@ final class VirtualDeviceEngine {
         // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
         dropInput.store(0, ordering: .releasing)
         steppedAside = false; steppedAsideForSleep = false
-        if wasPlaying { playChecked() }
+        if wasPlaying {
+            if isOutMuted {
+                log("set-up: the output is muted; Music stays paused")
+            } else {
+                playChecked()
+            }
+        }
         return true
     }
 
@@ -1289,11 +1303,20 @@ final class VirtualDeviceEngine {
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
             settled = ready
         }
-        // Rearm only from a verified settled rate. On a readiness timeout our own switch may still complete,
-        // so the watcher stays suspended until the next switch rearms it (or the DAC is released).
-        if bst != noErr { FormatGuardWatcher.shared.end() } else if settled { FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate) }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
+        // Rearm only from a verified settled rate and a confirmed format. On a readiness timeout our own switch
+        // may still complete, so the watcher stays suspended until the next switch rearms it (or the DAC is
+        // released). A settled DAC with a muted B rearms when updateOutFormat() confirms the format.
+        if bst != noErr {
+            FormatGuardWatcher.shared.end()
+        } else if settled {
+            if isOutMuted {
+                guardAwaitsFormat = true
+            } else {
+                FormatGuardWatcher.shared.expect(rate: CA.nominal(d) > 0 ? CA.nominal(d) : rate)
+            }
+        }
         listenForFormatChanges()
         startOthers()
         setUpAt = MonotonicInstant.now; inputSeen = false
@@ -1308,6 +1331,7 @@ final class VirtualDeviceEngine {
     /// `mayWriteDAC` is asked right before each DAC write; a refused one is handled like a DAC error.
     private func applyRate(_ requestedRate: Float64, mayWriteDAC: () -> Bool = { true }) {
         FormatGuardWatcher.shared.suspend() // our own switch: no notice until the caller rearms with the settled rate
+        guardAwaitsFormat = false
         physicalSig.store(0, ordering: .releasing) // our own format write: not a change to react to
         let lsRates = CA.nominalRates(ls)
         let rate: Float64
@@ -1468,6 +1492,7 @@ final class VirtualDeviceEngine {
             }
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
             physicalSig.store(seen.packed, ordering: .releasing) // still notice a later change
+            RendererOutput.shared.set(outputMutedReason: "the DAC's format couldn't be confirmed")
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }
@@ -1487,6 +1512,7 @@ final class VirtualDeviceEngine {
             outFormat.store(f.asMuted.packed, ordering: .releasing)
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)
             physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing)
+            RendererOutput.shared.set(outputMutedReason: "the DAC's format isn't supported")
             log("B MUTED: unsupported DAC virtual format (\(CA.fmt(vf)))")
             return
         }
@@ -1506,6 +1532,11 @@ final class VirtualDeviceEngine {
         }
         DispatchQueue.main.async { TPDFDither.shared.dacBits = bits; TPDFDither.shared.dacHasInt = hasInt }
         log("B writes \(f) (virtual format \(CA.fmt(vf)))")
+        RendererOutput.shared.set(outputMutedReason: nil)
+        if guardAwaitsFormat {
+            guardAwaitsFormat = false
+            FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : curRate)
+        }
     }
 
     /// Any change of the DAC stream's format mutes B at once; the engine thread re-confirms it.
@@ -1606,7 +1637,7 @@ final class VirtualDeviceEngine {
             log("DAC rate is now \(Int(nom)) Hz, which the virtual device does not offer; B stays muted")
         }
         updateOutFormat()
-        if OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
+        if isOutMuted {
             mutedRetryAt = MonotonicInstant.now.addingTimeInterval(2)
         } else {
             mutedRetryAt = .distantPast
@@ -1682,7 +1713,7 @@ final class VirtualDeviceEngine {
         updateOutFormat()
         resetLock()
         // A restore that did not take keeps the old expectation, so the guard does not accept the drift.
-        if settled, curRate == request.rate, !OutFormat(packed: outFormat.load(ordering: .acquiring)).isMuted {
+        if settled, curRate == request.rate, !isOutMuted {
             FormatGuardWatcher.shared.expect(rate: request.rate)
         } else {
             FormatGuardWatcher.shared.resume()
@@ -1695,6 +1726,8 @@ final class VirtualDeviceEngine {
         volume.stop()
         removeFormatListener()
         FormatGuardWatcher.shared.end()
+        guardAwaitsFormat = false
+        RendererOutput.shared.set(outputMutedReason: nil)
         DispatchQueue.main.async { TPDFDither.shared.dacBits = nil }
         if let p = procB {
             AudioDeviceStop(dac, p)
@@ -3341,15 +3374,27 @@ final class VirtualDeviceEngine {
             }
             log("  DAC \(ready ? "ready" : "NOT ready") after \(ms(td)): \(CA.formats(dacOut))")
             updateOutFormat()
-            FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : r)
+            if ready {
+                if isOutMuted {
+                    guardAwaitsFormat = true
+                } else {
+                    FormatGuardWatcher.shared.expect(rate: CA.nominal(dac) > 0 ? CA.nominal(dac) : r)
+                }
+            }
         }
         command.store(2, ordering: .releasing)
-        let flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
+        var flushed = wait(1) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
         if !flushed {
-            // The flush stays queued: B alone moves the ring's read position and clears the cut, so it
-            // does both when it next runs. Clearing them here would race a B that has just started.
-            log("  B did not flush within 1 s; the flush stays queued for it")
+            // One recovery. The flush stays queued either way: B alone moves the ring's read position and clears
+            // the cut, so it does both when it next runs. Clearing them here would race a B that has just started.
+            if let p = procB {
+                log("  B did not flush within 1 s; restarting B")
+                AudioDeviceStop(dac, p)
+                log("  B restart: \(AudioDeviceStart(dac, p))")
+            }
+            flushed = wait(2) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
         }
+        if !shouldStop && isOutMuted { updateOutFormat() }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
         recorder?.segmentOut(seg >= 0 ? seg : outFrames.load(ordering: .acquiring), r)
@@ -3395,10 +3440,14 @@ final class VirtualDeviceEngine {
         // (0.001 is a real seek when position reads 0.000); a resumed same track rewinds to the start if within
         // 2 s of it (#112).
         let startPos = StallPolicy.resumePosition(positionAtTakeBack: resumeAt, current: rawPos, played: played, newTrack: newTrack)
-        if let s = startPos { _ = scripts.setPosition(s) }
+        if let s = startPos, !scripts.setPosition(s) { log("  could not rewind Music to \(String(format: "%.3f", s))") }
         // never let Music start on whatever coreaudiod fell back to
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
-        _ = scripts.play()
+        if !flushed || isOutMuted {
+            log("  switch \(switches) failed: \(flushed ? "the output is muted" : "B did not flush"); Music stays paused (\(ms(t)) after the request)")
+            return
+        }
+        if !scripts.play() { log("  warning: Music did not take the play command") }
         // the play re-creates this track's decoder: that line is its own, not a next track's
         ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(SourceInference.ownLineWindowAfterPlay(rateUnverified: musicRateUnverified)))
         let fromTakeBack = resumeAt.map { !newTrack ? ", take-back began at \(String(format: "%.3f", $0))" : "" } ?? ""
@@ -3591,14 +3640,22 @@ final class VirtualDeviceEngine {
         let wasPlaying = musicPlaying()
         if wasPlaying { _ = scripts.pause(); _ = wait(1) { !self.playing || self.shouldStop } }
         tearDownDAC()
-        if setUpDAC(d) {
+        let taken = setUpDAC(d)
+        if taken {
             log("default output -> virtual device: \(CA.setDefaultOutput(ls))")
         } else {
             // never leave the system on a virtual device nobody plays out
             tearDownDAC()
             log("DAC setup failed; default output stays \(CA.string(d, kAudioObjectPropertyName)): \(CA.setDefaultOutput(d))")
         }
-        if wasPlaying { playChecked() }
+        if wasPlaying {
+            // a failed set-up leaves Music on the device itself, where our muted B does not matter
+            if taken && isOutMuted {
+                log("the output is muted; Music stays paused")
+            } else {
+                playChecked()
+            }
+        }
     }
 
     // MARK: - Clock lock
@@ -3622,8 +3679,18 @@ final class VirtualDeviceEngine {
         loggedUnderruns = under; loggedOverruns = over
     }
 
+    /// At most every 10 s while B still writes zeros for an unconfirmed format.
+    private func logMutedCycles() {
+        let n = bMutedCycles.load(ordering: .relaxed)
+        guard procB != nil, n > loggedMutedCycles, isOutMuted, MonotonicInstant.now.timeIntervalSince(mutedLoggedAt) >= 10 else { return }
+        log("B still muted: \(n - loggedMutedCycles) silent cycles since the last report, \(n) in total")
+        loggedMutedCycles = n
+        mutedLoggedAt = MonotonicInstant.now
+    }
+
     private func pll() {
         logRingFaults()
+        logMutedCycles()
         guard procB != nil, !inRoutine, curRate > 0, retiredA.isClear,
               aCycles.load(ordering: .relaxed) >= lockAfterCycles.0,
               bCycles.load(ordering: .relaxed) >= lockAfterCycles.1,
@@ -3943,10 +4010,12 @@ final class VirtualDeviceEngine {
         }
         let recPtr = activeRecorder.load(ordering: .acquiring)
         if recPtr != 0, let raw = UnsafeRawPointer(bitPattern: recPtr) {
+            if muted { scratch.update(repeating: 0, count: n * 2) } // record what the DAC got
             Unmanaged<VRecorder>.fromOpaque(raw).takeUnretainedValue().output(scratch, n, sample: t.mSampleTime, host: t.mHostTime)
         }
         outFrames.wrappingAdd(n, ordering: .releasing)
         bCycles.wrappingAdd(1, ordering: .relaxed)
+        if muted { bMutedCycles.wrappingAdd(1, ordering: .relaxed) }
     }
 
     // MARK: - Helpers
@@ -4876,6 +4945,14 @@ final class RendererOutput: ObservableObject {
                 self.exclusiveStatus = nil
             }
         }
+    }
+
+    /// Why the engine writes silence to the held DAC (Bit-perfect check); nil while its format is confirmed.
+    @Published private(set) var outputMutedReason: String?
+
+    /// Any thread.
+    func set(outputMutedReason reason: String?) {
+        DispatchQueue.main.async { if self.outputMutedReason != reason { self.outputMutedReason = reason } }
     }
 
     /// Any thread.
