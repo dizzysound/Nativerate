@@ -1202,6 +1202,20 @@ do {
     check("request: not held afterwards", requests.hold {}, false)
 }
 
+// MARK: - A Playing notice and sleep: no take-back between willSleep and didWake
+do {
+    func decide(_ asleep: Bool, _ held: Bool, _ live: String?) -> HeldPlay {
+        HeldPlay.decide(asleep: asleep, heldForSleep: held, liveState: live)
+    }
+    check("sleep: a Playing notice while asleep takes nothing back", decide(true, false, "playing"), .hold)
+    check("sleep: a held notice stays held while asleep", decide(true, true, "paused"), .hold)
+    check("sleep: after wake Music plays: take the DAC back", decide(false, true, "playing"), .take)
+    check("sleep: after wake Music is paused: the held notice is old", decide(false, true, "paused"), .drop)
+    check("sleep: after wake Music is stopped: the held notice is old", decide(false, true, "stopped"), .drop)
+    check("sleep: after wake the state is unreadable: take back", decide(false, true, nil), .take)
+    check("sleep: awake, a new Playing notice takes back", decide(false, false, "paused"), .take)
+}
+
 // MARK: - Software volume gain
 
 do {

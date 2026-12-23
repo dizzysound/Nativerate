@@ -702,6 +702,17 @@ enum PausedPlay {
     static func isReal(liveState: String?) -> Bool { liveState != "paused" && liveState != "stopped" }
 }
 
+/// A Playing notice that waits to take the DAC back after a step-aside. Between willSleep and didWake it is
+/// held: a take-back then leaves the DAC's IO running into sleep, and it fails from then on. A notice held
+/// through a sleep may be old by the wake, so Music's live state decides whether it is still a Play.
+enum HeldPlay: Equatable {
+    case take, hold, drop
+
+    static func decide(asleep: Bool, heldForSleep: Bool, liveState: @autoclosure () -> String?) -> HeldPlay {
+        .take
+    }
+}
+
 /// Music posts Playing while set-up waits for a DAC another process held. No route is up, so a Play comes
 /// out of whatever the default output is (the laptop speakers): paused while the DAC is still held. Once it
 /// is free, set-up runs at once instead of waiting out its retry.
