@@ -1051,7 +1051,7 @@ do {
 do {
     typealias Record = UnrestoredDACs.Record
     let prior = makeASBD(rate: 96000, flags: kAudioFormatFlagIsSignedInteger, bytesPerFrame: 8, bitsPerChannel: 24)
-    let a = Record(uid: "a", stream: 1, prior: UnrestoredDACs.Format(prior))
+    let a = Record(uid: "a", startChannel: 2, prior: UnrestoredDACs.Format(prior))
     check("unrestored: the format survives a save", try? JSONDecoder().decode(Record.self, from: JSONEncoder().encode(a)), a)
     check("unrestored: the format reads back", a.prior?.description.mSampleRate, 96000)
     var list = UnrestoredDACs.noted([], uid: "a", failed: a, reads: { _ in false })
@@ -1060,9 +1060,9 @@ do {
     list = UnrestoredDACs.noted(list, uid: "a", failed: nil, reads: { _ in false })
     check("unrestored: survives a second teardown", list, [a])
     check("unrestored: the first format is kept",
-          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", stream: 1), reads: { _ in false }), [a])
+          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", startChannel: 2), reads: { _ in false }), [a])
     check("unrestored: another stream is recorded too",
-          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", stream: 0), reads: { _ in false }).count, 2)
+          UnrestoredDACs.noted(list, uid: "a", failed: Record(uid: "a", startChannel: 0), reads: { _ in false }).count, 2)
     check("unrestored: another DAC's teardown keeps it", UnrestoredDACs.noted(list, uid: "b", failed: nil, reads: { _ in true }), [a])
     check("unrestored: cleared once it reads right", UnrestoredDACs.noted(list, uid: "a", failed: nil, reads: { _ in true }), [])
     check("unrestored: no UID, no record", UnrestoredDACs.noted([], uid: "", failed: a, reads: { _ in false }), [])
@@ -1078,11 +1078,13 @@ do {
     check("saved device: a failed UID read proves nothing", lookup("b", [5, 7]), .unknown)
 
     func repair(owner: pid_t, released: pid_t = -1, mixable: OSStatus = noErr, record: Record = a,
-                found: UnrestoredDACs.Lookup = .found(7), streams: [AudioStreamID] = [20, 21])
+                found: UnrestoredDACs.Lookup = .found(7), streams: [AudioStreamID] = [20, 21],
+                starts: [AudioStreamID: UInt32] = [20: 1, 21: 3])
         -> (left: [Record], writes: [AudioStreamID]) {
         var live = owner, writes: [AudioStreamID] = []
         let left = UnrestoredDACs.repair([record], myPID: 100, lookup: { _ in found }, hogOwner: { _ in live },
                                          releaseHog: { _ in live = released; return noErr }, streams: { _ in streams },
+                                         startingChannel: { starts[$0] ?? 0 },
                                          setMixable: { s, _ in writes.append(s); return mixable })
         return (left, writes)
     }
@@ -1097,8 +1099,12 @@ do {
     check("repair: a DAC that is gone is dropped", repair(owner: -1, found: .absent).left, [])
     check("repair: a failed lookup waits", repair(owner: -1, found: .unknown).left, [a])
     check("repair: a failed stream read waits", repair(owner: -1, streams: []).left, [a])
-    check("repair: a stream that is gone is dropped", repair(owner: -1, streams: [20]).left, [])
-    let hogOnly = Record(uid: "a", stream: nil)
+    check("repair: the stream is matched by channel, not position", repair(owner: -1, streams: [21, 20]).writes, [21])
+    check("repair: no stream at the channel waits", repair(owner: -1, streams: [20]).left, [a])
+    check("repair: no stream at the channel writes nothing", repair(owner: -1, streams: [20]).writes, [])
+    check("repair: failed channel reads wait", repair(owner: -1, starts: [:]).left, [a])
+    check("repair: failed channel reads write nothing", repair(owner: -1, starts: [:]).writes, [])
+    let hogOnly = Record(uid: "a", startChannel: nil)
     check("repair: a hog alone writes no format", repair(owner: 100, record: hogOnly).writes, [])
     check("repair: a hog alone is cleared", repair(owner: 100, record: hogOnly).left, [])
 

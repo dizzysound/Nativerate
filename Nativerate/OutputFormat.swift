@@ -1195,8 +1195,9 @@ struct PhysicalFormatSignature: Equatable {
 enum UnrestoredDACs {
     struct Record: Codable, Equatable {
         let uid: String
-        /// Index of the output stream to make mixable again. Nil: only the hog was left, write no format.
-        let stream: Int?
+        /// The output stream to make mixable again, by its 0-based first device channel: stream ids don't
+        /// outlive a launch. Nil: only the hog was left, write no format.
+        let startChannel: Int?
         /// That stream's format from before the engine wrote one.
         var prior: Format?
     }
@@ -1223,7 +1224,7 @@ enum UnrestoredDACs {
     /// of the same stream stays, it has the older format. `reads`: the device itself now reads right.
     static func noted(_ list: [Record], uid: String, failed: Record?, reads: (Record) -> Bool) -> [Record] {
         guard !uid.isEmpty else { return list }
-        if let failed { return list.contains { $0.uid == uid && $0.stream == failed.stream } ? list : list + [failed] }
+        if let failed { return list.contains { $0.uid == uid && $0.startChannel == failed.startChannel } ? list : list + [failed] }
         return list.filter { $0.uid != uid || !reads($0) }
     }
 
@@ -1240,10 +1241,17 @@ enum UnrestoredDACs {
         return unread ? .unknown : .absent
     }
 
+    /// The stream that starts at the record's channel. Nil: none does, or the reads failed (they give 0).
+    static func stream(at startChannel: Int, of streams: [AudioStreamID], startingChannel: (AudioStreamID) -> UInt32) -> AudioStreamID? {
+        streams.first { Int(startingChannel($0)) == startChannel + 1 }
+    }
+
     /// At launch: repairs each record and returns the ones still to repair. One whose DAC is gone is
-    /// dropped; one that can't be looked up, that another process holds, or whose owner can't be read, waits.
+    /// dropped; one that can't be looked up, that another process holds, whose owner can't be read, or whose
+    /// stream can't be matched, waits.
     static func repair(_ list: [Record], myPID: pid_t, lookup: (String) -> Lookup, hogOwner: (AudioObjectID) -> pid_t,
                        releaseHog: (AudioObjectID) -> OSStatus, streams: (AudioObjectID) -> [AudioStreamID],
+                       startingChannel: (AudioStreamID) -> UInt32,
                        setMixable: (AudioStreamID, AudioStreamBasicDescription?) -> OSStatus) -> [Record] {
         list.filter { record in
             let d: AudioObjectID
@@ -1258,10 +1266,9 @@ enum UnrestoredDACs {
                 owner = hogOwner(d)
             }
             if owner != -1 { return true }
-            guard let index = record.stream else { return false }
-            let all = streams(d)
-            if all.isEmpty { return true } // a failed read
-            return all.indices.contains(index) && setMixable(all[index], record.prior?.description) != noErr
+            guard let channel = record.startChannel else { return false }
+            guard let s = stream(at: channel, of: streams(d), startingChannel: startingChannel) else { return true }
+            return setMixable(s, record.prior?.description) != noErr
         }
     }
 }

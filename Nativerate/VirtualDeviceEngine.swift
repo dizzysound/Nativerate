@@ -92,12 +92,17 @@ final class VirtualDeviceEngine {
         if case .found(let d) = lookup(uid: uid) { d } else { nil }
     }
 
+    private static func startingChannel(_ s: AudioStreamID) -> UInt32 {
+        CA.uint32(s, kAudioStreamPropertyStartingChannel, kAudioObjectPropertyScopeGlobal)
+    }
+
     /// Nil when nothing is on record. A DAC that is gone is dropped.
     private static func repairUnrestoredDACs() -> String? {
         let before = unrestoredDACs
         guard !before.isEmpty else { return nil }
         let left = UnrestoredDACs.repair(before, myPID: getpid(), lookup: { lookup(uid: $0) }, hogOwner: CA.hogOwner,
                                          releaseHog: CA.releaseHog, streams: { CA.streams($0, kAudioObjectPropertyScopeOutput) },
+                                         startingChannel: startingChannel,
                                          setMixable: { CA.setStreamMixable($0, preferredFormat: $1) })
         unrestoredDACs = left
         return "DAC left unrestored by an earlier stop: \(before.count - left.count) cleared, \(left.count) still to repair"
@@ -271,7 +276,6 @@ final class VirtualDeviceEngine {
     private var dacUID = ""
     private var defaultBefore = AudioObjectID(0) // the default output before the engine took it; restored on stop
     private var dacOut = AudioStreamID(0)
-    private var dacOutIndex = 0 // of `dacOut` among the DAC's output streams; stream ids don't outlive a launch
     private var dacStreamStart = 0
     private var dacStreamChCount = 0
     private var dacStereo = (0, 1)
@@ -1342,7 +1346,6 @@ final class VirtualDeviceEngine {
         UserDefaults.standard.set(dacUID, forKey: Self.dacUIDKey)
         guard let selected = CA.selectPreferredOutputStream(d) else { log("DAC has no output stream"); return false }
         dacOut = selected.stream
-        dacOutIndex = CA.streams(d, kAudioObjectPropertyScopeOutput).firstIndex(of: dacOut) ?? 0
         dacStreamStart = selected.startChannel
         dacStreamChCount = selected.channelCount
         dacStereo = (selected.left, selected.right)
@@ -1905,7 +1908,7 @@ final class VirtualDeviceEngine {
         }
         // a later call has nothing left to restore: the record, not the flags, says it is still broken
         let uid = dacUID
-        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, stream: leftNonMixable ? dacOutIndex : nil,
+        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, startChannel: leftNonMixable ? dacStreamStart : nil,
                                                             prior: leftNonMixable ? prior.map(UnrestoredDACs.Format.init) : nil)
         Self.unrestoredDACs = UnrestoredDACs.noted(Self.unrestoredDACs, uid: uid, failed: failed, reads: dacReadsRestored)
         restored = restored && !Self.unrestoredDACs.contains { $0.uid == uid }
@@ -1922,9 +1925,10 @@ final class VirtualDeviceEngine {
     /// The DAC is still the one in `dacUID`, we don't hold it, and the record's stream reads mixable.
     private func dacReadsRestored(_ record: UnrestoredDACs.Record) -> Bool {
         guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == record.uid, CA.hogOwner(dac) != getpid() else { return false }
-        guard let index = record.stream else { return true }
-        let streams = CA.streams(dac, kAudioObjectPropertyScopeOutput)
-        guard streams.indices.contains(index), let format = CA.physicalFormat(streams[index]) else { return false }
+        guard let channel = record.startChannel else { return true }
+        guard let stream = UnrestoredDACs.stream(at: channel, of: CA.streams(dac, kAudioObjectPropertyScopeOutput),
+                                                 startingChannel: Self.startingChannel),
+              let format = CA.physicalFormat(stream) else { return false }
         return format.mFormatFlags & kAudioFormatFlagIsNonMixable == 0
     }
 
