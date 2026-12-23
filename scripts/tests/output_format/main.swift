@@ -1204,8 +1204,8 @@ do {
 
 // MARK: - A Playing notice and sleep: no take-back between willSleep and didWake
 do {
-    func decide(_ asleep: Bool, _ held: Bool, _ live: String?) -> HeldPlay {
-        HeldPlay.decide(asleep: asleep, heldForSleep: held, liveState: live)
+    func decide(_ asleep: Bool, _ held: Bool, _ live: String?, ours: Bool = false) -> HeldPlay {
+        HeldPlay.decide(asleep: asleep, heldForSleep: held, pausedByEngine: ours, liveState: live)
     }
     check("sleep: a Playing notice while asleep takes nothing back", decide(true, false, "playing"), .hold)
     check("sleep: a held notice stays held while asleep", decide(true, true, "paused"), .hold)
@@ -1214,6 +1214,13 @@ do {
     check("sleep: after wake Music is stopped: the held notice is old", decide(false, true, "stopped"), .drop)
     check("sleep: after wake the state is unreadable: take back", decide(false, true, nil), .take)
     check("sleep: awake, a new Playing notice takes back", decide(false, false, "paused"), .take)
+    // sleep arrived mid take-back: Music is paused by the engine, so that pause is not the listener's
+    check("sleep: held after our own pause: take back at the wake", decide(false, true, "paused", ours: true), .take)
+    check("sleep: our own pause, still asleep: hold", decide(true, true, "paused", ours: true), .hold)
+    // willSleep and didWake both passed before the engine read the notice
+    check("sleep: a notice from before the wake crossed a sleep", HeldPlay.crossedSleep(noticeAt: 5, lastWakeAt: 9), true)
+    check("sleep: a notice after the wake did not", HeldPlay.crossedSleep(noticeAt: 12, lastWakeAt: 9), false)
+    check("sleep: no wake yet in this run", HeldPlay.crossedSleep(noticeAt: 5, lastWakeAt: nil as Int?), false)
 }
 
 // MARK: - Software volume gain
