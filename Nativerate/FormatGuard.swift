@@ -85,13 +85,19 @@ struct FormatGuard {
         return !n.bitsChanged || s.physicalBits == n.physicalBits
     }
 
-    /// Restore never writes to a DAC another process holds, or whose owner can't be read.
+    /// Nothing (set-up, switch, Restore) writes to a DAC another process holds, or whose owner can't be read.
     static func mayRestore(_ status: HogMode.Status, ownPid: pid_t) -> Bool {
         switch status {
         case .free, .unsupported: return true
         case .owned(let pid): return pid == ownPid
         case .unreadable: return false
         }
+    }
+
+    /// True while set-up must not try for the DAC: another client plays to it, or another process holds it
+    /// (or its owner can't be read). A held DAC can be idle, so `running` alone misses it.
+    static func isBusy(_ live: HogMode.Status, running: Bool, ownPid: pid_t) -> Bool {
+        running || !mayRestore(live, ownPid: ownPid)
     }
 
     /// One poll. Returns a notice only the first time a confirmed deviation appears; the same

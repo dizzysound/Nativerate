@@ -117,5 +117,11 @@ check(FormatGuard.mayRestore(.free, ownPid: me) && FormatGuard.mayRestore(.owned
       && FormatGuard.mayRestore(.unsupported, ownPid: me), "restore allowed when free, ours or without hog mode")
 check(!FormatGuard.mayRestore(.owned(555), ownPid: me) && !FormatGuard.mayRestore(.unreadable(-1), ownPid: me), "no restore on a foreign or unreadable owner")
 
+// set-up does not try for a DAC that is held but idle
+check(FormatGuard.isBusy(.owned(555), running: false, ownPid: me) && FormatGuard.isBusy(.unreadable(-1), running: false, ownPid: me), "an idle DAC with a foreign or unreadable owner is busy")
+check(FormatGuard.isBusy(.free, running: true, ownPid: me), "a DAC another client plays to is busy")
+check(!FormatGuard.isBusy(.free, running: false, ownPid: me) && !FormatGuard.isBusy(.owned(me), running: false, ownPid: me)
+      && !FormatGuard.isBusy(.unsupported, running: false, ownPid: me), "an idle DAC that is free, ours or without hog mode is not busy")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")
