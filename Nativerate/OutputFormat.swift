@@ -568,6 +568,10 @@ struct OutFormat: CustomStringConvertible, Equatable {
         } else {
             guard bytes == 2 || bytes == 3 || bytes == 4, bits >= 2, bits <= bytes * 8 else { return }
         }
+        // Digital silence stays the exact zeros written above: no gain, no dither.
+        var audible = false
+        for i in 0..<(n * 2) where src[i] != 0 && src[i].isFinite { audible = true; break }
+        guard audible else { return }
         let scale = isFloat ? 1.0 : Double(Int64(1) << (bits - 1))
         let lo = -scale, hi = scale - 1
         let reduce = OvershootProtection.shared.isOn, gain = OvershootProtection.gain

@@ -3809,8 +3809,14 @@ final class SoftwareVolume: @unchecked Sendable {
         gainBits.store(gain.bitPattern, ordering: .relaxed)
         silent.store(muted ? 1 : 0, ordering: .relaxed)
     }
+    /// A gain this close to 1 (within 0.009 dB) is not worth leaving the bit-perfect path for.
+    static let unityBypassThreshold: Float = 0.999
     /// What B multiplies by: 1 is unity, 0 while muted.
-    var effectiveGain: Float { silent.load(ordering: .relaxed) != 0 ? 0 : Float(bitPattern: gainBits.load(ordering: .relaxed)) }
+    var effectiveGain: Float {
+        if silent.load(ordering: .relaxed) != 0 { return 0 }
+        let g = Float(bitPattern: gainBits.load(ordering: .relaxed))
+        return g >= Self.unityBypassThreshold ? 1 : g
+    }
 }
 
 // OutFormat, OvershootProtection, TPDFDither, DACFormatPolicy, DACStreamSelection, and OutputRecovery

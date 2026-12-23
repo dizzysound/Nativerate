@@ -764,5 +764,49 @@ do {
     check("depth: nominal-only switch publishes no depth", DACFormatPolicy.confirmedDepth(physicalFormatSet: false, target: f24), nil)
 }
 
+do {
+    // Exact digital silence stays exact zeros with overshoot protection and TPDF dither both on
+    OvershootProtection.shared.set(true)
+    TPDFDither.shared.set(true)
+    defer {
+        OvershootProtection.shared.set(false)
+        TPDFDither.shared.set(false)
+    }
+    let frames = 512
+    func render<T: FixedWidthInteger>(_ fmt: OutFormat, _ src: [Float], _ type: T.Type, _ count: Int, _ rng: inout UInt32) -> [T] {
+        var buf = [T](repeating: 0x55, count: count)
+        buf.withUnsafeMutableBytes { raw in
+            let b = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+            withAudioBufferList([b]) { outs in
+                src.withUnsafeBufferPointer { sp in fmt.write(outs, sp.baseAddress!, frames, &rng, scaled: true) }
+            }
+        }
+        return buf
+    }
+    let fmt16 = OutFormat(isFloat: false, bytes: 2, bits: 16, left: 0, right: 1, streamStart: 0, streamChCount: 2)
+    let fmt24 = OutFormat(isFloat: false, bytes: 3, bits: 24, left: 0, right: 1, streamStart: 0, streamChCount: 2)
+    var rng: UInt32 = 0x1234_5678
+
+    // negative zero and non-finite samples count as silence too
+    for (name, fill) in [("zeros", Float(0)), ("negative zeros", -0.0), ("non-finite", .nan)] {
+        let silence = [Float](repeating: fill, count: frames * 2)
+        let o16 = render(fmt16, silence, Int16.self, frames * 2, &rng)
+        checkTrue("silence: Int16 \(name) stays exact zeros with overshoot + dither", o16.allSatisfy { $0 == 0 })
+        let o24 = render(fmt24, silence, UInt8.self, frames * 2 * 3, &rng)
+        checkTrue("silence: Int24 \(name) stays exact zeros with overshoot + dither", o24.allSatisfy { $0 == 0 })
+    }
+
+    // audio is still attenuated and dithered, including a buffer whose only nonzero sample is the last one
+    let dc = [Float](repeating: 0.5, count: frames * 2)
+    let o16 = render(fmt16, dc, Int16.self, frames * 2, &rng)
+    let target = 0.5 * Double(OvershootProtection.gain) * 32768
+    checkTrue("silence: nonzero Int16 is attenuated", o16.allSatisfy { abs(Double($0) - target) <= 1.5 })
+    checkTrue("silence: nonzero Int16 is dithered", Set(o16).count > 1)
+    var tail = [Float](repeating: 0, count: frames * 2)
+    tail[frames * 2 - 1] = 0.5
+    let t16 = render(fmt16, tail, Int16.self, frames * 2, &rng)
+    checkTrue("silence: one nonzero sample keeps the buffer dithered", t16.dropLast().contains { $0 != 0 })
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")
