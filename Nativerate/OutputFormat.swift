@@ -702,6 +702,43 @@ enum PausedPlay {
     static func isReal(liveState: String?) -> Bool { liveState != "paused" && liveState != "stopped" }
 }
 
+/// A Playing notice that waits to take the DAC back after a step-aside. Between willSleep and didWake it is
+/// held: a take-back then leaves the DAC's IO running into sleep, and it fails from then on. A notice held
+/// through a sleep may be old by the wake, so Music's live state decides whether it is still a Play, unless
+/// the engine paused Music itself (sleep arrived during the take-back).
+enum HeldPlay: Equatable {
+    case take, hold, drop
+
+    /// A notice from before the last wake, also one the engine reads only after it.
+    static func crossedSleep<T: Comparable>(noticeAt: T, lastWakeAt: T?) -> Bool { lastWakeAt.map { noticeAt <= $0 } ?? false }
+
+    static func decide(asleep: Bool, heldForSleep: Bool, pausedByEngine: Bool,
+                       liveState: @autoclosure () -> String?) -> HeldPlay {
+        if asleep { return .hold }
+        return heldForSleep && !pausedByEngine && !PausedPlay.isReal(liveState: liveState()) ? .drop : .take
+    }
+}
+
+/// A take-back or switch during which the Mac went to sleep: also a whole sleep and wake the engine thread
+/// only sees afterwards.
+enum SleepCross {
+    static func happened(asleep: Bool, sleeps: Int, atStart: Int) -> Bool { asleep || sleeps != atStart }
+}
+
+/// Music paused by a set-up that sleep stopped: the set-up after the wake plays it, unless it was stopped or
+/// quit since.
+struct SleepPause {
+    private var owed = false
+
+    mutating func abandoned(wasPlaying: Bool) { if wasPlaying { owed = true } }
+
+    /// Asked once by the next set-up: is Music to play when it is done?
+    mutating func playAfterSetUp(playing: Bool, liveState: @autoclosure () -> String?) -> Bool {
+        defer { owed = false }
+        return playing || (owed && liveState() == "paused")
+    }
+}
+
 /// Music posts Playing while set-up waits for a DAC another process held. No route is up, so a Play comes
 /// out of whatever the default output is (the laptop speakers): paused while the DAC is still held. Once it
 /// is free, set-up runs at once instead of waiting out its retry.

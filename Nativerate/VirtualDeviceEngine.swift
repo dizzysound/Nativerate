@@ -254,6 +254,12 @@ final class VirtualDeviceEngine {
     private var quickQuit = false         // app termination: skip long teardown holds and play retries
     private var sleepRequested = false
     private var wakeRequested = false
+    /// Under `inboxLock`. Set by the observers themselves, so it holds even before the engine loop runs.
+    private var systemAsleep = false
+    private var lastWakeAt: MonotonicInstant? // under inboxLock: a notice from before it crossed a sleep
+    private var sleepAborted = false          // engine thread: set-up stopped because the Mac goes to sleep
+    private var sleepCount = 0                // under inboxLock: willSleeps seen
+    private var sleepPause = SleepPause()     // engine thread
     private var serviceRestarted = false
     private var restoreRequest: FormatGuardWatcher.RestoreRequest?   // under inboxLock: the guard's Restore button
     private var devicesChanged = false
@@ -392,9 +398,11 @@ final class VirtualDeviceEngine {
     private var musicPID: pid_t = 0
     // idle step-aside: Music not playing for RendererIdleSeconds -> DAC and default output given back
     private var steppedAside = false
+    private var probeOwed = false             // a step-aside during sleep skipped its DAC probe and other-app route
     private var steppedAsideForSleep = false
+    private var resumeHeldForSleep = false
     private var idleSince: MonotonicInstant?
-    private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant)?
+    private var resumeInfo: (info: [AnyHashable: Any], at: MonotonicInstant, pausedByEngine: Bool)?
     private var resumeRetryAt: MonotonicInstant? // after a failed take-back: Music plays to the DAC; no retry before this
     private var leftPaused = false // a failed take-back left Music paused: a Playing notice counts only if Music is playing
     private var musicListWrong = false
@@ -552,7 +560,7 @@ final class VirtualDeviceEngine {
         print("[Exclusive Mode] virtual-device engine: start requested")
         inboxLock.lock()
         stopRequested = false; stopAbandoned = false; quickQuit = false
-        sleepRequested = false; wakeRequested = false; serviceRestarted = false; devicesChanged = false
+        sleepRequested = false; wakeRequested = false; systemAsleep = false; lastWakeAt = nil; serviceRestarted = false; devicesChanged = false
         infoInbox = []; lineInbox = []; soundChecks.clear(); feedNotes = []
         inboxLock.unlock()
         RendererOutput.shared.set(soundCheck: nil)
@@ -566,11 +574,11 @@ final class VirtualDeviceEngine {
         }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.sleepRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+            self.inboxLock.lock(); self.sleepRequested = true; self.systemAsleep = true; self.sleepCount += 1; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self else { return }
-            self.inboxLock.lock(); self.wakeRequested = true; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
+            self.inboxLock.lock(); self.wakeRequested = true; self.systemAsleep = false; self.lastWakeAt = MonotonicInstant.now; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
         }
         var restartAddr = CA.addr(kAudioHardwarePropertyServiceRestarted)
         let restartBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
@@ -747,6 +755,18 @@ final class VirtualDeviceEngine {
     // MARK: - Engine thread
 
     private var shouldStop: Bool { inboxLock.lock(); defer { inboxLock.unlock() }; return stopRequested }
+    private var isSystemAsleep: Bool { inboxLock.lock(); defer { inboxLock.unlock() }; return systemAsleep }
+    private var lastWake: MonotonicInstant? { inboxLock.lock(); defer { inboxLock.unlock() }; return lastWakeAt }
+    private var sleeps: Int { inboxLock.lock(); defer { inboxLock.unlock() }; return sleepCount }
+    private func slept(since start: Int) -> Bool { SleepCross.happened(asleep: isSystemAsleep, sleeps: sleeps, atStart: start) }
+
+    /// Asked before the DAC is taken or started: true stops that, and marks the failure as sleep's.
+    private func stopForSleep(_ what: String) -> Bool {
+        guard isSystemAsleep else { return false }
+        log("the Mac is going to sleep; not \(what)")
+        sleepAborted = true
+        return true
+    }
 
     /// Resets every piece of per-run engine state so a stop()/start() cycle never inherits stale state.
     private func resetRunState() {
@@ -769,7 +789,8 @@ final class VirtualDeviceEngine {
         trackRate = nil; musicRateUnverified = false; awaiting = nil
         gateMarkedAt = nil; gateWaitsForMusic = false; regateOnSilence = false
         steppedAside = false; steppedAsideForSleep = false; idleSince = nil
-        resumeInfo = nil; resumeRetryAt = nil; leftPaused = false; musicListWrong = false
+        resumeInfo = nil; resumeHeldForSleep = false; resumeRetryAt = nil; leftPaused = false; musicListWrong = false
+        sleepPause = SleepPause()
         mutedRetryAt = .distantPast; missingDACUntil = .distantPast
         guardAwaitsFormat = false
         bMutedCycles.store(0, ordering: .relaxed); loggedMutedCycles = 0; mutedLoggedAt = .distantPast
@@ -917,12 +938,19 @@ final class VirtualDeviceEngine {
                 procA = nil; procB = nil; hogged = false; nonMixable = false
                 retiredA.clear(); inputHeld.store(0, ordering: .releasing)
                 tearDownDAC()
+                if isSystemAsleep { // no DAC set-up during sleep: the wake does it (procA is nil)
+                    steppedAside = true; steppedAsideForSleep = true
+                    continue
+                }
                 steppedAside = false; steppedAsideForSleep = false
                 // before setUp(): a notice it posts stays
                 leftPaused = false
                 FormatGuardWatcher.shared.clearMusicPaused()
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
-                if !shouldStop, !setUp() { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                if !shouldStop, !setUp() {
+                    if sleepAborted { steppedAside = true; steppedAsideForSleep = true } // the wake sets up
+                    else { missingLSUntil = MonotonicInstant.now.addingTimeInterval(5) }
+                }
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
                 lastWatchA = aCycles.load(ordering: .relaxed); lastWatchB = bCycles.load(ordering: .relaxed)
                 stallCountA = 0; stallCountB = 0
@@ -932,9 +960,12 @@ final class VirtualDeviceEngine {
                 log("system going to sleep; stepping aside to release DAC")
                 steppedAsideForSleep = true
                 stepAside(after: 0)
+                // both pending (the engine was busy across the whole sleep): the wake is still to be handled
+                if doWake { inboxLock.lock(); wakeRequested = true; inboxLock.unlock() }
                 continue
             }
-            if doWake, !inRoutine {
+            // a wake left over from before a newer willSleep is not one
+            if doWake, !inRoutine, !isSystemAsleep {
                 log("system woke from sleep; verifying audio devices")
                 resetLock()
                 lastWatchdogUptime = ProcessInfo.processInfo.systemUptime
@@ -953,6 +984,13 @@ final class VirtualDeviceEngine {
                     }
                 } else if procB != nil {
                     checkFormat()
+                }
+                if probeOwed {
+                    probeOwed = false
+                    if steppedAside, procA != nil {
+                        probeAfterStepAside()
+                        if resumeInfo == nil { othersToDACWhileIdle() } // else the take-back is next
+                    }
                 }
             }
             if let restore { handleFormatGuardRestore(restore) }
@@ -1049,7 +1087,24 @@ final class VirtualDeviceEngine {
                 softwareVolumeLogged = swv
                 volume.softwareVolumeChanged()
             }
-            if let r = resumeInfo { resumeInfo = nil; resumeFromIdle(r.info, at: r.at) }
+            if resumeHeldForSleep, !steppedAside { resumeInfo = nil; resumeHeldForSleep = false } // set up at wake
+            if let r = resumeInfo {
+                let crossed = resumeHeldForSleep || HeldPlay.crossedSleep(noticeAt: r.at, lastWakeAt: lastWake)
+                switch HeldPlay.decide(asleep: isSystemAsleep, heldForSleep: crossed, pausedByEngine: r.pausedByEngine,
+                                       liveState: scripts.playerState()) {
+                case .hold:
+                    if !resumeHeldForSleep { log("playback began while the Mac goes to sleep; the take-back waits for the wake") }
+                    resumeHeldForSleep = true
+                case .drop:
+                    log("Music is not playing after the wake; staying stepped aside")
+                    resumeInfo = nil; resumeHeldForSleep = false
+                case .take:
+                    // a held notice's time is from before the sleep
+                    let at = crossed ? MonotonicInstant.now : r.at
+                    resumeInfo = nil; resumeHeldForSleep = false
+                    resumeFromIdle(r.info, at: at)
+                }
+            }
             if !steppedAside, !inRoutine, !playing, let since = idleSince, releaseWhenIdleCached {
                 if now.timeIntervalSince(since) >= idleLimitCached { stepAside(after: idleLimitCached) }
             }
@@ -1068,7 +1123,7 @@ final class VirtualDeviceEngine {
             }
             // Adaptive condition wait: wakes immediately on inbox/stop/sleep/format events without 100 Hz idle polling.
             let urgent = gatePending || awaiting != nil || armAt != nil || armedAt != nil || latchedAt != nil
-                || pendingUpgrade != nil || resumeInfo != nil || deferredTrackNotice != nil || marker.load(ordering: .relaxed) >= 0
+                || pendingUpgrade != nil || (resumeInfo != nil && !resumeHeldForSleep) || deferredTrackNotice != nil || marker.load(ordering: .relaxed) >= 0
                 || formatDirty.load(ordering: .relaxed) != 0 || recorder != nil
             let sleepInterval: TimeInterval = urgent ? 0.01 : (steppedAside || !playing ? 0.25 : 0.05)
             inboxLock.lock()
@@ -1152,7 +1207,9 @@ final class VirtualDeviceEngine {
         let prev = inRoutine
         inRoutine = true
         dacHeldAtSetUp = false
+        sleepAborted = false
         defer { inRoutine = prev }
+        if stopForSleep("setting up") { return false }
         // #119: LSOutput.driver blinks offline for 2 s (LS_BlinkDevice) 3 s after a crashed prior renderer
         // exits. Wait up to 6 s for it to reappear before declaring setup failed.
         var foundDevice = Self.findDevice()
@@ -1215,7 +1272,9 @@ final class VirtualDeviceEngine {
             giveBack(resume: CA.defaultOutput() == ls)
             return false
         }
-        let wasPlaying = musicPlaying()
+        let playingNow = musicPlaying()
+        // a take-back (managePlayback false) has its own held Play
+        let wasPlaying = managePlayback ? sleepPause.playAfterSetUp(playing: playingNow, liveState: scripts.playerState()) : playingNow
         if wasPlaying {
             _ = scripts.pause()
             _ = wait(1) { !self.playing || self.shouldStop }
@@ -1227,7 +1286,8 @@ final class VirtualDeviceEngine {
         UserDefaults.standard.set(true, forKey: Self.ownsOutputKey)
         if CA.defaultOutput() != ls { log("default output -> virtual device: \(CA.setDefaultOutput(ls))") }
         guard startLS(), setUpDAC(d) else {
-            giveBack(resume: wasPlaying)
+            if sleepAborted && managePlayback { sleepPause.abandoned(wasPlaying: wasPlaying) }
+            giveBack(resume: wasPlaying && !sleepAborted) // no Play into a Mac going to sleep
             return false
         }
         // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
@@ -1432,6 +1492,7 @@ final class VirtualDeviceEngine {
                 }
             }
         }
+        if stopForSleep("taking the DAC") { return false }
         let hog = CA.acquireHog(d, pid: getpid())
         hogged = hog.after == .owned(getpid())
         // shared mode is for a free DAC or one without hog mode (Bluetooth, AirPlay), never another's
@@ -1471,7 +1532,7 @@ final class VirtualDeviceEngine {
         priorPhysicalFormat = CA.physicalFormat(dacOut).map { (dacOut, $0) }
         // a DAC that is not hogged can be taken at any moment: ask again before each write and start
         let mayWrite = { [unowned self] in self.mayUse(d) }
-        applyRate(rate, mayWriteDAC: mayWrite)
+        applyRate(rate, mayWriteDAC: { !self.isSystemAsleep && mayWrite() })
         var restartRefused = false // B stays stopped then, even if the owner lets go again
         func takenByAnother() -> Bool {
             if !restartRefused && mayWrite() { return false }
@@ -1492,17 +1553,20 @@ final class VirtualDeviceEngine {
         bPlaying = false
         muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
         if takenByAnother() { return false }
+        if stopForSleep("starting the DAC") { FormatGuardWatcher.shared.end(); return false }
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
         var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
-            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, cancelled: { restartRefused }, stalled: {
-                if !FormatGuard.restart(mayStart: mayWrite, stop: { AudioDeviceStop(d, proc) }, start: { AudioDeviceStart(d, proc) }) { restartRefused = true }
+            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, cancelled: { restartRefused || self.isSystemAsleep }, stalled: {
+                let asked = FormatGuard.restart(mayStart: { !self.isSystemAsleep && mayWrite() }, stop: { AudioDeviceStop(d, proc) }, start: { AudioDeviceStart(d, proc) })
+                if !asked && !self.isSystemAsleep { restartRefused = true }
             }, note: { self.log($0) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
             settled = ready
         }
+        if stopForSleep("finishing the DAC set-up") { FormatGuardWatcher.shared.end(); return false }
         if takenByAnother() { return false }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
@@ -2403,7 +2467,7 @@ final class VirtualDeviceEngine {
             if playing {
                 if let r = resumeRetryAt, MonotonicInstant.now < r { return } // our own play after a failed take-back
                 if leftPaused, !PausedPlay.isReal(liveState: scripts.playerState()) { return } // late, from before our pause
-                resumeInfo = (info, at)
+                resumeInfo = (info, at, false)
             }
             return
         }
@@ -3105,8 +3169,9 @@ final class VirtualDeviceEngine {
         if ls != 0 { log("virtual device scalar reset: \(CA.setScalar(ls, 1.0, Self.kRateScalar))"); lsScalar = 1 }
         resetLock()
         steppedAside = true
-        probeAfterStepAside()
-        othersToDACWhileIdle()
+        // both start IO on the DAC: not while the Mac goes to sleep, the wake does them
+        probeOwed = isSystemAsleep
+        if !probeOwed { probeAfterStepAside(); othersToDACWhileIdle() }
         refreshReportedLatency()
     }
 
@@ -3242,10 +3307,29 @@ final class VirtualDeviceEngine {
         // pause, which can take over 1 s (pastor Mac: Badlands' late Playing came after the wait, was
         // taken as a new track, and switched before the DAC was set up: NOT ready after 12 s).
         // switchRate below pauses, rewinds and plays anyway.
+        sleepAborted = false
+        let sleepsAtStart = sleeps
         steppedAside = false
         let aliveA = procA != nil && CA.string(ls, kAudioDevicePropertyDeviceUID) == Self.deviceUID
         if !aliveA, procA != nil { log("virtual device gone while stepped aside; setting up again"); tearDown(restoreDefault: false, resumeMusic: false) }
-        let ok = aliveA ? takeBackDAC() : setUp(managePlayback: false)
+        let ok = !stopForSleep("taking the output back") && (aliveA ? takeBackDAC() : setUp(managePlayback: false))
+        // willSleep arrived during the take-back (and didWake may have too): let go of the DAC and do it again
+        // once awake. Music stays paused by us until then.
+        if sleepAborted || slept(since: sleepsAtStart) {
+            dropInput.store(1, ordering: .releasing)
+            tearDownDAC(keepOthers: true)
+            resetLock()
+            if procA != nil && !aliveA && !ok { procA = nil }
+            inRoutine = false
+            steppedAside = true
+            let kept = deferredTrackNotice.map { ($0.info, $0.at) } ?? (activeInfo, activeAt)
+            deferredTrackNotice = nil; deferredPausedAt = nil
+            resumeInfo = (kept.0, kept.1, true)
+            resumeHeldForSleep = true
+            resumeRetryAt = nil
+            log("the take-back waits for the wake")
+            return
+        }
         if !ok, aliveA {
             // Music would play into a virtual device nobody plays out: give everything back instead
             log("taking the DAC back failed; giving the default output back as well")
@@ -3406,7 +3490,7 @@ final class VirtualDeviceEngine {
         lastTrackID = pid
         lastNewTrackAt = activeAt
         inRoutine = false
-        switchRate(target, name: name, tPlay: activeAt, pausedAt: pausedAt, newTrack: isNewTrack, resumeAt: positionAtTakeBack)
+        switchRate(target, name: name, tPlay: activeAt, pausedAt: pausedAt, newTrack: isNewTrack, resumeAt: positionAtTakeBack, sleepsAtStart: sleepsAtStart)
     }
 
     /// #123: Confirms a pause just sent (`firstStatus`, its AppleEvent status, returned at `sentAt`): polls Music's
@@ -3585,8 +3669,11 @@ final class VirtualDeviceEngine {
     /// `pausedAt`: when Music was paused, if a caller paused it already (resume from idle).
     /// `resumeAt`: Music's position when a resume from idle began its take-back (#123): a resumed same track
     /// rewinds to it (StallPolicy.resumePosition).
-    private func switchRate(_ r: Float64, name: String, tPlay: MonotonicInstant, pausedAt: MonotonicInstant? = nil, newTrack: Bool = false, resumeAt: Double? = nil) {
+    private func switchRate(_ r: Float64, name: String, tPlay: MonotonicInstant, pausedAt: MonotonicInstant? = nil, newTrack: Bool = false, resumeAt: Double? = nil, sleepsAtStart: Int? = nil) {
         guard !shouldStop else { return }
+        // sleep during the switch: nothing more is written to or started on the DAC
+        let sleepMark = sleepsAtStart ?? sleeps
+        let slept = { [unowned self] in self.slept(since: sleepMark) }
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
@@ -3632,23 +3719,25 @@ final class VirtualDeviceEngine {
             pausedBySwitchAtStop = !watch.listenerPaused
             return
         }
+        if slept() { leaveSwitchForWake(&watch); return }
         let change = r != curRate || CA.nominal(dac) != r || CA.nominal(ls) != r || formatDiffers(r, want: wantBits)
         log("switch \(switches): \(name) \(change ? "needs \(Int(r)) Hz (DAC \(Int(curRate)))" : "restarts at \(Int(r)) Hz (no rate change)"); \(how); paused; boundary \(reached ? "reached" : "NOT reached") \(ms(t))")
         dropInput.store(1, ordering: .releasing) // the DAC can take seconds; don't let the ring overflow with zeros
         // another process can hold the DAC by now: asked before each write, restart and play
-        let mayWrite = { [unowned self] in self.mayUse(self.dac) }
-        if change { muteOutFormat(); syncHog(); applyRate(r, mayWriteDAC: mayWrite) }
+        // also false once the Mac goes to sleep, so a sleep during the waits below stops the next write or start
+        let mayWrite = { [unowned self] in !slept() && self.mayUse(self.dac) }
+        if change && !slept() { muteOutFormat(); syncHog(); applyRate(r, mayWriteDAC: mayWrite) }
         recorder?.segmentIn(inFrames.load(ordering: .acquiring), r)
         let td = MonotonicInstant.now
         if change && mayWrite() { // a refused rate never comes: no settle wait
             let target = dacFormat(r) ?? AudioStreamBasicDescription(mSampleRate: r, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 0, mBytesPerFrame: 0, mChannelsPerFrame: 0, mBitsPerChannel: 0, mReserved: 0)
             // A DAC stuck in a restart loop (MT 48: 45-55 s after a 44.1 -> 96 kHz switch) runs at ~36% of real
             // time: playing into it dropped audio and left the ring full. Music stays paused until it settles.
-            let ready = StallPolicy.settle(first: 12, cancelled: { [unowned self] in self.shouldStop || !mayWrite() }, attempt: { [unowned self] timeout in
+            let ready = StallPolicy.settle(first: 12, cancelled: { [unowned self] in self.shouldStop || slept() || !mayWrite() }, attempt: { [unowned self] timeout in
                 DeviceFormat.waitUntilReady(self.dac, format: target, checkBitDepth: target.mBitsPerChannel != 0, timeout: timeout, cancelled: {
                     self.pump() // Music's notices: the listener's play and pause during the wait
                     self.holdMusicPaused(&watch)
-                    return self.shouldStop || !mayWrite()
+                    return self.shouldStop || slept() || !mayWrite()
                 }, stalled: {
                     guard let p = self.procB, mayWrite() else { return }
                     self.log("  DAC keeps stopping; restarting B")
@@ -3664,6 +3753,7 @@ final class VirtualDeviceEngine {
                 log("  turned off during the DAC wait; switch abandoned\(pausedBySwitchAtStop ? "; Music plays again after the stop" : "")")
                 return
             }
+            if slept() { leaveSwitchForWake(&watch); return }
             log("  DAC \(ready ? "ready" : "NOT ready") after \(ms(td)): \(CA.formats(dacOut))")
             updateOutFormat()
             if ready {
@@ -3691,6 +3781,7 @@ final class VirtualDeviceEngine {
             }
             flushed = restart == noErr && wait(2) { self.command.load(ordering: .acquiring) == 0 || self.shouldStop }
         }
+        if !shouldStop && slept() { leaveSwitchForWake(&watch); return }
         if !shouldStop && isOutMuted { updateOutFormat() }
         dropInput.store(0, ordering: .releasing)
         let seg = outSegmentAt.exchange(-1, ordering: .acquiringAndReleasing)
@@ -3699,7 +3790,7 @@ final class VirtualDeviceEngine {
         pump()
         holdMusicPaused(&watch, final: true)
         let listenerPaused = watch.listenerPaused
-        let held = !mayWrite()
+        let held = !mayUse(dac) // not mayWrite(): a sleep is not another process's hold
         // stop() waits 20 s for this thread and then restores the output itself; a switch that was
         // blocked in CoreAudio past that must not pick the virtual output and play Music again
         if stoppedDuringSwitch(musicPaused: !listenerPaused) { return }
@@ -3742,6 +3833,7 @@ final class VirtualDeviceEngine {
         if let s = startPos, !scripts.setPosition(s) { log("  could not rewind Music to \(String(format: "%.3f", s))") }
         // never let Music start on whatever coreaudiod fell back to
         if !reclaimDefaultUnlessStopped(musicPaused: true) { return }
+        if slept() { leaveSwitchForWake(&watch); return } // no Play into a Mac going to sleep
         if held {
             lastTrackID = nil // the next Play runs the switch again, which asks who holds the DAC
             log("  switch \(switches) failed: another process holds the DAC; Music stays paused (\(ms(t)) after the request)")
@@ -3764,6 +3856,29 @@ final class VirtualDeviceEngine {
         let posDesc = startPos.map { "rewound to \(String(format: "%.3f", $0)) (was \(rawPos.map { String(format: "%.3f", $0) } ?? "unreadable"), played ~\(String(format: "%.3f", played)) s\(fromTakeBack))" } ?? "position unreadable (not rewound)"
         log("  \(posDesc), play; switch \(switches) done \(ms(t)) after the request")
         confirmPlaying()
+    }
+
+    /// Sleep arrived during a switch: the DAC is let go, and the wake takes it back and runs the switch again.
+    /// Music stays paused by us until then, unless the listener paused it.
+    private func leaveSwitchForWake(_ watch: inout StallPolicy.ListenerWatch) {
+        pump()
+        holdMusicPaused(&watch, final: true)
+        // the take-back reads the track from this: the same one resumes where it is, not from its start
+        var kept: [AnyHashable: Any] = deferredTrackNotice?.info ?? [:]
+        if deferredTrackNotice == nil {
+            kept["Name"] = scripts.trackRate()?.name
+            kept["PersistentID"] = lastTrackID.map { NSNumber(value: $0) }
+        }
+        deferredTrackNotice = nil; deferredPausedAt = nil
+        command.store(2, ordering: .releasing) // B drops the cut and the old audio when it next runs
+        steppedAsideForSleep = true
+        stepAside(after: 0)
+        if !watch.listenerPaused {
+            resumeInfo = (kept, MonotonicInstant.now, true)
+            resumeHeldForSleep = true
+            resumeRetryAt = nil
+        }
+        log("switch \(switches): the Mac is going to sleep; \(watch.listenerPaused ? "Music was paused by the listener" : "the take-back waits for the wake")")
     }
 
     /// The engine was turned off while a switch ran. Music was paused by the switch: the teardown plays it again.
