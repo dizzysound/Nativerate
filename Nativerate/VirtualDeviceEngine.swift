@@ -214,6 +214,8 @@ final class VirtualDeviceEngine {
     private var dacStreamChCount = 0
     private var dacStereo = (0, 1)
     private var procA: AudioDeviceIOProcID?
+    private var retiredA = RetiredIOProcs<(device: AudioObjectID, proc: AudioDeviceIOProcID)>()
+    private var retiredRetryAt = MonotonicInstant.distantPast
     private var procB: AudioDeviceIOProcID?
     private var hogged = false
     private var nonMixable = false
@@ -379,6 +381,8 @@ final class VirtualDeviceEngine {
     private let tau = 5.0
     private var phase0: Double?
     private var dacScalarEst = 0.0, integ = 0.0, lsScalar = 1.0
+    private var lastStampA: (sample: Double, host: Double)?, lastStampB: (sample: Double, host: Double)?
+    private var loggedUnderruns = 0, loggedOverruns = 0
     private var prevStampB: (s: Double, h: Double)?
     private var lockAfterCycles = (0, 0)
     private var waitingForScalar = false
@@ -410,6 +414,7 @@ final class VirtualDeviceEngine {
     private let formatDirty = Atomic<Int>(0)
     private let refill = Atomic<Int>(0)       // engine -> B: output silence until the ring is back at the target
     private let trimToTarget = Atomic<Int>(0) // engine -> B: drop the oldest frames down to the target (the ring filled while the DAC stalled)
+    private let inputHeld = Atomic<Int>(0)    // 1: an old IOProc A may still be registered; A touches no buffer or ring
     private let dropInput = Atomic<Int>(0)    // 1: A doesn't fill the ring (inside a switch; Music is paused)  // listener -> engine: the DAC's format changed
     private var writtenFormat = AudioStreamBasicDescription()
     private var formatListener: AudioObjectPropertyListenerBlock?
@@ -802,6 +807,7 @@ final class VirtualDeviceEngine {
                 log("coreaudiod restarted; rebuilding virtual device and DAC")
                 removeFormatListener()
                 procA = nil; procB = nil; hogged = false; nonMixable = false
+                retiredA.clear(); inputHeld.store(0, ordering: .releasing)
                 tearDownDAC()
                 steppedAside = false; steppedAsideForSleep = false
                 _ = waitPlain(5) { Self.findDevice() != nil || self.shouldStop }
@@ -826,26 +832,10 @@ final class VirtualDeviceEngine {
                 if steppedAsideForSleep {
                     steppedAsideForSleep = false
                     if procA == nil || CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
-                        // keep the old handle running while setUp runs; destroy it after, whether the rebuild worked or not
-                        // setUp() can find the device under a new id: the old callback stays registered on the old one
-                        let oldLS = ls, oldProcA = procA
-                        procA = nil
-                        let dropBefore = dropInput.load(ordering: .acquiring)
-                        if oldProcA != nil { dropInput.store(1, ordering: .releasing) }  // only the new callback may write to the ring
-                        // false: the old callback may still be running
-                        func destroyOld() -> Bool {
-                            guard let p = oldProcA else { return true }
-                            let stop = AudioDeviceStop(oldLS, p), destroy = AudioDeviceDestroyIOProcID(oldLS, p)
-                            if stop == noErr || destroy == noErr || CA.string(oldLS, kAudioDevicePropertyDeviceUID) != Self.deviceUID { return true }
-                            log("old IOProc A not removed: stop \(stop), destroy \(destroy)")
-                            return false
-                        }
-                        if setUp(keepInputClosed: oldProcA != nil) {
-                            if destroyOld() { dropInput.store(0, ordering: .releasing) }  // two writers would corrupt the ring
-                        } else {
-                            // failed rebuild: the retry makes a new callback, so the old one goes (two would write the ring)
-                            _ = destroyOld()
-                            dropInput.store(dropBefore, ordering: .releasing)  // the retry starts from the state before the wake
+                        // before setUp(), which can find the device under a new id: the old callback is
+                        // registered on this one. While it can't be removed, setUp() gives the output back.
+                        retireA()
+                        if !setUp() {
                             steppedAside = false // or checkDevicesAndMusic never retries
                             missingLSUntil = MonotonicInstant.now.addingTimeInterval(5)
                         }
@@ -886,6 +876,14 @@ final class VirtualDeviceEngine {
                                 AudioDeviceStop(ls, pA)
                                 let ast = AudioDeviceStart(ls, pA)
                                 log("IOProc A restart: \(ast)")
+                                if ast != noErr {
+                                    log("IOProc A did not restart; rebuilding it")
+                                    retireA()
+                                    if !startLS() {
+                                        retireA() // created but not started
+                                        missingLSUntil = .distantPast // checkDevicesAndMusic sets up again
+                                    }
+                                }
                                 resetLock()
                             }
                         } else {
@@ -1035,7 +1033,7 @@ final class VirtualDeviceEngine {
 
     // MARK: - Setup and teardown
 
-    private func setUp(keepInputClosed: Bool = false, skipIfDACBusy: Bool = false) -> Bool {
+    private func setUp(skipIfDACBusy: Bool = false) -> Bool {
         let prev = inRoutine
         inRoutine = true
         defer { inRoutine = prev }
@@ -1054,8 +1052,18 @@ final class VirtualDeviceEngine {
                 log("virtual device appeared after \(ms(tWait))")
             }
         }
-        guard let l = foundDevice else { log("virtual device not found after 6 s"); return false }
+        guard let l = foundDevice else {
+            log("virtual device not found after 6 s")
+            restoreIfStranded() // discovery reads the UID; the default can still be on the device
+            return false
+        }
         ls = l
+        // no new IOProc A while an old one is left, so the output must not stay on a device nothing plays out
+        guard retryRetiredA() else {
+            log("old IOProc A still registered; not moving the default output")
+            tearDown(restoreDefault: true, resumeMusic: CA.defaultOutput() == ls)
+            return false
+        }
         guard let d = chooseDAC() else { log("no output device to play to"); return false }
         // periodic retry: the DAC may have become busy while we waited for the virtual device; check again
         // before the default output moves, so system audio keeps its working route
@@ -1091,8 +1099,7 @@ final class VirtualDeviceEngine {
             return false
         }
         // a rebuilt route is live: a drop or step-aside left from before the rebuild would keep it silent
-        // keepInputClosed: the wake rebuild still has an old callback running; the caller reopens input after it is destroyed
-        if !keepInputClosed { dropInput.store(0, ordering: .releasing) }
+        dropInput.store(0, ordering: .releasing)
         steppedAside = false; steppedAsideForSleep = false
         if wasPlaying { playChecked() }
         return true
@@ -1126,6 +1133,7 @@ final class VirtualDeviceEngine {
 
     /// IOProc A: the virtual device's loopback input -> ring.
     private func startLS() -> Bool {
+        guard retryRetiredA() else { log("IOProc A not started: the old one is still registered"); return false }
         var st = CA.setScalar(ls, 1.0, Self.kRateScalar)
         lsScalar = 1
         log("virtual device \(ls) @ \(CA.nominal(ls)) Hz; scalar reset \(st)")
@@ -1139,6 +1147,47 @@ final class VirtualDeviceEngine {
         st = AudioDeviceStart(ls, proc)
         log("start A: \(st)")
         return st == noErr
+    }
+
+    /// Gives the output back while it is left on the virtual device with no IOProc A to play it out.
+    private func restoreIfStranded() {
+        guard RetiredIOProcs<AudioDeviceIOProcID>.isStranded(current: CA.defaultOutput(), ls: ls,
+                                                              uid: CA.string(ls, kAudioDevicePropertyDeviceUID),
+                                                              ourUID: Self.deviceUID) else { return }
+        log("the default output is left on the virtual device; giving it back")
+        tearDown(restoreDefault: true, resumeMusic: false)
+    }
+
+    // MARK: Retiring IOProc A
+
+    private func retireA() {
+        guard let p = procA else { return }
+        procA = nil
+        // the one way an IOProc A is removed: input stays closed until every retired one is gone
+        inputHeld.store(1, ordering: .releasing)
+        releaseInput(if: retiredA.retire((ls, p), remove: removeIOProcA))
+    }
+
+    /// True when no old IOProc A is left.
+    private func retryRetiredA() -> Bool {
+        if retiredA.isClear { return true }
+        let clear = retiredA.retry(remove: removeIOProcA)
+        if clear { log("old IOProc A removed") }
+        releaseInput(if: clear)
+        return clear
+    }
+
+    private func releaseInput(if clear: Bool) {
+        if clear { inputHeld.store(0, ordering: .releasing) }
+    }
+
+    private func removeIOProcA(_ old: (device: AudioObjectID, proc: AudioDeviceIOProcID)) -> Bool {
+        let stop = AudioDeviceStop(old.device, old.proc), destroy = AudioDeviceDestroyIOProcID(old.device, old.proc)
+        let removed = RetiredIOProcs<AudioDeviceIOProcID>.isRemoved(stop: stop, destroy: destroy,
+                                                                    uid: CA.string(old.device, kAudioDevicePropertyDeviceUID),
+                                                                    ourUID: Self.deviceUID, device: old.device, listed: CA.devices())
+        if !removed { log("old IOProc A not removed: stop \(stop), destroy \(destroy); input stays closed") }
+        return removed
     }
 
     /// Hog + non-mixable on the DAC, virtual device at the DAC's rate, IOProc B on the DAC.
@@ -1225,7 +1274,7 @@ final class VirtualDeviceEngine {
         var settled = true
         if bst == noErr, let target = dacFormat(curRate) {
             let t = MonotonicInstant.now
-            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) })
+            let ready = DeviceFormat.waitUntilReady(d, format: target, checkBitDepth: true, timeout: 12, stalled: { AudioDeviceStop(d, proc); AudioDeviceStart(d, proc) }, note: { self.log($0) })
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
             settled = ready
         }
@@ -1575,11 +1624,7 @@ final class VirtualDeviceEngine {
         let resumeOnlyIfPaused = !playingAtEntry && pausedBySwitch
         pausedBySwitchAtStop = false
         if wasPlaying { _ = scripts.pause(); _ = waitPlain(1) { !self.musicPlaying() } }
-        if let p = procA {
-            AudioDeviceStop(ls, p)
-            AudioDeviceDestroyIOProcID(ls, p)
-            procA = nil
-        }
+        retireA()
         tearDownDAC()
         clearMusicOnly()
         setReportedLatency(0)
@@ -3178,7 +3223,7 @@ final class VirtualDeviceEngine {
                     guard let p = self.procB else { return }
                     self.log("  DAC keeps stopping; restarting B")
                     AudioDeviceStop(self.dac, p); AudioDeviceStart(self.dac, p)
-                })
+                }, note: { self.log($0) })
             }, stillWaiting: { [unowned self] in
                 self.log("  DAC NOT ready after \(self.ms(td)): \(CA.formats(self.dacOut)); Music stays paused, waiting up to \(Int(StallPolicy.dacSettleExtraWait)) s more")
             })
@@ -3314,6 +3359,10 @@ final class VirtualDeviceEngine {
 
     private func checkDevicesAndMusic() {
         guard !inRoutine else { return }
+        if !retiredA.isClear, MonotonicInstant.now >= retiredRetryAt {
+            retiredRetryAt = MonotonicInstant.now.addingTimeInterval(5)
+            if retryRetiredA() { resetLock(); missingLSUntil = .distantPast }
+        }
         if steppedAside {
             if lastTrackID != nil, !musicRunning() { log("Music quit (engine stepped aside)"); lastTrackID = nil; forgetSoundChecks() }
             return
@@ -3333,6 +3382,8 @@ final class VirtualDeviceEngine {
             gateWaitsForMusic = true
             trimIdle.store(1, ordering: .releasing)
         }
+        // ahead of every backoff below: nothing plays the virtual device out without an IOProc A
+        if procA == nil { restoreIfStranded() }
         // the plug-in's device vanished (coreaudiod restarted?): start over with backoff
         if CA.string(ls, kAudioDevicePropertyDeviceUID) != Self.deviceUID {
             guard MonotonicInstant.now >= missingLSUntil else { return }
@@ -3358,6 +3409,7 @@ final class VirtualDeviceEngine {
         if procA == nil {
             // A failed set-up left no callback: reclaiming the default now would route all system audio
             // to a virtual device nobody plays out. Set up again, with the same backoff.
+            guard retiredA.isClear else { return } // no new callback until the old one is gone
             guard MonotonicInstant.now >= missingLSUntil else { return }
             log("engine not running; setting up again")
             tearDown(restoreDefault: false, resumeMusic: false)
@@ -3449,17 +3501,36 @@ final class VirtualDeviceEngine {
     private func resetLock() {
         phase0 = nil; integ = 0; dacScalarEst = 0; refillAsked = false
         prevStampB = nil
+        lastStampA = nil; lastStampB = nil
         scalarHistory.removeAll(); waitingSince = nil; transientScalarLogged = false
         lockAfterCycles = (aCycles.load(ordering: .relaxed) + 8, bCycles.load(ordering: .relaxed) + 8)
     }
 
     /// Every 0.5 s: phase = virtual sample time now - DAC sample time now, error vs the phase at lock;
     /// virtual scalar = DAC's HAL scalar (EMA) * (1 + P + I), within +-300 ppm.
+    /// Ring drops and gaps since the last control tick (the IO threads only count them).
+    private func logRingFaults() {
+        let under = ring.underruns.load(ordering: .relaxed), over = ring.overruns.load(ordering: .relaxed)
+        if under > loggedUnderruns || over > loggedOverruns {
+            log("ring: underrun +\(under - loggedUnderruns), overrun +\(over - loggedOverruns) frames; fill \(ring.fill)")
+        }
+        loggedUnderruns = under; loggedOverruns = over
+    }
+
     private func pll() {
-        guard procB != nil, !inRoutine, curRate > 0,
+        logRingFaults()
+        guard procB != nil, !inRoutine, curRate > 0, retiredA.isClear,
               aCycles.load(ordering: .relaxed) >= lockAfterCycles.0,
               bCycles.load(ordering: .relaxed) >= lockAfterCycles.1,
               let (sA, hA, _) = stampA.get(), let (sB, hB, rawRB) = stampB.get() else { return }
+        let backA = ClockScalarPolicy.wentBackward(from: lastStampA, to: sA, host: hA)
+        let backB = ClockScalarPolicy.wentBackward(from: lastStampB, to: sB, host: hB)
+        if backA || backB {
+            log("clock: discontinuity, \(backA ? "virtual device" : "DAC") time went backwards (A \(lastStampA?.sample ?? 0) -> \(sA), B \(lastStampB?.sample ?? 0) -> \(sB)); re-locking")
+            resetLock()
+            return
+        }
+        lastStampA = (sA, hA); lastStampB = (sB, hB)
         let rB: Double
         if rawRB > 0.9 && rawRB < 1.1 {
             rB = rawRB
@@ -3494,14 +3565,14 @@ final class VirtualDeviceEngine {
                     waitingForScalar = true
                     log("clock: ignoring transient DAC scalar \(String(format: "%.6f", rB)) (>1500 ppm off nominal); holding virtual clock near 1.0 until settled")
                 }
-                if nextLS != lsScalar, CA.setScalar(ls, nextLS, Self.kRateScalar) == noErr { lsScalar = nextLS }
+                if ClockScalarPolicy.shouldPush(nextLS, current: lsScalar), CA.setScalar(ls, nextLS, Self.kRateScalar) == noErr { lsScalar = nextLS }
                 return
             case .following(let nextLS):
                 if !waitingForScalar {
                     waitingForScalar = true
                     log("clock: DAC scalar \(String(format: "%.6f", rB)) not steady yet; following it until the lock")
                 }
-                if CA.setScalar(ls, nextLS, Self.kRateScalar) == noErr { lsScalar = nextLS }
+                if ClockScalarPolicy.shouldPush(nextLS, current: lsScalar), CA.setScalar(ls, nextLS, Self.kRateScalar) == noErr { lsScalar = nextLS }
                 return
             case .locked(let est, let timedOut, let mo, let mn):
                 if timedOut, waitingForScalar {
@@ -3543,7 +3614,7 @@ final class VirtualDeviceEngine {
         integ = max(-300e-6, min(300e-6, integ + kp * err * 0.5 / (4 * tau)))
         let corr = max(-300e-6, min(300e-6, kp * err + integ))
         let s = dacScalarEst * (1 + corr)
-        if CA.setScalar(ls, s, Self.kRateScalar) == noErr { lsScalar = s }
+        if ClockScalarPolicy.shouldPush(s, current: lsScalar), CA.setScalar(ls, s, Self.kRateScalar) == noErr { lsScalar = s }
         recorder?.clock(fill: ring.fill, phase: phase, err: err, dac: rB, lsSet: lsScalar,
                         over: ring.overruns.load(ordering: .relaxed), under: ring.underruns.load(ordering: .relaxed),
                         a: aCycles.load(ordering: .relaxed), b: bCycles.load(ordering: .relaxed), rate: curRate)
@@ -3554,6 +3625,11 @@ final class VirtualDeviceEngine {
     /// A: the virtual device's loopback input (float32; plug-in 1.1.4: 4 ch, 1-2 Music, 3-4 the other
     /// apps; older: 2 ch) -> ring, and the other apps -> others.ring.
     private func renderA(_ inInput: UnsafePointer<AudioBufferList>, _ inTime: UnsafePointer<AudioTimeStamp>) {
+        // an old callback may still be registered: two would share the scratch buffers and both rings
+        if inputHeld.load(ordering: .acquiring) != 0 {
+            aCycles.wrappingAdd(1, ordering: .relaxed)
+            return
+        }
         let ins = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInput))
         guard let b = ins.first, let d = b.mData, b.mNumberChannels == 2 || b.mNumberChannels == 4 else { return }
         let n: Int
