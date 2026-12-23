@@ -57,6 +57,7 @@ do {
     check("default retry: foreign hog is not selected", busy.2, [])
     check("default retry: foreign hog is retried", busy.1, false)
     check("default retry: no device is retried", retry(current: 99, target: nil).1, false)
+    check("default retry: an absent default is not a target", retry(current: 0, target: 0).1, false)
     check("pending default: saves the target", OutputRecovery.pendingDefault(dacRestored: true, hasDAC: true, targetUID: "dac"), "dac")
     check("pending default: kept with no output left", OutputRecovery.pendingDefault(dacRestored: true, hasDAC: true, targetUID: nil), "")
     check("pending default: DAC not restored", OutputRecovery.pendingDefault(dacRestored: false, hasDAC: true, targetUID: "dac"), nil)

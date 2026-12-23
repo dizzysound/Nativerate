@@ -700,7 +700,7 @@ enum OutputRecovery {
         hogOwner: (AudioObjectID) -> pid_t,
         setDefault: (AudioObjectID) -> OSStatus
     ) -> (status: OSStatus?, done: Bool) {
-        guard let target else { return (nil, false) }
+        guard let target, target != 0 else { return (nil, false) } // 0: the HAL has no default
         if target == currentDefault { return (nil, true) }
         let owner = hogOwner(target)
         guard owner == -1 || owner == myPID else { return (nil, false) }

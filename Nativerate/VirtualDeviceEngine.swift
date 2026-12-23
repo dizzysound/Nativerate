@@ -88,7 +88,7 @@ final class VirtualDeviceEngine {
         if unclean, let uid = UserDefaults.standard.string(forKey: pendingDefaultKey) {
             let intended = CA.devices().first { CA.string($0, kAudioDevicePropertyDeviceUID) == uid && CA.hasOutput($0) }
             // gone: leave a default that is not the virtual device where it is
-            let target = intended ?? (current == ls ? ls.flatMap { fallbackOutput(excluding: $0) } : current)
+            let target = intended ?? (current == ls || current == 0 ? fallbackOutput(excluding: ls ?? 0) : current)
             let res = OutputRecovery.retryDefault(myPID: getpid(), currentDefault: current, target: target,
                                                   hogOwner: CA.hogOwner, setDefault: CA.setDefaultOutput)
             var msg = "[Exclusive Mode] retrying the default output"
