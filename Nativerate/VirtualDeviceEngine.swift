@@ -1203,14 +1203,26 @@ final class VirtualDeviceEngine {
         FormatGuardWatcher.shared.postMusicPaused(outcome, dacName: d != 0 ? CA.string(d, kAudioObjectPropertyName) : "the DAC")
     }
 
+    /// Every Play the engine sends: asks right now who holds the device it would be heard on. nil when
+    /// refused (Music stays paused, and the user is told), else whether Music took the command.
+    private func playIfAllowed() -> Bool? {
+        let heard = FormatGuard.heardOn(currentDefault: CA.defaultOutput(), ls: ls, dac: dac)
+        guard heard != 0, mayUse(heard) else {
+            log("  not playing Music: another process holds the output, or its owner can't be read")
+            if !shouldStop { tellMusicPaused(heard != 0 && CA.hogOwner(heard) > 0 ? .heldByOther : .otherOutput, heard) }
+            return nil
+        }
+        return scripts.play()
+    }
+
     /// Play again after the engine's own pause, unless B is muted or the DAC is not ours to play to.
     private func playAgain() {
         if isOutMuted { updateOutFormat() }
-        guard !isOutMuted, mayUse(dac) else {
-            log("  not playing Music again: \(isOutMuted ? "the output is muted" : "another process holds the DAC")")
+        guard !isOutMuted else {
+            log("  not playing Music again: the output is muted")
             return
         }
-        _ = scripts.play()
+        _ = playIfAllowed()
     }
 
     /// True when the DAC setUp would use is playing for, or held by, another client. The periodic retry checks this
@@ -1356,21 +1368,25 @@ final class VirtualDeviceEngine {
         // a DAC that is not hogged can be taken at any moment: ask again before each write and start
         let mayWrite = { [unowned self] in self.mayUse(d) }
         applyRate(rate, mayWriteDAC: mayWrite)
-        guard mayWrite() else {
+        func takenByAnother() -> Bool {
+            if mayWrite() { return false }
             log("another process took the DAC during set-up; not playing to it")
             dacBusyAtSetUp = true
             FormatGuardWatcher.shared.end()
-            return false
+            return true
         }
+        if takenByAnother() { return false }
         var proc: AudioDeviceIOProcID?
         let cst = AudioDeviceCreateIOProcIDWithBlock(&proc, d, nil) { [unowned self] _, _, _, outOutput, outTime in
             self.renderB(outOutput, outTime)
         }
         guard cst == noErr, let proc else { log("IOProc B: \(cst)"); FormatGuardWatcher.shared.end(); return false }
-        procB = proc
+        procB = proc // the caller's tearDownDAC() removes it if we stop here
+        if takenByAnother() { return false }
         log("B: DAC inputs off: \(CA.streamUsageOff(d, proc, kAudioObjectPropertyScopeInput))")
         bPlaying = false
         muteOutFormat() // muted until the format is confirmed, preserving current bytes/sample
+        if takenByAnother() { return false }
         let bst = AudioDeviceStart(d, proc)
         log("start B: \(bst)")
         var settled = true
@@ -1380,6 +1396,7 @@ final class VirtualDeviceEngine {
             log("DAC \(ready ? "ready" : "NOT ready") after \(ms(t)): \(CA.formats(dacOut))")
             settled = ready
         }
+        if takenByAnother() { return false }
         volume.start(virtual: ls, dac: d) // the gain is published while B is still muted (outFormat 0)
         updateOutFormat()
         // Rearm only from a verified settled rate and a confirmed format. On a readiness timeout our own switch
@@ -1914,15 +1931,17 @@ final class VirtualDeviceEngine {
             }
         }
         if wasPlaying {
+            // the detach moves a default left on the virtual device, but says so asynchronously
+            if ls != 0 { _ = waitPlain(isQuickQuit ? 0.5 : 2) { CA.defaultOutput() != self.ls } }
             // the restore above takes seconds: a listener Stop or quit meanwhile is not overridden
             let now = CA.defaultOutput()
             let outcome = FailedTakeBack.afterTeardown(myPID: getpid(), currentDefault: now, ls: ls, dac: dac, dacRestored: dacRestored,
-                                                       stranded: stranded, hogOwner: now != 0 ? CA.hogOwner(now) : -1)
+                                                       hogOwner: now != 0 ? CA.hogOwner(now) : -1)
             if outcome != .resume {
                 log("Music stays paused: no usable output after the teardown (\(outcome))")
                 if !shouldStop { tellMusicPaused(outcome, now) }
             } else if isQuickQuit {
-                _ = scripts.play()
+                _ = playIfAllowed()
             } else if resumeOnlyIfPaused, !(musicRunning() && scripts.playerState() == "paused") {
                 log("Music was stopped during the teardown; not playing it again")
             } else { playChecked(onlyIfPaused: resumeOnlyIfPaused, pumpEvents: false, allowDuringStop: true) }
@@ -1966,7 +1985,7 @@ final class VirtualDeviceEngine {
                 log("Music was stopped during the play retries; not playing it again")
                 return
             }
-            _ = scripts.play()
+            if playIfAllowed() == nil { return }
             var nextPoll = MonotonicInstant.distantPast
             var isPlayingNow = false
             let check: () -> Bool = {
@@ -3117,7 +3136,7 @@ final class VirtualDeviceEngine {
             // coffee bench that looped every 11 s (and Music's pause didn't stop it, the play did).
             resumeRetryAt = MonotonicInstant.now.addingTimeInterval(30)
             log("setup failed; staying stepped aside, Music plays to the DAC directly; no take-back for 30 s")
-            _ = scripts.play()
+            _ = playIfAllowed()
             return
         }
         resumeRetryAt = nil
@@ -3596,7 +3615,11 @@ final class VirtualDeviceEngine {
             return
         }
         FormatGuardWatcher.shared.clearMusicPaused()
-        if !scripts.play() { log("  warning: Music did not take the play command") }
+        guard let taken = playIfAllowed() else {
+            lastTrackID = nil // the next Play runs the switch again
+            return
+        }
+        if !taken { log("  warning: Music did not take the play command") }
         // the play re-creates this track's decoder: that line is its own, not a next track's
         ownLinesUntil = max(ownLinesUntil ?? .distantPast, MonotonicInstant.now.addingTimeInterval(SourceInference.ownLineWindowAfterPlay(rateUnverified: musicRateUnverified)))
         let fromTakeBack = resumeAt.map { !newTrack ? ", take-back began at \(String(format: "%.3f", $0))" : "" } ?? ""
@@ -3654,7 +3677,7 @@ final class VirtualDeviceEngine {
             if state == "playing" { return }
             if attempt == 4 { log("  Music still isn't playing after 3 plays"); return }
             log("  Music is \(state) after the switch's play (check \(attempt)); play again")
-            _ = scripts.play()
+            if playIfAllowed() == nil { return }
         }
     }
 

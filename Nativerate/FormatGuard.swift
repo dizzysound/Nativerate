@@ -7,6 +7,7 @@
 //  by itself: the user's Restore button does. No Core Audio here, so scripts/tests can run it.
 //
 
+import CoreAudio
 import Foundation
 
 /// What the guard reads from the DAC. `hogOwner`: -1 nobody; `HogMode.unknown` the read failed.
@@ -92,6 +93,11 @@ struct FormatGuard {
         case .owned(let pid): return pid == ownPid
         case .unreadable: return false
         }
+    }
+
+    /// The device a Play would be heard on: the default output, or the DAC behind the virtual device.
+    static func heardOn(currentDefault: AudioObjectID, ls: AudioObjectID, dac: AudioObjectID) -> AudioObjectID {
+        currentDefault == ls ? dac : currentDefault
     }
 
     /// True while set-up must not try for the DAC: another client plays to it, or another process holds it

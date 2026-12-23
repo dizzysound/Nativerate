@@ -1003,14 +1003,14 @@ check("stamps: host time back", ClockScalarPolicy.wentBackward(from: (100, 100),
 // MARK: - After a teardown: does Music play again?
 do {
     // ls = 3, our DAC = 7
-    func after(_ def: AudioObjectID, restored: Bool = true, stranded: Bool = false, _ owner: pid_t = -1) -> FailedTakeBack {
-        FailedTakeBack.afterTeardown(myPID: 100, currentDefault: def, ls: 3, dac: 7, dacRestored: restored, stranded: stranded, hogOwner: owner)
+    func after(_ def: AudioObjectID, restored: Bool = true, _ owner: pid_t = -1) -> FailedTakeBack {
+        FailedTakeBack.afterTeardown(myPID: 100, currentDefault: def, ls: 3, dac: 7, dacRestored: restored, hogOwner: owner)
     }
     check("teardown: the DAC is restored and the default: resume", after(7), .resume)
     check("teardown: another usable default (normal stop, quit): resume", after(9), .resume)
     check("teardown: the DAC left non-mixable is not the default: resume", after(9, restored: false), .resume)
     check("teardown: the DAC left non-mixable is the default: stay paused", after(7, restored: false), .otherOutput)
-    check("teardown: stranded on the virtual device: stay paused", after(9, stranded: true), .otherOutput)
+    check("teardown: the detach moved a default left on the virtual device to free speakers: resume", after(9), .resume)
     check("teardown: the default is still the virtual device: stay paused", after(3), .otherOutput)
     check("teardown: no output left: stay paused", after(0), .otherOutput)
     check("teardown: the default is held by another process: stay paused", after(7, 555), .heldByOther)

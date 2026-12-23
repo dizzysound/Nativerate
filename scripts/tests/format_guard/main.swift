@@ -123,5 +123,10 @@ check(FormatGuard.isBusy(.free, running: true, ownPid: me), "a DAC another clien
 check(!FormatGuard.isBusy(.free, running: false, ownPid: me) && !FormatGuard.isBusy(.owned(me), running: false, ownPid: me)
       && !FormatGuard.isBusy(.unsupported, running: false, ownPid: me), "an idle DAC that is free, ours or without hog mode is not busy")
 
+// a Play is checked against the device it would be heard on
+check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 7) == 7, "a Play into the virtual device is heard on the DAC behind it")
+check(FormatGuard.heardOn(currentDefault: 9, ls: 3, dac: 7) == 9 && FormatGuard.heardOn(currentDefault: 7, ls: 3, dac: 7) == 7, "else it is heard on the default output")
+check(FormatGuard.heardOn(currentDefault: 3, ls: 3, dac: 0) == 0, "a virtual device with no DAC behind it is heard nowhere")
+
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("format_guard: all passed")
