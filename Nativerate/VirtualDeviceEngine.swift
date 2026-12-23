@@ -1441,13 +1441,15 @@ final class VirtualDeviceEngine {
     private func updateOutFormat() {
         muteOutFormat()
         formatDirty.store(0, ordering: .releasing)
-        physicalSig.store(0, ordering: .releasing)
+        // the last good read, for a confirmation that fails; 0 after applyRate(), whose write is no baseline
+        var seen = PhysicalFormatSignature(packed: physicalSig.exchange(0, ordering: .acquiringAndReleasing))
         syncHog()
         var pf = AudioStreamBasicDescription(), vf = AudioStreamBasicDescription()
         let end = MonotonicInstant.now.addingTimeInterval(3)
         var confirmed = false
         while MonotonicInstant.now < end {
             (pf, vf) = CA.physicalAndVirtual(dacOut)
+            seen.note(pf)
             let nm = pf.mFormatFlags & kAudioFormatFlagIsNonMixable != 0
             confirmed = pf.mSampleRate == vf.mSampleRate
                 && pf.mSampleRate == curRate
@@ -1465,7 +1467,7 @@ final class VirtualDeviceEngine {
                 outFormat.store(OutFormat.muted(bytes: bps, streamStart: dacStreamStart, streamChCount: dacStreamChCount).packed, ordering: .releasing)
             }
             RendererOutput.shared.set(dacFormat: nil, bits: nil, isFloat: false)   // no confirmed path: the menu says nothing
-            physicalSig.store(PhysicalFormatSignature(pf).packed, ordering: .releasing) // still notice a later change
+            physicalSig.store(seen.packed, ordering: .releasing) // still notice a later change
             log("B MUTED: DAC format not settled (phys \(CA.fmt(pf)) / virt \(CA.fmt(vf)), expected \(Int(curRate)) Hz)")
             return
         }

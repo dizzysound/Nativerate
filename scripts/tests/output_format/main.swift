@@ -676,6 +676,11 @@ do {
     check("physical signature: container bytes", base.differs(from: PhysicalFormatSignature(phys(24, 4, int | kAudioFormatFlagIsNonMixable))), true)
     check("physical signature: channels", base.differs(from: PhysicalFormatSignature(phys(24, 3, int | kAudioFormatFlagIsNonMixable, ch: 8))), true)
     check("physical signature: an unread format never differs", base.differs(from: PhysicalFormatSignature(nil)), false)
+    var held = base
+    held.note(AudioStreamBasicDescription())   // a failed HAL read leaves the description zeroed
+    check("physical signature: a failed read keeps the last one", held, base)
+    held.note(phys(16, 2, int))
+    check("physical signature: a good read replaces it", held, PhysicalFormatSignature(phys(16, 2, int)))
 }
 
 do {

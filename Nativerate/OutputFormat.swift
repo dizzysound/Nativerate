@@ -1075,6 +1075,12 @@ struct PhysicalFormatSignature: Equatable {
             | (Int(f.mChannelsPerFrame) & 0xFFFF) << 24
     }
 
+    /// Takes `f`'s signature; a failed read (nothing to sign) keeps the one already held.
+    mutating func note(_ f: AudioStreamBasicDescription) {
+        let read = PhysicalFormatSignature(f)
+        if read.isValid { self = read }
+    }
+
     /// Both known and different.
     func differs(from other: PhysicalFormatSignature) -> Bool {
         isValid && other.isValid && packed != other.packed
