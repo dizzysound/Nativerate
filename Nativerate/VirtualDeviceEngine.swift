@@ -277,6 +277,8 @@ final class VirtualDeviceEngine {
     private var defaultBefore = AudioObjectID(0) // the default output before the engine took it; restored on stop
     private var dacOut = AudioStreamID(0)
     private var dacStreamStart = 0
+    /// The HAL's own starting channel of `dacOut` at set-up (1-based, 0: unread), for the repair record.
+    private var dacOutStartingChannel = UInt32(0)
     private var dacStreamChCount = 0
     private var dacStereo = (0, 1)
     private var procA: AudioDeviceIOProcID?
@@ -1347,6 +1349,7 @@ final class VirtualDeviceEngine {
         guard let selected = CA.selectPreferredOutputStream(d) else { log("DAC has no output stream"); return false }
         dacOut = selected.stream
         dacStreamStart = selected.startChannel
+        dacOutStartingChannel = Self.startingChannel(dacOut)
         dacStreamChCount = selected.channelCount
         dacStereo = (selected.left, selected.right)
         let wgNote = CA.ioThreadWorkgroup(d) != nil ? "os_workgroup active" : "no os_workgroup"
@@ -1908,7 +1911,7 @@ final class VirtualDeviceEngine {
         }
         // a later call has nothing left to restore: the record, not the flags, says it is still broken
         let uid = dacUID
-        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, startChannel: leftNonMixable ? dacStreamStart : nil,
+        let failed = restored ? nil : UnrestoredDACs.Record(uid: uid, startChannel: leftNonMixable ? UnrestoredDACs.channel(now: Self.startingChannel(dacOut), atSetUp: dacOutStartingChannel) : nil,
                                                             prior: leftNonMixable ? prior.map(UnrestoredDACs.Format.init) : nil)
         Self.unrestoredDACs = UnrestoredDACs.noted(Self.unrestoredDACs, uid: uid, failed: failed, reads: dacReadsRestored)
         restored = restored && !Self.unrestoredDACs.contains { $0.uid == uid }

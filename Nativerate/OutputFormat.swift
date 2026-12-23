@@ -1196,7 +1196,7 @@ enum UnrestoredDACs {
     struct Record: Codable, Equatable {
         let uid: String
         /// The output stream to make mixable again, by its 0-based first device channel: stream ids don't
-        /// outlive a launch. Nil: only the hog was left, write no format.
+        /// outlive a launch. Nil: only the hog was left, write no format. -1: the channel was never read.
         let startChannel: Int?
         /// That stream's format from before the engine wrote one.
         var prior: Format?
@@ -1241,9 +1241,17 @@ enum UnrestoredDACs {
         return unread ? .unknown : .absent
     }
 
+    /// The record's channel from the HAL's 1-based reads of the stream we changed (0: the read failed):
+    /// the one at the stop, else the one at set-up, else -1. Never the routing offset, which can be a guess.
+    static func channel(now: UInt32, atSetUp: UInt32) -> Int {
+        Int(now != 0 ? now : atSetUp) - 1
+    }
+
     /// The stream that starts at the record's channel. Nil: none does, or the reads failed (they give 0).
+    /// With an unknown channel, only a DAC's sole stream can be the one.
     static func stream(at startChannel: Int, of streams: [AudioStreamID], startingChannel: (AudioStreamID) -> UInt32) -> AudioStreamID? {
-        streams.first { Int(startingChannel($0)) == startChannel + 1 }
+        if startChannel < 0 { return streams.count == 1 ? streams[0] : nil }
+        return streams.first { Int(startingChannel($0)) == startChannel + 1 }
     }
 
     /// At launch: repairs each record and returns the ones still to repair. One whose DAC is gone is
