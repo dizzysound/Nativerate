@@ -766,6 +766,8 @@ final class VirtualDeviceEngine {
     private func run() {
         defer { othersBuild.abandon() } // every exit: a player still being built has no loop left to take it
         resetRunState()
+        // turned off, also before set-up succeeded: a "Music paused" notice from a failed take-back no longer applies
+        defer { leftPaused = false; FormatGuardWatcher.shared.clearMusicPaused() }
         FormatGuardWatcher.shared.setRestoreHandler { [weak self] request in
             guard let self else { return }
             self.inboxLock.lock(); self.restoreRequest = request; self.wakeEngineLoopLocked(); self.inboxLock.unlock()
@@ -1020,8 +1022,6 @@ final class VirtualDeviceEngine {
             inboxLock.unlock()
         }
         tearDown(restoreDefault: true, resumeMusic: true)
-        // turned off: a "Music paused" notice from a failed take-back no longer applies (none is posted while stopping)
-        FormatGuardWatcher.shared.clearMusicPaused()
         // Both IOProcs are stopped and destroyed by tearDown(); safe to detach and finalize recorder.
         activeRecorder.store(0, ordering: .releasing)
         MusicSettingsCheck.shared.clear()
