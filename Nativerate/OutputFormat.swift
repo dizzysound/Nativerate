@@ -1427,3 +1427,22 @@ final class SoftwareVolume: @unchecked Sendable {
         return g >= Self.unityBypassThreshold ? 1 : g
     }
 }
+
+/// The volume slider (0...1) on a DAC with no volume control. Music plays at full level unless Software volume
+/// is on. While Music is idle only other apps play, through a mixer that is never bit-perfect, so the keys
+/// always set their level: Music's own with Software volume on, else one kept for idle.
+struct FixedOutputLevels: Equatable {
+    private(set) var music: Float = 1
+    private(set) var idle: Float = 1
+
+    init(idle: Float = 1) { self.idle = min(1, max(0, idle)) }
+
+    func level(software: Bool, idle isIdle: Bool) -> Float { software ? music : isIdle ? idle : 1 }
+
+    /// The slider moved to `v`: the level that now applies (1 when it can't be moved from there).
+    mutating func moved(to v: Float, software: Bool, idle isIdle: Bool) -> Float {
+        music = software ? v : 1
+        if isIdle && !software { idle = v }
+        return level(software: software, idle: isIdle)
+    }
+}

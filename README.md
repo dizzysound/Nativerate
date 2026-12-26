@@ -99,6 +99,9 @@ Turn it on with "Exclusive Mode" in the menu. With it on:
   DAC in the other app, then press Play.
 - The volume keys drive the DAC's own volume and mute (4 dB per step on a DAC with decibel controls);
   the audio stays at unity.
+- While Music is idle and other apps play on the DAC, the keys set their level: the DAC's own volume, or, on a
+  DAC with no volume control, the other apps' level in software. Music still plays at full level on such a
+  DAC unless **Software volume** is on.
 - **A DAC with no volume control** (many fixed-output DACs and some USB DACs; the keys then change nothing
   and the DAC plays at full level): mute still works, as silence. The first time you lower the volume or
   press mute on such a DAC, Nativerate says so in a notification. To make the keys work, turn on **Settings > Software

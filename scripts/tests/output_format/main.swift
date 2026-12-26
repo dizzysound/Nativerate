@@ -1253,5 +1253,22 @@ do {
     check("software gain: muted", gain(1, muted: true), 0)
 }
 
+// MARK: - Volume keys on a DAC with no volume control
+
+do {
+    var l = FixedOutputLevels()
+    check("fixed output: Music stays at full level", l.moved(to: 0.5, software: false, idle: false), 1)
+    check("fixed output: idle, the keys set the other apps' level", l.moved(to: 0.5, software: false, idle: true), 0.5)
+    check("fixed output: the take-back puts Music back at full level", l.level(software: false, idle: false), 1)
+    _ = l.moved(to: 0.8, software: false, idle: false)
+    check("fixed output: the next idle has its level again", l.level(software: false, idle: true), 0.5)
+    check("fixed output: Software volume on, Music follows the keys", l.moved(to: 0.75, software: true, idle: false), 0.75)
+    check("fixed output: and idle keeps that level", l.level(software: true, idle: true), 0.75)
+    check("fixed output: a key press while idle carries to Music", l.moved(to: 0.25, software: true, idle: true), 0.25)
+    check("fixed output: Music at the level set while idle", l.level(software: true, idle: false), 0.25)
+    check("fixed output: Software volume off again, full level", l.moved(to: 0.25, software: false, idle: false), 1)
+    check("fixed output: a saved level out of range is clamped", FixedOutputLevels(idle: 3).level(software: false, idle: true), 1)
+}
+
 if failed > 0 { print("\(failed) failed"); exit(1) }
 print("all passed")

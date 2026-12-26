@@ -1070,6 +1070,7 @@ final class VirtualDeviceEngine {
                 }
             }
             if now.timeIntervalSince(lastPLL) >= 0.5 { lastPLL = now; pll(); steerOthers(); checkGrid() }
+            else if steppedAside { others.setGain(othersGain) } // a volume key: sooner than the next steer
             if playing { idleSince = nil } else if idleSince == nil { idleSince = now }
             let isp = OvershootProtection.shared.isOn
             if isp != overshootLogged {
@@ -1986,12 +1987,14 @@ final class VirtualDeviceEngine {
         }
     }
 
-    /// False when the DAC was left non-mixable or hogged, by this call or an earlier one.
+    /// False when the DAC was left non-mixable or hogged, by this call or an earlier one. Stepping aside
+    /// keeps the other apps' player and the volume forwarder: the default output stays on the virtual device,
+    /// so the volume keys still need somewhere to go.
     @discardableResult
-    private func tearDownDAC(keepOthers: Bool = false) -> Bool {
-        if !keepOthers { stopOthers() }
+    private func tearDownDAC(steppingAside: Bool = false) -> Bool {
+        if !steppingAside { stopOthers() }
         muteOutFormat() // B silent before the volume forwarder lets go
-        volume.stop()
+        if !steppingAside { volume.stop() }
         removeFormatListener()
         FormatGuardWatcher.shared.end()
         guardAwaitsFormat = false
@@ -2385,8 +2388,17 @@ final class VirtualDeviceEngine {
         }
         othersDone = nil
         guard let done = wanted else { if let b = built { others.discard(b) }; return }
-        if let b = built { others.adopt(b, log: { [unowned self] in self.log($0) }) }
+        if let b = built {
+            others.adopt(b, log: { [unowned self] in self.log($0) })
+            others.setGain(othersGain) // before `done` lets audio in
+        }
         done(built != nil)
+    }
+
+    /// The other apps' level. On the DAC (only while Music is idle) the volume keys count too; on any other device
+    /// they are Music's and only the Other apps and alerts slider does.
+    private var othersGain: Float {
+        OtherAppsOutput.shared.softwareGain * (othersDevice == dac ? SoftwareVolume.shared.effectiveGain : 1)
     }
 
     /// Every 0.5 s: the speakers' varispeed follows the others ring's fill (the two clocks drift).
@@ -2408,7 +2420,8 @@ final class VirtualDeviceEngine {
             if MonotonicInstant.now.timeIntervalSince(othersRestartAt) >= 2 { restartOthers(why) }
             return
         }
-        others.steer(gain: OtherAppsOutput.shared.softwareGain)
+        others.setGain(othersGain)
+        others.steer()
     }
 
     /// Alert sounds to the speakers while the engine holds the DAC; the device before is saved (for
@@ -3165,7 +3178,7 @@ final class VirtualDeviceEngine {
         // the hours of idle ahead are when a stream goes stale unnoticed
         restartDecoderLog("stepping aside (\(decoderFeedStatus()))")
         dropInput.store(1, ordering: .releasing) // nothing reads the ring until the take-back
-        tearDownDAC(keepOthers: true)
+        tearDownDAC(steppingAside: true)
         if ls != 0 { log("virtual device scalar reset: \(CA.setScalar(ls, 1.0, Self.kRateScalar))"); lsScalar = 1 }
         resetLock()
         steppedAside = true
@@ -3179,8 +3192,9 @@ final class VirtualDeviceEngine {
     /// as before the release-only step-aside (owner, coffee 2026-10-01: YouTube while Music is idle
     /// belongs on the DAC). "Mute other apps" stays muted. The take-back moves them off it first.
     private func othersToDACWhileIdle() {
-        guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID,
-              UserDefaults.standard.string(forKey: OtherAppsOutput.choiceKey) != OtherAppsOutput.mute else { return }
+        guard dac != 0, CA.string(dac, kAudioDevicePropertyDeviceUID) == dacUID else { return }
+        volume.start(virtual: ls, dac: dac, idle: true) // before the player: it starts at this level
+        guard UserDefaults.standard.string(forKey: OtherAppsOutput.choiceKey) != OtherAppsOutput.mute else { return }
         var a = CA.addr(Self.kMusicOnly)
         guard ls != 0, AudioObjectHasProperty(ls, &a) else { return }
         let name = CA.string(dac, kAudioObjectPropertyName)
@@ -3317,7 +3331,7 @@ final class VirtualDeviceEngine {
         // once awake. Music stays paused by us until then.
         if sleepAborted || slept(since: sleepsAtStart) {
             dropInput.store(1, ordering: .releasing)
-            tearDownDAC(keepOthers: true)
+            tearDownDAC(steppingAside: true)
             resetLock()
             if procA != nil && !aliveA && !ok { procA = nil }
             inRoutine = false
@@ -4636,10 +4650,13 @@ final class OthersPlayer {
         ring.trim(keep: 0) // the reader is stopped: the consumer side is ours
     }
 
+    func setGain(_ gain: Float) {
+        if let e = engine, e.mainMixerNode.outputVolume != gain { e.mainMixerNode.outputVolume = gain }
+    }
+
     /// Every 0.5 s: varispeed = 1 + k (fill - target), smoothed, within +-2000 ppm (a few cents; the
     /// clocks differ by a few hundred ppm). Fill above target -> play faster.
-    func steer(gain: Float) {
-        if let e = engine, e.mainMixerNode.outputVolume != gain { e.mainMixerNode.outputVolume = gain }
+    func steer() {
         guard let vs = varispeed, rs.started.load(ordering: .relaxed) != 0 else { return }
         let f = Double(ring.fill)
         fillAvg = fillAvg < 0 ? f : fillAvg + 0.2 * (f - fillAvg)
@@ -4813,6 +4830,9 @@ final class VRecorder {
 /// volume on, the slider scales B's output by the same mapping (0 dB is unity and untouched); with it
 /// off, the virtual device is held at 0 dB, nothing attenuates, and the first volume key press that changes
 /// the volume or the mute shows a notice that says so. Stop leaves the virtual device at 0 dB, unmuted.
+/// While Music is idle (the DAC released, the virtual device still the default output) forwarding goes on: to
+/// the DAC's own controls, or, on a DAC with none, to the other apps' player, whatever Software volume says
+/// (FixedOutputLevels).
 /// A DAC without a mute is muted by setting its volume to the minimum; unmute and stop restore the
 /// level it had. A change made on the DAC itself (Audio MIDI Setup, TotalMix) moves the slider to
 /// match. Comparisons are in slider units, so the DAC's own rounding (0.5 dB on the RME) doesn't echo.
@@ -4837,34 +4857,38 @@ final class VolumeForwarder {
     private var rangeDB: Float32 { Self.rangeDB }
     private var useDB = false
     private var dbDirect = false // the DAC has a dB range but no dB -> scalar conversion (DragonFly Black): set its dB
-    private var pinned = false // the DAC has no volume: mute is silence; the slider scales B's output only with Software Volume on, else it's held at 0 dB
-    private var pinnedLevel: Float32 = 1 // slider, kept across engine restarts while the setting is on
+    private var idle = false // Music is idle: the DAC is released and only other apps play on it
+    private var pinned = false // the DAC has no volume: mute is silence; the slider scales B's output only with Software Volume on, else it's held at 0 dB (but not while idle)
+    private var levels = FixedOutputLevels() // slider, kept across engine restarts
     private var pinnedMuted = false
-    private var pinnedUID = "" // the DAC pinnedLevel and pinnedMuted belong to
+    private var pinnedUID = "" // the DAC levels and pinnedMuted belong to
+    private static let idleLevelsKey = "IdleVolumeLevels" // [UID: slider] of DACs without volume, for other apps while Music is idle
     private var noticePending = false
     // engine thread
     private var listeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     init(log: @escaping (String) -> Void) { self.log = log }
 
-    /// Engine thread, after the DAC is set up.
-    func start(virtual ls: AudioObjectID, dac: AudioObjectID) {
-        stop()
+    /// Engine thread, after the DAC is set up, and (`idle`) after it is released while Music is idle.
+    func start(virtual ls: AudioObjectID, dac: AudioObjectID, idle: Bool = false) {
         let vols = Self.elements(dac, kAudioDevicePropertyVolumeScalar)
         let mutes = Self.elements(dac, kAudioDevicePropertyMute)
+        if carryOn(virtual: ls, dac: dac, volumeEls: vols, muteEls: mutes, idle: idle) { return }
+        stop()
         queue.sync {
+            self.idle = idle
             self.ls = ls; self.dac = dac; self.dacUID = CA.string(dac, kAudioDevicePropertyDeviceUID)
             volumeEls = vols; muteEls = mutes; emulatedMute = false
             pinned = vols.isEmpty
             SoftwareVolume.shared.set(fixedOutput: pinned)
             RendererOutput.shared.set(fixedOutput: pinned)
             let owner = vols.isEmpty ? dacUID : ""
-            if pinnedUID != owner { pinnedLevel = 1; pinnedMuted = false; pinnedUID = owner }
+            if pinnedUID != owner {
+                levels = FixedOutputLevels(idle: (Self.idleLevels[owner] as? NSNumber)?.floatValue ?? 1)
+                pinnedMuted = false; pinnedUID = owner
+            }
             guard !vols.isEmpty else {
-                let soft = SoftwareVolume.shared.isOn
-                let level: Float32 = soft ? pinnedLevel : 1
-                log("volume: DAC has no settable output volume; \(soft ? "software volume on (the keys scale the output)" : "the volume keys change nothing (audio stays at unity)"); mute outputs silence; slider -> \(String(format: "%.4f", level)): \(Self.set(ls, kAudioDevicePropertyVolumeScalar, 0, level)), mute -> \(pinnedMuted ? 1 : 0): \(Self.set(ls, kAudioDevicePropertyMute, 0, pinnedMuted ? 1 : 0))")
-                applySoftware(level: level, muted: pinnedMuted)
+                showPinned()
                 active = true
                 activeFlag.store(1, ordering: .releasing)
                 return
@@ -4891,6 +4915,35 @@ final class VolumeForwarder {
             listen(dac, AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioObjectPropertyScopeOutput, mElement: e)) { $0.pull() }
         }
     }
+
+    /// The same devices again (stepping aside, the take-back): the listeners stay, so the level and an
+    /// emulated mute carry over. False if there is anything to set up.
+    private func carryOn(virtual ls: AudioObjectID, dac: AudioObjectID, volumeEls vols: [UInt32], muteEls mutes: [UInt32], idle: Bool) -> Bool {
+        guard activeFlag.load(ordering: .acquiring) != 0 else { return false }
+        return queue.sync {
+            guard active, self.ls == ls, self.dac == dac, dacUID == CA.string(dac, kAudioDevicePropertyDeviceUID),
+                  volumeEls == vols, muteEls == mutes else { return false }
+            self.idle = idle
+            if pinned { showPinned(); return true }
+            // what changed on the DAC itself meanwhile
+            if let e = mutes.first, let m = Self.get(dac, kAudioDevicePropertyMute, e) { _ = Self.set(ls, kAudioDevicePropertyMute, 0, m) }
+            pull()
+            log("volume: still forwarding to the DAC\(idle ? " while Music is idle" : "") (\(Self.db(dac, vols[0])) dB)")
+            return true
+        }
+    }
+
+    /// On the queue, a DAC with no volume: the slider and the gain go to the level that applies now.
+    private func showPinned() {
+        let soft = SoftwareVolume.shared.isOn
+        let level = levels.level(software: soft, idle: idle)
+        let keys = soft ? "software volume on (the keys scale the output)" : idle ? "Music is idle: the volume keys scale the other apps" : "the volume keys change nothing (audio stays at unity)"
+        // the gain first: the slider's listener compares against it
+        applySoftware(level: level, muted: pinnedMuted)
+        log("volume: DAC has no settable output volume; \(keys); mute outputs silence; slider -> \(String(format: "%.4f", level)): \(Self.set(ls, kAudioDevicePropertyVolumeScalar, 0, level)), mute -> \(pinnedMuted ? 1 : 0): \(Self.set(ls, kAudioDevicePropertyMute, 0, pinnedMuted ? 1 : 0))")
+    }
+
+    private static var idleLevels: [String: Any] { UserDefaults.standard.dictionary(forKey: idleLevelsKey) ?? [:] }
 
     /// Engine thread: listeners off; a DAC muted by volume gets its level back.
     /// Uses an atomic flag + bounded wait so a stalled Core Audio volume call on `queue` cannot wedge teardown.
@@ -4989,20 +5042,28 @@ final class VolumeForwarder {
         if !did.isEmpty { log("volume \(String(format: "%.4f", v))\(m ? " muted" : ""): " + did.joined(separator: ", ")) }
     }
 
-    /// A DAC with no volume: mute is silence; the level scales B's output if Software Volume is on, else
-    /// the slider goes back to 0 dB (and a lower or mute key press gets the notice, once per DAC).
+    /// A DAC with no volume: mute is silence; the level scales B's output if Software Volume is on, and the
+    /// other apps' player while Music is idle; else the slider goes back to 0 dB (and a lower or mute key
+    /// press gets the notice, once per DAC).
     private func pushPinned(fromKey: Bool) {
         let v = Self.get(ls, kAudioDevicePropertyVolumeScalar, 0) ?? 1
         let m = (Self.get(ls, kAudioDevicePropertyMute, 0) ?? 0) != 0
         let soft = SoftwareVolume.shared.isOn
-        let level: Float32 = soft ? v : 1
-        if m != pinnedMuted || level != pinnedLevel {
-            log("volume \(String(format: "%.4f", v))\(m ? " muted" : ""): \(soft ? "software, \(Self.softwareText(level) ?? "0 dB")" : "DAC has no volume control")\(m ? ", output silent" : "")")
+        let scales = soft || idle
+        let before = levels
+        let level = levels.moved(to: v, software: soft, idle: idle)
+        if m != pinnedMuted || levels != before {
+            log("volume \(String(format: "%.4f", v))\(m ? " muted" : ""): \(scales ? "\(soft ? "software" : "other apps while Music is idle"), \(Self.softwareText(level) ?? "0 dB")" : "DAC has no volume control")\(m ? ", output silent" : "")")
+        }
+        if levels.idle != before.idle {
+            var saved = Self.idleLevels
+            saved[pinnedUID] = NSNumber(value: levels.idle)
+            UserDefaults.standard.set(saved, forKey: Self.idleLevelsKey)
         }
         let muteChanged = m != pinnedMuted
-        pinnedMuted = m; pinnedLevel = level
+        pinnedMuted = m
         applySoftware(level: level, muted: m)
-        if !soft {
+        if !scales {
             if v < 1 { log("volume: DAC has no volume control; virtual device back to 0 dB: \(Self.set(ls, kAudioDevicePropertyVolumeScalar, 0, 1))") }
             if fromKey && (v < 1 || muteChanged) { noticeOnce() }
         }
@@ -5013,7 +5074,7 @@ final class VolumeForwarder {
         let unity = level >= 1 - Self.tolerance
         let gain: Float = unity ? 1 : level <= 0.001 ? 0 : Float(pow(10, Double(topDB - (1 - level) * rangeDB) / 20))
         SoftwareVolume.shared.set(gain: gain, muted: muted)
-        RendererOutput.shared.set(softwareVolume: unity ? nil : Self.softwareText(level))
+        RendererOutput.shared.set(softwareVolume: unity || !SoftwareVolume.shared.isOn ? nil : Self.softwareText(level)) // idle alone doesn't scale Music
     }
 
     private static func softwareText(_ level: Float32) -> String? {
