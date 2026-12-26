@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 var failures = 0
 func check(_ ok: Bool, _ what: String) { if !ok { failures += 1; print("FAIL: \(what)") } }
@@ -41,6 +41,24 @@ d.removePersistentDomain(forName: suite)
 check(MenuBarDisplay.iconOnly.showsIcon && !MenuBarDisplay.iconOnly.showsMark, "icon only: no mark")
 check(MenuBarDisplay.iconAndMark.showsIcon && MenuBarDisplay.iconAndMark.showsMark, "icon+mark")
 check(!MenuBarDisplay.rate.showsIcon && MenuBarDisplay.rate.showsMark, "rate: mark, no icon")
+
+// The update dot: its own space at the top right, in every menu bar option.
+func alpha(_ image: NSImage, x: CGFloat, y: CGFloat) -> CGFloat {
+    let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!
+    let scale = CGFloat(rep.pixelsWide) / image.size.width
+    // Bitmap rows count from the top.
+    return rep.colorAt(x: Int(x * scale), y: Int(y * scale))!.alphaComponent
+}
+let dot = MenuBarDisplay.updateDotSize
+for (filled, mark) in [(true, nil), (false, "checkmark"), (nil, "checkmark"), (nil, nil)] as [(Bool?, String?)] {
+    let what = "filled \(String(describing: filled)), mark \(mark ?? "none")"
+    let plain = MenuBarDisplay.iconImage(filled: filled, mark: mark)
+    let dotted = MenuBarDisplay.iconImage(filled: filled, mark: mark, updateDot: true)
+    check(dotted.size.width >= plain.size.width + dot, "dot adds width: \(what)")
+    check(alpha(dotted, x: dotted.size.width - dot / 2, y: dot / 2) > 0.9, "dot drawn top right: \(what)")
+    check(alpha(dotted, x: dotted.size.width - dot / 2, y: dotted.size.height - 1) < 0.1, "nothing below the dot: \(what)")
+    check(dotted.isTemplate, "template image: \(what)")
+}
 
 if failures > 0 { print("\(failures) failure(s)"); exit(1) }
 print("menu_bar_display: ok")

@@ -171,8 +171,8 @@ The menu shows the rate and the DAC at the top, then **Exclusive Mode**, **Outpu
 **Other apps and alerts** (with Exclusive Mode on), **Setup & bit-perfect check…**, **Settings**,
 **Check for updates…**, **About Nativerate** and **Quit Nativerate**. Nativerate checks GitHub
 for a newer release at launch and while it stays open, at most once a day (**Settings > Check for
-updates automatically**), and shows one at the top of the menu. **Check for updates…** looks at
-once.
+updates automatically**). When one is available, a dot appears on the menu bar item and the
+update is offered at the top of the menu. **Check for updates…** looks at once.
 
 Tested on macOS 26 and 27 with a Neumann MT 48, an RME Babyface Pro, an AudioQuest DragonFly and a
 MacBook Pro's speakers.
