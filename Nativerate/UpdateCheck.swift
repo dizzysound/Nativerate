@@ -155,11 +155,9 @@ final class UpdateNotice: ObservableObject {
     private func handle(_ data: Data?, _ response: URLResponse?, _ error: Error?, askedByUser: Bool) -> UpdateCheckResult {
         // Offline, a bad status or bad data: keep what is shown. The next tick or launch tries again.
         guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data else { return .failed }
+        // A captive portal can answer 200 with its own page, so only a readable release counts as a check.
+        guard let release = UpdateCheck.parseRelease(data) else { return .failed }
         defaults.set(Date(), forKey: UpdateCheck.kLastCheck)
-        guard let release = UpdateCheck.parseRelease(data) else {
-            defaults.removeObject(forKey: UpdateCheck.kLastRelease)
-            return .failed
-        }
         UpdateCheck.saveRelease(release, defaults: defaults)
         let newer = UpdateCheck.isNewer(release.version, than: version)
         // The user may have turned the setting off while an automatic request was pending.

@@ -84,6 +84,16 @@ check(answer(n) == .failed, "asked check: bad status")
 check(abs((d.object(forKey: UpdateCheck.kLastCheck) as! Date).timeIntervalSinceNow + 3600) < 60, "a failed check does not count")
 status = 200; body = "not json"
 check(answer(n) == .failed, "asked check: bad data")
+check(abs((d.object(forKey: UpdateCheck.kLastCheck) as! Date).timeIntervalSinceNow + 3600) < 60, "bad data does not count")
+body = #"{"tag_name":"v0.23","html_url":"https://github.com/dizzysound/Nativerate/releases/tag/v0.23"}"#
+
+n = makeNotice(lastCheckAgo: 90000)
+UpdateCheck.saveRelease(rel, defaults: d)
+body = "<html>sign in to this network</html>"
+n.checkIfDue(); spin()
+check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.22") == rel, "bad data keeps the saved release")
+n.checkIfDue(); spin()
+check(requests == 2, "bad data is retried at the next tick")
 body = #"{"tag_name":"v0.23","html_url":"https://github.com/dizzysound/Nativerate/releases/tag/v0.23"}"#
 
 n = makeNotice(lastCheckAgo: nil, enabled: false)
