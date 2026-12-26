@@ -7,13 +7,19 @@ The driver update (Settings > Exclusive Mode driver) is separate and unchanged.
 
 How it fits together:
 
-- `UpdateCheck.swift` still asks GitHub once a day whether a newer release exists (Settings >
-  General > Check for updates turns this off). Sparkle's own scheduled checks are off.
+- `UpdateCheck.swift` asks GitHub whether a newer release exists: at launch and then while the app
+  stays open, at most once a day after a check that succeeded (a failed one is retried within the
+  hour or at the next launch). Settings > General > Check for updates automatically turns this off;
+  turning it on checks at once. Sparkle's own scheduled checks are off.
+- While an update is available, the menu bar item carries a dot.
+- **Check for updates…** in the menu checks at once, whatever the setting. It opens Sparkle's window,
+  which says that an update exists, that the app is up to date, or that the check failed.
 - The app reads the feed `https://github.com/dizzysound/Nativerate/releases/latest/download/appcast.xml`,
   an asset of the newest release.
 - Every update zip is signed with an EdDSA key. The app carries the public half (`SUPublicEDKey`,
   from the build setting `SPARKLE_PUBLIC_ED_KEY`). Sparkle refuses an update whose signature does not match.
-  Without the key the menu item opens the release page instead.
+  Without the key **Install update** opens the release page instead, and **Check for updates…**
+  answers in its own alert.
 
 ## Signing key
 

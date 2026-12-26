@@ -2,8 +2,9 @@
 //  UpdateCheck.swift
 //  Nativerate
 //
-//  Tells the user when a newer release exists on GitHub. It checks at most once a day, stays quiet
-//  on any failure, and never downloads or installs anything.
+//  Tells the user when a newer release exists on GitHub. On its own it checks at most once a day and
+//  stays quiet on any failure; a check the user asks for runs at once and reports how it went.
+//  It never downloads or installs anything.
 //
 
 import Foundation
@@ -68,39 +69,99 @@ enum UpdateCheck {
     }
 }
 
+enum UpdateCheckResult: Equatable {
+    case available(ReleaseInfo)
+    case upToDate
+    case failed
+}
+
 final class UpdateNotice: ObservableObject {
+    /// Sends the request; replaced in tests.
+    typealias Fetch = (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void
+
     static let shared = UpdateNotice()
     @Published private(set) var available: ReleaseInfo?
 
-    /// Settings > General > Check for updates. On unless the user turned it off.
-    @Published var enabled: Bool = UserDefaults.standard.object(forKey: UpdateCheck.kEnabled) == nil || UserDefaults.standard.bool(forKey: UpdateCheck.kEnabled) {
+    /// How often a running app asks whether a check is due.
+    static let tick: TimeInterval = 60 * 60
+
+    private let defaults: UserDefaults
+    private let version: String
+    private let fetch: Fetch
+    private var timer: Timer?
+
+    init(defaults: UserDefaults = .standard, version: String = currentVersion,
+         fetch: @escaping Fetch = { URLSession.shared.dataTask(with: $0, completionHandler: $1).resume() }) {
+        self.defaults = defaults
+        self.version = version
+        self.fetch = fetch
+        enabled = defaults.object(forKey: UpdateCheck.kEnabled) == nil || defaults.bool(forKey: UpdateCheck.kEnabled)
+    }
+
+    /// Settings > General > Check for updates automatically. On unless the user turned it off.
+    /// Turning it on checks at once.
+    @Published var enabled: Bool {
         didSet {
-            UserDefaults.standard.set(enabled, forKey: UpdateCheck.kEnabled)
-            if !enabled { available = nil }
+            defaults.set(enabled, forKey: UpdateCheck.kEnabled)
+            if !enabled {
+                available = nil
+            } else if !oldValue {
+                request(askedByUser: false)
+            }
         }
     }
 
-    /// Call at launch. Does nothing when the setting is off or the last check was under a day ago.
-    func checkIfDue(defaults: UserDefaults = .standard, version: String = currentVersion) {
+    /// Call at launch: checks if one is due, then keeps asking while the app stays open.
+    func start(every tick: TimeInterval = UpdateNotice.tick) {
+        checkIfDue()
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: tick, repeats: true) { [weak self] _ in self?.checkIfDue() }
+    }
+
+    /// The automatic check. Does nothing when the setting is off or the last good check was under a day ago.
+    func checkIfDue() {
         guard enabled else { return }
         let last = defaults.object(forKey: UpdateCheck.kLastCheck) as? Date
         guard UpdateCheck.isDue(now: Date(), lastCheck: last) else {
-            available = UpdateCheck.savedRelease(defaults: defaults, newerThan: version)
+            publish(UpdateCheck.savedRelease(defaults: defaults, newerThan: version))
             return
         }
+        request(askedByUser: false)
+    }
+
+    /// A check the user asked for: runs now, even within the day or with automatic checks off.
+    /// `completion` is called on the main queue.
+    func checkNow(completion: ((UpdateCheckResult) -> Void)? = nil) {
+        request(askedByUser: true, completion: completion)
+    }
+
+    private func publish(_ release: ReleaseInfo?) {
+        if available != release { available = release }
+    }
+
+    private func request(askedByUser: Bool, completion: ((UpdateCheckResult) -> Void)? = nil) {
         var request = URLRequest(url: UpdateCheck.latestURL, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            // Offline, a bad status or bad data: stay quiet and try again at the next launch.
-            guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data else { return }
-            defaults.set(Date(), forKey: UpdateCheck.kLastCheck)
-            let release = UpdateCheck.parseRelease(data)
-            if let release { UpdateCheck.saveRelease(release, defaults: defaults) } else { defaults.removeObject(forKey: UpdateCheck.kLastRelease) }
+        // Ask GitHub, not the URL cache: a release published a minute ago must show.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        fetch(request) { data, response, error in
             DispatchQueue.main.async {
-                // The user may have turned the setting off while the request was pending.
-                guard self.enabled, let release, UpdateCheck.isNewer(release.version, than: version) else { return }
-                self.available = release
+                let result = self.handle(data, response, error, askedByUser: askedByUser)
+                completion?(result)
             }
-        }.resume()
+        }
+    }
+
+    private func handle(_ data: Data?, _ response: URLResponse?, _ error: Error?, askedByUser: Bool) -> UpdateCheckResult {
+        // Offline, a bad status or bad data: keep what is shown. The next tick or launch tries again.
+        guard error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data else { return .failed }
+        // A captive portal can answer 200 with its own page, so only a readable release counts as a check.
+        guard let release = UpdateCheck.parseRelease(data) else { return .failed }
+        defaults.set(Date(), forKey: UpdateCheck.kLastCheck)
+        UpdateCheck.saveRelease(release, defaults: defaults)
+        let newer = UpdateCheck.isNewer(release.version, than: version)
+        // The user may have turned the setting off while an automatic request was pending.
+        if askedByUser || enabled { publish(newer ? release : nil) }
+        return newer ? .available(release) : .upToDate
     }
 }
