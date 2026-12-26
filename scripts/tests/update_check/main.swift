@@ -41,4 +41,77 @@ d.set(["version": "0.23", "url": "https://evil.example/x"], forKey: UpdateCheck.
 check(UpdateCheck.savedRelease(defaults: d, newerThan: "0.22") == nil, "saved foreign host")
 d.removePersistentDomain(forName: suite)
 
+// UpdateNotice: when it asks GitHub, and what it answers. The fake replies at once; the result
+// arrives on the main queue, so spin the run loop.
+var requests = 0
+var status = 200
+var body = #"{"tag_name":"v0.23","html_url":"https://github.com/dizzysound/Nativerate/releases/tag/v0.23"}"#
+var held: (() -> Void)?
+var hold = false
+let fake: UpdateNotice.Fetch = { request, done in
+    requests += 1
+    let reply = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)
+    let data = json(body)
+    if hold { held = { done(data, reply, nil) } } else { done(data, reply, nil) }
+}
+func spin(_ seconds: TimeInterval = 0.05) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+func makeNotice(lastCheckAgo: TimeInterval?, enabled: Bool = true, version: String = "0.22") -> UpdateNotice {
+    d.removePersistentDomain(forName: suite)
+    if let ago = lastCheckAgo { d.set(Date().addingTimeInterval(-ago), forKey: UpdateCheck.kLastCheck) }
+    d.set(enabled, forKey: UpdateCheck.kEnabled)
+    requests = 0; status = 200; hold = false
+    return UpdateNotice(defaults: d, version: version, fetch: fake)
+}
+func answer(_ n: UpdateNotice) -> UpdateCheckResult? {
+    var result: UpdateCheckResult?
+    n.checkNow { result = $0 }
+    spin()
+    return result
+}
+
+var n = makeNotice(lastCheckAgo: 3600)
+n.checkIfDue(); spin()
+check(requests == 0, "automatic check waits for a day")
+check(answer(n) == .available(rel) && requests == 1, "asked check ignores the daily limit")
+check(n.available == rel, "asked check shows the release")
+
+n = makeNotice(lastCheckAgo: 3600, version: "0.23")
+check(answer(n) == .upToDate && n.available == nil, "asked check: up to date")
+
+n = makeNotice(lastCheckAgo: 3600)
+status = 403
+check(answer(n) == .failed, "asked check: bad status")
+check(abs((d.object(forKey: UpdateCheck.kLastCheck) as! Date).timeIntervalSinceNow + 3600) < 60, "a failed check does not count")
+status = 200; body = "not json"
+check(answer(n) == .failed, "asked check: bad data")
+body = #"{"tag_name":"v0.23","html_url":"https://github.com/dizzysound/Nativerate/releases/tag/v0.23"}"#
+
+n = makeNotice(lastCheckAgo: nil, enabled: false)
+n.checkIfDue(); spin()
+check(requests == 0, "no automatic check when off")
+check(answer(n) == .available(rel) && n.available == rel, "asked check works when off")
+
+n = makeNotice(lastCheckAgo: 3600, enabled: false)
+n.enabled = true; spin()
+check(requests == 1 && n.available == rel, "turning it on checks at once")
+n.enabled = true; spin()
+check(requests == 1, "no second check when already on")
+n.enabled = false
+check(n.available == nil && !d.bool(forKey: UpdateCheck.kEnabled), "turning it off clears the notice")
+
+n = makeNotice(lastCheckAgo: nil)
+hold = true
+n.checkIfDue()
+n.enabled = false
+held?(); spin()
+check(n.available == nil, "a reply after turning it off is not shown")
+
+n = makeNotice(lastCheckAgo: 3600)
+n.start(every: 0.05); spin(0.2)
+check(requests == 0, "ticks within the day send nothing")
+d.set(Date().addingTimeInterval(-90000), forKey: UpdateCheck.kLastCheck)
+spin(0.3)
+check(requests == 1 && n.available == rel, "an open app checks again after a day, once")
+d.removePersistentDomain(forName: suite)
+
 if failures == 0 { print("update_check: all passed") } else { exit(1) }

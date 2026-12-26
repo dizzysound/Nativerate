@@ -55,7 +55,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let ownKeys = saved.keys.filter { !$0.hasPrefix("NS") && !$0.hasPrefix("Apple") && $0 != "SetupWindowShown" }
         let freshInstall = UserDefaults.standard.object(forKey: Migrations.kLastRunBuild) == nil && ownKeys.isEmpty
         Migrations.run(currentBuild: currentBuild)
-        UpdateNotice.shared.checkIfDue()
+        UpdateNotice.shared.start()
         // Opt out of App Nap: this menu-bar app has no main window, so macOS otherwise coalesces
         // audio monitoring, track-switch, and watchdog timers.
         appNapActivity = ProcessInfo.processInfo.beginActivity(

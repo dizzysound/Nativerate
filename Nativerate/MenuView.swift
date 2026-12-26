@@ -101,6 +101,11 @@ struct MenuView: View {
                     Label("Setup & bit-perfect check…", systemImage: "checklist")
                 }
                 settingsMenu
+                Button {
+                    AppUpdater.shared.checkForUpdates()
+                } label: {
+                    Label("Check for updates…", systemImage: "arrow.clockwise")
+                }
                 aboutMenu
             }
 
@@ -168,7 +173,7 @@ struct MenuView: View {
                         launchAtLogin.openLoginItemsSettings()
                     }
                 }
-                Toggle("Check for updates", isOn: $updateNotice.enabled)
+                Toggle("Check for updates automatically", isOn: $updateNotice.enabled)
                 Picker("Menu bar shows", selection: $defaults.menuBarDisplay) {
                     ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
                 }
